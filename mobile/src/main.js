@@ -3,4 +3,4 @@ import { api, debug } from './backend.js';
 import './ui.js';
 
 window.api = api;
-if (!api.platform || api.platform === 'web') window.__dm = debug; // 브라우저 시험용
+window.__dm = debug; // 시험용 (저장소 상태 · 동기화 기록)

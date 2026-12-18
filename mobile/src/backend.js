@@ -155,6 +155,7 @@ let syncAgain = false;
 let syncResume = false;
 let lastSyncWarn = '';
 let syncStatus = { state: 'off' };
+const syncHistory = []; // 시험용: 최근 동기화 결과
 function sendStatus(s) {
   syncStatus = s;
   emit('sync:status', s);
@@ -191,12 +192,15 @@ async function runSync() {
     if (res.held) warnSync(errors[errors.length - 1]);
     else lastSyncWarn = '';
     sendStatus({ state: errors.length ? 'error' : 'ok', at: Date.now(), ...res, error: errors[0] });
+    syncHistory.push({ pushed: res.pushed, pulled: res.pulled, conflicts: res.conflicts, error: errors[0] });
+    if (syncHistory.length > 20) syncHistory.shift();
     if (res.changedLocal.length) emit('data:changed', res.changedLocal);
     vfs.flush().catch(() => {});
     return res;
   } catch (e) {
     if (e.code === 'REMOTE_EMPTY' || e.code === 'LOCAL_EMPTY') warnSync(e.message);
     sendStatus({ state: 'error', at: Date.now(), error: e.message });
+    syncHistory.push({ error: e.message });
     return { error: e.message };
   } finally {
     syncing = false;
@@ -541,5 +545,5 @@ export const api = {
   onToast: (cb) => on('app:toast', cb),
 };
 
-// 시험용 (브라우저에서만)
-export const debug = { vfs, ready, get store() { return store; }, get settings() { return settings; }, runSync, requestFlush };
+// 시험용 (화면에서 window.__dm)
+export const debug = { vfs, ready, syncHistory, get store() { return store; }, get settings() { return settings; }, runSync, requestFlush };

@@ -78,7 +78,7 @@ export async function flush() {
     }
     if (writeMeta) {
       const meta = {};
-      for (const [p, f] of files) meta[rel(p)] = Math.floor(f.mtimeMs);
+      for (const [p, f] of files) meta[rel(p)] = [Math.floor(f.mtimeMs), f.size]; // 크기도: 기기마다 readdir 의 크기 표기가 달라서
       try {
         await Filesystem.writeFile({ path: META, directory: Directory.Data, data: Buffer.from(JSON.stringify(meta)).toString('base64') });
       } catch (e) {
@@ -121,9 +121,10 @@ export async function load(subdirs, { eagerAll = false, errorHandler } = {}) {
         continue;
       }
       if (!r && ent.name === META) continue;
-      const mtimeMs = Number(meta[childRel]) || Number(ent.mtime) || Date.now();
+      const m = meta[childRel];
+      const mtimeMs = (Array.isArray(m) ? Number(m[0]) : Number(m)) || Number(ent.mtime) || Date.now();
       if (isLazy(p) && !eagerAll) {
-        files.set(p, { data: null, size: Number(ent.size) || 0, mtimeMs });
+        files.set(p, { data: null, size: Array.isArray(m) && m[1] >= 0 ? m[1] : Number(ent.size) || 0, mtimeMs });
       } else {
         const r2 = await Filesystem.readFile({ path: childRel, directory: Directory.Data });
         const data = Buffer.from(r2.data, 'base64');

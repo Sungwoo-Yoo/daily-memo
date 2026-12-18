@@ -65,7 +65,9 @@ const ok = (c, m) => {
   ok(raw.includes('"webdav"') && !raw.includes('pw-secret') && !raw.includes('같은비번'), 'settings.json 에 비밀번호 없음');
   const prefs = (await device.shell('run-as com.dailymemo.app cat shared_prefs/daily-memo-secure.xml')).toString();
   ok(prefs.length > 50 && !prefs.includes('pw-secret'), '보안 저장소는 암호화되어 있음');
-  const r2 = await page2.evaluate(() => window.api.sync.now());
+  // 켜자마자 한 동기화: 수정 시각이 그대로라 다시 올리는 것이 없어야 한다
+  await page2.waitForFunction(() => window.__dm && window.__dm.syncHistory.length > 0, null, { timeout: 60000 }).catch(() => {});
+  const r2 = await page2.evaluate(() => window.__dm.syncHistory[0]);
   ok(r2 && !r2.error && r2.pushed === 0 && r2.pulled === 0, '다시 켠 뒤 동기화: 바뀐 것 없음 ' + JSON.stringify(r2 && { pushed: r2.pushed, pulled: r2.pulled, error: r2.error }));
 
   fs.writeFileSync('device-screenshot.png', await device.screenshot());

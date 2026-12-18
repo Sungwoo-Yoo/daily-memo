@@ -38,6 +38,11 @@
         <ul id="pinned-list" class="nav-list"></ul>
       </section>
 
+      <section class="side-sec" id="tags-sec" hidden>
+        <div class="sec-head"><span>태그</span></div>
+        <div id="tag-list" class="tag-list"></div>
+      </section>
+
       <section class="side-sec">
         <div class="sec-head"><span>날짜별 메모</span><span id="daily-count" class="muted"></span></div>
         <input id="search" class="search" type="search" placeholder="메모 검색…" />
@@ -58,6 +63,11 @@
 
   <!-- ============ 메인 ============ -->
   <main id="main">
+    <div id="update-bar" hidden>
+      <span id="update-text"></span>
+      <button id="update-go" class="primary-btn" type="button"></button>
+      <button id="update-close" class="icon-btn" type="button" title="닫기">×</button>
+    </div>
     <!-- 할 일 -->
     <header id="todo-bar">
       <div class="todo-row">
@@ -67,8 +77,9 @@
           <span id="todo-count" class="todo-count"></span>
         </div>
         <form id="todo-form" autocomplete="off">
-          <input id="todo-input" placeholder="할 일을 입력하고 Enter…" maxlength="120" />
+          <input id="todo-input" placeholder="할 일을 입력하고 Enter…  (예: 15:00 회의 → 시간 알림)" maxlength="120" />
         </form>
+        <button id="todo-repeat" class="ghost-btn" title="반복 할 일 (매일·평일·매주·매월)">↻ 반복</button>
         <button id="todo-clear" class="ghost-btn" title="완료한 항목 지우기">완료 지우기</button>
         <button id="todo-toggle" class="icon-btn" title="접기/펼치기">▾</button>
       </div>
@@ -84,6 +95,7 @@
       </div>
       <div class="note-actions">
         <button class="fmt-badge" id="btn-format" title="이 메모의 형식 바꾸기 (서식 ↔ 마크다운)"></button>
+        <button class="ghost-btn" id="btn-range" title="한 주·한 달 메모를 이어서 보기">모아보기</button>
         <button class="ghost-btn" id="btn-history" title="이전 버전 보기/복원">기록</button>
         <div class="menu-wrap">
           <button class="ghost-btn" id="btn-export" title="이 메모 내보내기">내보내기 ▾</button>
@@ -142,6 +154,7 @@
         <textarea id="md-src" spellcheck="false" placeholder="마크다운으로 적어보세요…  # 제목, **굵게**, - [ ] 할 일"></textarea>
         <div id="md-preview" class="doc"></div>
       </div>
+      <div id="backlinks" hidden></div>
     </div>
 
     <div id="status-bar">
@@ -174,6 +187,49 @@
     <p class="hint">지운 메모, 내용을 모두 지운 날짜 메모, 다른 기기에서 지워진 메모가 30일간 보관돼요.</p>
     <ul id="trash-list" class="trash-list"></ul>
     <div class="dialog-actions"><button class="ghost-btn danger" id="trash-empty">휴지통 비우기</button></div>
+  </div>
+</dialog>
+
+<!-- ============ 설정 ============ -->
+<!-- ============ 반복 할 일 ============ -->
+<dialog id="recur-dlg">
+  <div class="dlg-body">
+    <div class="dlg-head"><h2>반복 할 일</h2><span class="spacer"></span><button class="icon-btn" data-close title="닫기">✕</button></div>
+    <p class="hint">정한 날이 되면 그 날의 할 일에 자동으로 들어가요. 하루치만 지우면 그 날만 빠지고, 안 끝내도 다음 날로 넘어가지 않아요.</p>
+    <ul id="recur-list" class="recur-list"></ul>
+    <div class="recur-form">
+      <input id="recur-text" placeholder="할 일 (예: 운동, 15:00 주간 회의)" maxlength="120" autocomplete="off" />
+      <div class="row">
+        <select id="recur-freq">
+          <option value="daily">매일</option>
+          <option value="weekdays">평일 (월~금)</option>
+          <option value="weekly">매주</option>
+          <option value="monthly">매월</option>
+        </select>
+        <div class="seg small" id="recur-days">
+          <button type="button" data-v="1">월</button><button type="button" data-v="2">화</button><button type="button" data-v="3">수</button><button type="button" data-v="4">목</button><button type="button" data-v="5">금</button><button type="button" data-v="6">토</button><button type="button" data-v="0">일</button>
+        </div>
+        <label id="recur-dom-wrap" class="check"><input id="recur-dom" type="number" min="1" max="31" /> 일</label>
+        <label class="check" title="이 시간에 알림">⏰ <input id="recur-time" type="time" /></label>
+        <span class="spacer"></span>
+        <button id="recur-add" class="primary-btn" type="button">추가</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<!-- ============ 모아보기 ============ -->
+<dialog id="range-dlg" class="wide">
+  <div class="dlg-body">
+    <div class="dlg-head">
+      <button class="icon-btn" id="range-prev" title="이전">‹</button>
+      <h2 id="range-title"></h2>
+      <button class="icon-btn" id="range-next" title="다음">›</button>
+      <div class="seg small" id="range-mode"><button type="button" data-v="week">한 주</button><button type="button" data-v="month">한 달</button></div>
+      <span class="spacer"></span>
+      <button class="icon-btn" data-close title="닫기">✕</button>
+    </div>
+    <div id="range-body" class="range-body"></div>
   </div>
 </dialog>
 
@@ -228,6 +284,10 @@
           <input id="set-shortcut" class="shortcut" readonly placeholder="눌러서 단축키 입력" />
           <button type="button" class="ghost-btn" id="set-shortcut-clear">끄기</button>
         </div>
+      </div>
+      <div class="field">
+        <label>시간 알림</label>
+        <label class="check"><input type="checkbox" id="set-alarms" /> 시간을 붙인 할 일(예: <code>15:00 회의</code>)을 그 시간에 알리기</label>
       </div>
       <div class="field">
         <label>트레이</label>
@@ -310,6 +370,107 @@
       </div>
     </fieldset>
 
+    <fieldset>
+      <legend>일일 메모 양식</legend>
+      <div class="field">
+        <label>사용</label>
+        <label class="check"><input type="checkbox" id="set-tpl-on" /> 비어 있는 오늘 메모를 열면 양식 넣기</label>
+      </div>
+      <div id="tpl-opts">
+        <div class="field">
+          <label>요일</label>
+          <div class="seg small" id="set-tpl-tab">
+            <button type="button" data-v="default">기본</button><button type="button" data-v="1">월</button><button type="button" data-v="2">화</button><button type="button" data-v="3">수</button><button type="button" data-v="4">목</button><button type="button" data-v="5">금</button><button type="button" data-v="6">토</button><button type="button" data-v="0">일</button>
+          </div>
+        </div>
+        <textarea id="set-tpl-text" class="tpl-text" rows="7" spellcheck="false"></textarea>
+        <p class="hint">마크다운으로 적어요. <code>{{날짜}}</code> <code>{{요일}}</code> 은 그 날로 바뀌어요. 아무것도 안 적고 넘어가면 저장되지 않아요.</p>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>자동 백업</legend>
+      <div class="field">
+        <label>사용</label>
+        <label class="check"><input type="checkbox" id="set-bk-on" /> 하루에 한 번 전체 메모를 zip 으로 백업</label>
+      </div>
+      <div id="bk-opts">
+        <div class="field">
+          <label>백업 폴더</label>
+          <div class="row">
+            <span id="set-bk-dir" class="path"></span>
+            <button type="button" class="ghost-btn" id="set-bk-pick">바꾸기</button>
+            <button type="button" class="ghost-btn" id="set-bk-open">열기</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="set-bk-keep">보관 개수</label>
+          <select id="set-bk-keep">
+            <option value="7">최근 7개</option>
+            <option value="14">최근 14개</option>
+            <option value="30">최근 30개</option>
+            <option value="90">최근 90개</option>
+          </select>
+        </div>
+        <div class="field">
+          <label></label>
+          <div>
+            <div class="row"><button type="button" class="ghost-btn" id="set-bk-now">지금 백업</button><span id="set-bk-last" class="hint"></span></div>
+            <div id="set-bk-result" class="hint"></div>
+            <p class="hint">동기화 폴더와 다른 곳(외장 디스크 등)을 고르면 더 안전해요. 복원은 zip 을 풀어서 메모 폴더에 넣으면 돼요.</p>
+          </div>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>앱 잠금</legend>
+      <div class="field">
+        <label>사용</label>
+        <label class="check"><input type="checkbox" id="set-lock-on" /> 앱을 열 때 PIN 묻기</label>
+      </div>
+      <div id="lock-opts">
+        <div class="field" id="lock-pin-row">
+          <label for="set-lock-pin">PIN</label>
+          <div class="row">
+            <input id="set-lock-pin" type="password" inputmode="numeric" maxlength="12" placeholder="숫자 4~12자리" autocomplete="off" />
+            <input id="set-lock-pin2" type="password" inputmode="numeric" maxlength="12" placeholder="한 번 더" autocomplete="off" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="set-lock-idle">자동 잠금</label>
+          <div class="row">
+            <select id="set-lock-idle">
+              <option value="0">안 함</option>
+              <option value="1">1분 동안 안 쓰면</option>
+              <option value="5">5분 동안 안 쓰면</option>
+              <option value="10">10분 동안 안 쓰면</option>
+              <option value="30">30분 동안 안 쓰면</option>
+              <option value="60">1시간 동안 안 쓰면</option>
+            </select>
+            <button type="button" class="ghost-btn" id="set-lock-change">PIN 바꾸기</button>
+          </div>
+        </div>
+        <p class="hint">화면만 가리는 잠금이에요. 메모 파일 자체는 암호화되지 않으니 컴퓨터 계정 암호도 꼭 쓰세요.</p>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>업데이트</legend>
+      <div class="field">
+        <label>자동 확인</label>
+        <label class="check"><input type="checkbox" id="set-update-auto" /> 새 버전이 나오면 알려주기</label>
+      </div>
+      <div class="field">
+        <label></label>
+        <div>
+          <div class="row"><span id="set-version" class="hint"></span><button type="button" class="ghost-btn" id="set-update-check">지금 확인</button></div>
+          <div id="set-update-status" class="hint"></div>
+          <p class="hint" id="set-update-note">이 설치 방식(Mac · Windows 휴대용 · .deb)은 자동 설치가 안 돼서, 새 버전이 나오면 다운로드 페이지를 열어 드려요.</p>
+        </div>
+      </div>
+    </fieldset>
+
     <div class="dialog-actions">
       <button value="cancel" class="ghost-btn">취소</button>
       <button value="save" id="settings-save" class="primary-btn">저장</button>
@@ -317,10 +478,24 @@
   </form>
 </dialog>
 
+<!-- ============ 잠금 화면 ============ -->
+<div id="lock-screen" hidden>
+  <div id="lock-box" class="lock-box">
+    <span class="brand-mark big"></span>
+    <h2>Daily Memo</h2>
+    <p class="hint">잠겨 있어요. PIN 을 입력하세요</p>
+    <input id="lock-pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off" />
+    <button id="lock-go" class="primary-btn" type="button">열기</button>
+    <div id="lock-msg" class="hint err"></div>
+  </div>
+</div>
+
 <div id="toast" role="status"></div>
 <script src="vendor/marked.umd.js"></script>
 <script src="js/util.js"></script>
 <script src="js/markdown.js"></script>
+<script src="js/recur.js"></script>
+<script src="js/extras.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,13 +1,16 @@
 const {
   app, BrowserWindow, ipcMain, dialog, safeStorage, nativeTheme, shell, Menu, Tray,
-  globalShortcut, protocol, net, nativeImage, screen,
+  globalShortcut, protocol, net, nativeImage, screen, Notification,
 } = require('electron');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { Store } = require('./lib/store');
 const { syncOnce, testConnection, detectCloudFolders } = require('./lib/sync');
+const { runBackup } = require('./lib/backup');
+const Recur = require('./src/js/recur');
 
 const USER_DIR = app.getPath('userData');
 const SETTINGS_FILE = path.join(USER_DIR, 'settings.json');
@@ -32,13 +35,34 @@ const DEFAULT_SETTINGS = {
     encryption: { enabled: false, passphrase: '' },
     intervalMin: 5,
   },
+  alarms: true, // 시간을 붙인 할 일 알림
+  template: {
+    enabled: false,
+    default: '## 오늘의 목표\n\n\n## 메모\n\n\n## 회고\n',
+    days: {}, // 요일별 양식 ('0'=일 … '6'=토). 비어 있으면 기본 양식
+  },
+  backup: { enabled: false, dir: '', keep: 30, last: 0 },
+  lock: { enabled: false, idleMin: 10, salt: '', hash: '' },
+  autoUpdate: true,
 };
+const NESTED = ['template', 'backup', 'lock'];
 
 // 민감한 값은 OS 보안 저장소(키체인/DPAPI/libsecret)로 암호화해서 settings.json 에 저장
 const SECRETS = [
   ['webdav', 'password'],
   ['encryption', 'passphrase'],
 ];
+
+// 화면 쪽에 넘기는 설정: 잠금 PIN 해시는 빼고
+function publicSettings(s) {
+  const { salt, hash, ...lock } = s.lock;
+  return {
+    ...s,
+    lock: { ...lock, hasPin: !!hash },
+    canAutoInstall: canAutoInstall(),
+    version: app.getVersion(),
+  };
+}
 
 // ---------------------------------------------------------------- 설정
 function loadSettings() {
@@ -57,6 +81,7 @@ function loadSettings() {
       encryption: { ...DEFAULT_SETTINGS.sync.encryption, ...(ss.encryption || {}) },
     },
   };
+  for (const k of NESTED) merged[k] = { ...DEFAULT_SETTINGS[k], ...(s[k] || {}) };
   for (const [grp, key] of SECRETS) {
     const o = merged.sync[grp];
     if (o[key + 'Enc']) {
@@ -177,6 +202,156 @@ function restartSyncTimer() {
   } else {
     sendStatus({ state: 'off' });
   }
+}
+
+// ---------------------------------------------------------------- 할 일 알림 · 반복 할 일
+// 1분마다: 오늘의 반복 할 일을 만들고, 시간이 된 할 일을 알린다 (창이 숨겨져 있어도 동작)
+const notified = new Set();
+let alarmTimer = null;
+const hhmm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+function tickTodos() {
+  if (!store) return;
+  const now = new Date();
+  const today = ymd(now);
+  let todos;
+  try {
+    todos = store.readTodos();
+    if (Recur.materialize(todos, store.readRecurring(), today)) {
+      store.writeTodos(todos);
+      scheduleSyncSoon();
+      if (win && !win.isDestroyed()) win.webContents.send('data:changed', ['todos.json']);
+    }
+  } catch {
+    return;
+  }
+  if (!settings.alarms || !Notification.isSupported()) return;
+  const cur = hhmm(now);
+  const since = hhmm(new Date(now.getTime() - 10 * 60 * 1000)); // 앱이 늦게 켜져도 10분 안이면 알림
+  for (const t of todos) {
+    if (t.done || !t.time || t.date !== today) continue;
+    if (t.time > cur || (since < cur && t.time < since)) continue;
+    const key = `${t.id}|${t.date}|${t.time}`;
+    if (notified.has(key)) continue;
+    notified.add(key);
+    const n = new Notification({ title: `할 일 · ${t.time}`, body: t.text, icon: path.join(ASSETS, 'icon.png') });
+    n.on('click', () => showMain(true));
+    n.show();
+  }
+}
+
+function startAlarms() {
+  clearInterval(alarmTimer);
+  tickTodos();
+  // 분이 바뀌는 시점에 맞춰 돈다
+  setTimeout(() => {
+    tickTodos();
+    alarmTimer = setInterval(tickTodos, 60 * 1000);
+  }, 60 * 1000 - (Date.now() % 60000) + 500);
+}
+
+// ---------------------------------------------------------------- 자동 백업
+let backupTimer = null;
+function doBackup(opts = {}) {
+  const b = { ...settings.backup, ...opts };
+  const r = runBackup({ dataDir: settings.dataDir, backupDir: b.dir, keep: Math.max(1, Number(b.keep) || 30) });
+  settings.backup = { ...settings.backup, last: Date.now() };
+  saveSettings(settings);
+  if (win && !win.isDestroyed()) win.webContents.send('backup:done', { last: settings.backup.last, file: r.file });
+  return r;
+}
+function scheduleBackup(delay = 60 * 1000) {
+  clearTimeout(backupTimer);
+  backupTimer = setTimeout(async function check() {
+    const b = settings.backup;
+    if (b.enabled && b.dir && Date.now() - (b.last || 0) > 23 * 3600 * 1000) {
+      try {
+        await requestFlush();
+        doBackup();
+      } catch (e) {
+        if (win && !win.isDestroyed()) win.webContents.send('app:toast', '자동 백업 실패: ' + e.message);
+      }
+    }
+    backupTimer = setTimeout(check, 3600 * 1000); // 1시간마다 확인, 하루에 한 번 백업
+  }, delay);
+}
+
+// ---------------------------------------------------------------- 앱 잠금
+// 화면만 가리는 잠금이다 (메모 파일 자체를 암호화하지는 않는다)
+const pinHash = (pin, salt) => crypto.scryptSync(String(pin), salt, 32).toString('hex');
+let pinFails = 0;
+let pinWaitUntil = 0;
+async function verifyPin(pin) {
+  const l = settings.lock;
+  if (!l.enabled || !l.hash) return { ok: true };
+  if (Date.now() < pinWaitUntil) return { ok: false, wait: Math.ceil((pinWaitUntil - Date.now()) / 1000) };
+  const ok = crypto.timingSafeEqual(Buffer.from(pinHash(pin, l.salt), 'hex'), Buffer.from(l.hash, 'hex'));
+  if (ok) {
+    pinFails = 0;
+    return { ok: true };
+  }
+  pinFails++;
+  if (pinFails >= 5) {
+    pinWaitUntil = Date.now() + 30 * 1000;
+    pinFails = 0;
+    return { ok: false, wait: 30 };
+  }
+  return { ok: false };
+}
+
+// ---------------------------------------------------------------- 자동 업데이트
+// GitHub 릴리스에서 새 버전을 확인한다.
+//  - Windows 설치형, Linux AppImage: 내려받아 두었다가 다시 시작할 때 설치
+//  - Mac (서명 안 된 앱은 자동 설치 불가), Windows 휴대용, .deb: 새 버전 알림 + 다운로드 페이지
+const RELEASES_URL = 'https://github.com/Sungwoo-Yoo/daily-memo/releases/latest';
+let updater = null;
+let updateState = { state: 'idle' };
+function canAutoInstall() {
+  if (process.platform === 'win32') return !process.env.PORTABLE_EXECUTABLE_DIR;
+  if (process.platform === 'linux') return !!process.env.APPIMAGE;
+  return false;
+}
+function sendUpdate(st) {
+  updateState = { ...updateState, ...st };
+  if (win && !win.isDestroyed()) win.webContents.send('update:status', updateState);
+}
+function setupUpdater() {
+  if (!app.isPackaged) return;
+  try {
+    ({ autoUpdater: updater } = require('electron-updater'));
+  } catch {
+    return;
+  }
+  updater.autoDownload = canAutoInstall();
+  updater.autoInstallOnAppQuit = canAutoInstall();
+  updater.on('update-available', (i) => sendUpdate({ state: canAutoInstall() ? 'downloading' : 'available', version: i.version }));
+  updater.on('update-not-available', () => sendUpdate({ state: 'latest' }));
+  updater.on('download-progress', (p) => sendUpdate({ state: 'downloading', percent: Math.round(p.percent || 0) }));
+  updater.on('update-downloaded', (i) => sendUpdate({ state: 'ready', version: i.version }));
+  updater.on('error', (e) => sendUpdate({ state: 'error', error: String((e && e.message) || e).split('\n')[0] }));
+  const auto = () => settings.autoUpdate && updater.checkForUpdates().catch(() => {});
+  setTimeout(auto, 15 * 1000);
+  setInterval(auto, 6 * 3600 * 1000);
+}
+async function checkForUpdates() {
+  if (!updater) return { state: 'unsupported' };
+  try {
+    sendUpdate({ state: 'checking', error: null });
+    await updater.checkForUpdates();
+  } catch (e) {
+    sendUpdate({ state: 'error', error: String((e && e.message) || e).split('\n')[0] });
+  }
+  return updateState;
+}
+let finalDone = false;
+async function installUpdate() {
+  if (!updater || updateState.state !== 'ready') return false;
+  await requestFlush();
+  if (settings.sync.enabled) await Promise.race([runSync(), new Promise((r) => setTimeout(r, 6000))]);
+  finalDone = true; // before-quit 에서 다시 기다리지 않게
+  quitting = true;
+  updater.quitAndInstall(false, true);
+  return true;
 }
 
 // ---------------------------------------------------------------- 창
@@ -433,9 +608,12 @@ function registerIpc() {
     return r;
   };
 
-  ipcMain.handle('settings:get', () => settings);
+  ipcMain.handle('settings:get', () => publicSettings(settings));
   ipcMain.handle('settings:set', (_e, patchIn) => {
-    const { copyData, ...patch } = patchIn;
+    // 화면에서만 쓰는 값과 잠금 PIN 은 여기서 바꾸지 않는다 (lock:set 으로만)
+    const { copyData, canAutoInstall: _a, version: _v, ...patch } = patchIn;
+    if (patch.lock) patch.lock = { ...settings.lock, idleMin: Number(patch.lock.idleMin) || 0 };
+    if (patch.backup) patch.backup = { ...settings.backup, ...patch.backup, last: settings.backup.last };
     const prevDir = settings.dataDir;
     const prevSync = JSON.stringify(settings.sync);
     const prevShortcut = settings.quickShortcut;
@@ -451,10 +629,11 @@ function registerIpc() {
           }
         : settings.sync,
     };
+    for (const k of NESTED) if (patch[k]) settings[k] = { ...DEFAULT_SETTINGS[k], ...settings[k], ...patch[k] };
     saveSettings(settings);
     if (settings.dataDir !== prevDir) {
       if (copyData) {
-        for (const sub of ['daily', 'pinned', 'attachments', '.history', '.trash', 'todos.json']) {
+        for (const sub of ['daily', 'pinned', 'attachments', '.history', '.trash', 'todos.json', 'recurring.json']) {
           const from = path.join(prevDir, sub);
           if (fs.existsSync(from)) fs.cpSync(from, path.join(settings.dataDir, sub), { recursive: true, force: false, errorOnExist: false });
         }
@@ -469,7 +648,8 @@ function registerIpc() {
       if (tray) tray.refreshMenu();
     }
     if (JSON.stringify(settings.sync) !== prevSync || settings.dataDir !== prevDir) restartSyncTimer();
-    return { ...settings, shortcutError };
+    scheduleBackup(5000);
+    return { ...publicSettings(settings), shortcutError };
   });
 
   ipcMain.handle('daily:list', () => store.listDaily());
@@ -486,6 +666,51 @@ function registerIpc() {
 
   ipcMain.handle('todos:get', () => store.readTodos());
   ipcMain.handle('todos:set', changed((_e, todos) => store.writeTodos(todos)));
+  // 그 날의 반복 할 일을 만들어 넣고 전체 할 일을 돌려준다
+  ipcMain.handle('todos:ensure', (_e, date) => {
+    const todos = store.readTodos();
+    if (Recur.materialize(todos, store.readRecurring(), date)) {
+      store.writeTodos(todos);
+      scheduleSyncSoon();
+    }
+    return todos;
+  });
+  ipcMain.handle('recurring:get', () => store.readRecurring());
+  ipcMain.handle('recurring:set', changed((_e, rules) => store.writeRecurring(rules)));
+
+  ipcMain.handle('index:tags', () => store.listTags());
+  ipcMain.handle('index:tag', (_e, tag) => store.notesWithTag(tag));
+  ipcMain.handle('index:backlinks', (_e, target) => store.backlinks(target));
+
+  ipcMain.handle('backup:now', async (_e, opts = {}) => {
+    try {
+      await requestFlush();
+      return { ok: true, ...doBackup({ ...(opts.dir ? { dir: opts.dir } : {}), ...(opts.keep ? { keep: opts.keep } : {}) }), last: settings.backup.last };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  });
+  ipcMain.handle('backup:open', (_e, dir) => (dir || settings.backup.dir) && shell.openPath(dir || settings.backup.dir));
+
+  ipcMain.handle('lock:set', (_e, pin) => {
+    pin = String(pin || '');
+    if (!/^\d{4,12}$/.test(pin)) return { ok: false, error: 'PIN 은 숫자 4~12자리로 정해주세요' };
+    const salt = crypto.randomBytes(16).toString('hex');
+    settings.lock = { ...settings.lock, enabled: true, salt, hash: pinHash(pin, salt) };
+    saveSettings(settings);
+    return { ok: true };
+  });
+  ipcMain.handle('lock:clear', () => {
+    settings.lock = { ...settings.lock, enabled: false, salt: '', hash: '' };
+    saveSettings(settings);
+    return { ok: true };
+  });
+  ipcMain.handle('lock:verify', async (_e, pin) => verifyPin(pin));
+
+  ipcMain.handle('update:check', () => checkForUpdates(true));
+  ipcMain.handle('update:state', () => ({ ...updateState, supported: !!updater }));
+  ipcMain.handle('update:install', () => installUpdate());
+  ipcMain.handle('update:open', () => shell.openExternal(RELEASES_URL));
 
   ipcMain.handle('history:list', (_e, kind, key) => store.listHistory(kind, key));
   ipcMain.handle('history:read', (_e, id) => store.readHistory(id));
@@ -546,10 +771,14 @@ if (!gotLock) {
       return net.fetch(pathToFileURL(p).href);
     });
 
+    if (process.platform === 'win32') app.setAppUserModelId('com.dailymemo.app'); // 알림에 필요
     buildMenu();
     registerIpc();
     createWindow();
     createTray();
+    startAlarms();
+    scheduleBackup();
+    setupUpdater();
     const sc = registerShortcut();
     if (!sc.ok) win.webContents.once('did-finish-load', () => win.webContents.send('app:toast', sc.error));
 
@@ -557,7 +786,6 @@ if (!gotLock) {
   });
 
   // 종료 직전: 편집 내용 저장 → 한 번 더 동기화
-  let finalDone = false;
   app.on('before-quit', (e) => {
     quitting = true;
     if (finalDone || !settings) return;

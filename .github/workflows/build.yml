@@ -36,6 +36,8 @@ jobs:
             dist/*.zip
             dist/*.AppImage
             dist/*.deb
+            dist/*.blockmap
+            dist/latest*.yml
 
   # v* 태그를 푸시하면 세 OS 빌드 결과를 모아 GitHub 릴리스로 올린다
   release:

@@ -109,6 +109,7 @@ function focusEditor() {
 let previewTimer;
 function renderPreview() {
   mdPreview.innerHTML = renderMd(mdSrc.value);
+  decorateRefs(mdPreview); // [[링크]] · #태그 를 누를 수 있게
 }
 function schedulePreview() {
   clearTimeout(previewTimer);
@@ -232,8 +233,27 @@ let searchTimer;
 async function runSearch() {
   const q = $('#search').value.trim();
   if (!q) return renderTree();
-  const results = await api.daily.search(q);
   const tree = $('#tree');
+  if (/^#[^\s#]+$/.test(q)) {
+    // #태그 검색: 태그가 붙은 메모 모아보기
+    const list = await api.index.tag(q.slice(1));
+    if ($('#search').value.trim() !== q) return;
+    tree.replaceChildren();
+    for (const x of list) {
+      if (x.kind === 'pinned') {
+        tree.append(el('div', { class: 'nav-item result', onclick: () => openPinned(x.id) },
+          el('span', { class: 'label', text: '★ ' + (x.title || '제목 없음') }), el('span', { class: 'snippet', text: x.snippet })));
+      } else {
+        const dt = parseYmd(x.date);
+        tree.append(el('div', { class: 'nav-item result', onclick: () => openDaily(x.date) },
+          el('span', { class: 'label', text: `${dt.getFullYear()}. ${dt.getMonth() + 1}. ${dt.getDate()} (${WEEK[dt.getDay()]})` }),
+          el('span', { class: 'snippet', text: x.snippet })));
+      }
+    }
+    if (!tree.children.length) tree.append(el('div', { class: 'empty', text: `${q} 태그가 붙은 메모가 없어요` }));
+    return;
+  }
+  const results = await api.daily.search(q);
   tree.replaceChildren();
   const pq = q.toLowerCase();
   for (const p of pinned.filter((p) => (p.title || '').toLowerCase().includes(pq))) {
@@ -257,6 +277,7 @@ function renderSide() {
   renderCalendar();
   renderPinned();
   renderTree();
+  renderTags();
 }
 
 // =====================================================================
@@ -274,9 +295,11 @@ async function openDaily(date, { keepScroll = false } = {}) {
   $('#btn-delete-pinned').hidden = true;
   $('.day-nav').hidden = false;
   editor.dataset.placeholder = date === todayStr() ? '오늘의 메모를 적어보세요…' : '이 날의 메모를 적어보세요…';
-  const r = await api.daily.read(date);
+  const [r, all] = await Promise.all([api.daily.read(date), api.todos.ensure(date)]);
+  todos = all; // 그 날의 반복 할 일이 들어간 목록
   note = { format: r.format || settings.defaultFormat, baseHash: r.hash, base: r.content };
-  afterOpen(r.content, keepScroll);
+  // 비어 있는 오늘(이후) 메모에는 양식을 보여준다. 손대지 않으면 저장되지 않는다
+  afterOpen(r.content || templateFor(date, note.format), keepScroll);
 }
 
 async function openPinned(id, { keepScroll = false } = {}) {
@@ -305,6 +328,7 @@ function afterOpen(content, keepScroll) {
   setSaveState('');
   renderSide();
   renderTodos();
+  renderBacklinks();
   wrap.scrollTop = keepScroll ? top : 0;
 }
 
@@ -384,6 +408,7 @@ async function flush({ force = false, forceSnapshot = false } = {}) {
         }
       }
       setSaveState(`저장됨 ${fmtTime(new Date())}`);
+      scheduleRefs();
     } catch (e) {
       dirty = true;
       setSaveState('저장 실패: ' + e.message);
@@ -808,7 +833,7 @@ function todosFor(D) {
     const td = todoDate(t);
     if (td === D) {
       out.push({ t, done: t.done && (!carry || doneDateOf(t) <= D || D > today), carried: false });
-    } else if (carry && td < D && D <= today && (!t.done || doneDateOf(t) >= D)) {
+    } else if (carry && !t.ruleId && td < D && D <= today && (!t.done || doneDateOf(t) >= D)) {
       out.push({ t, done: t.done && doneDateOf(t) === D, carried: true, from: td });
     }
   }
@@ -819,9 +844,11 @@ function renderTodos() {
   const D = viewDate();
   const ul = $('#todo-list');
   ul.replaceChildren();
-  const list = todosFor(D).sort((a, b) => a.done - b.done || (a.t.created || 0) - (b.t.created || 0));
+  const list = todosFor(D).sort((a, b) => a.done - b.done || (a.t.time || '99').localeCompare(b.t.time || '99') || (a.t.created || 0) - (b.t.created || 0));
   for (const { t, done, carried, from } of list) {
     const txt = el('span', { class: 'txt', text: t.text, title: '더블클릭해서 수정' });
+    if (t.time) txt.prepend(el('span', { class: 'time', text: t.time }));
+    if (t.ruleId) txt.append(el('span', { class: 'rep', text: '↻', title: '반복 할 일' }));
     txt.addEventListener('dblclick', () => editTodo(t, txt));
     const f = from ? parseYmd(from) : null;
     ul.append(
@@ -844,10 +871,10 @@ function saveTodos() {
   renderCalendar();
   api.todos.set(todos);
 }
-function addTodo(text) {
-  text = text.trim();
+function addTodo(input) {
+  const { time, text } = Recur.splitTime(input);
   if (!text) return;
-  todos.push({ id: uid('t'), text, done: false, date: viewDate(), created: Date.now() });
+  todos.push({ id: uid('t'), text, done: false, date: viewDate(), created: Date.now(), ...(time ? { time } : {}) });
   saveTodos();
 }
 function toggleTodo(id, D, wasDone) {
@@ -860,10 +887,13 @@ function toggleTodo(id, D, wasDone) {
   saveTodos();
 }
 function removeTodo(id) {
+  const t = todos.find((x) => x.id === id);
+  if (t && t.ruleId) skipRecurInstance(t);
   todos = todos.filter((x) => x.id !== id);
   saveTodos();
 }
 function editTodo(t, span) {
+  span.textContent = (t.time ? t.time + ' ' : '') + t.text; // 시간도 글자로 고칠 수 있게
   span.contentEditable = 'true';
   span.focus();
   document.getSelection().selectAllChildren(span);
@@ -871,9 +901,12 @@ function editTodo(t, span) {
     span.contentEditable = 'false';
     span.removeEventListener('keydown', onKey);
     span.removeEventListener('blur', onBlur);
-    const v = span.textContent.trim();
-    if (commit && v && v !== t.text) {
+    const raw = span.textContent.trim();
+    const { time, text: v } = Recur.splitTime(raw);
+    if (commit && v && (v !== t.text || (time || null) !== (t.time || null))) {
       t.text = v;
+      if (time) t.time = time;
+      else delete t.time;
       saveTodos();
     } else renderTodos();
   };
@@ -1118,10 +1151,12 @@ function renderSettingsForm() {
   $('#enc-opts').hidden = !draft.sync.encryption.enabled;
   $('#set-enc-pass').value = draft.sync.encryption.passphrase;
   $('#set-sync-interval').value = String(draft.sync.intervalMin);
+  renderExtraSettings(draft);
 }
 
 async function openSettings() {
   draft = JSON.parse(JSON.stringify(settings));
+  resetExtraSettings();
   $('#sync-test-result').textContent = '';
   renderSettingsForm();
   const det = $('#detected');
@@ -1155,6 +1190,7 @@ function readSettingsInputs() {
   draft.sync.encryption.enabled = $('#set-enc-on').checked;
   draft.sync.encryption.passphrase = $('#set-enc-pass').value;
   draft.sync.intervalMin = Number($('#set-sync-interval').value);
+  readExtraSettings(draft);
 }
 
 // 단축키 입력: 물리 키(e.code)로 읽어서 한글 자판이어도 제대로 기록된다
@@ -1177,6 +1213,7 @@ function shortcutFromEvent(e) {
 }
 
 function bindSettings() {
+  bindExtraSettings(() => draft, renderSettingsForm);
   const seg = (id, fn) => $(id).addEventListener('click', (e) => {
     const v = e.target.dataset.v;
     if (!v) return;
@@ -1256,6 +1293,11 @@ function bindSettings() {
       toast('암호화 비밀번호를 입력해주세요');
       draft.sync.encryption.enabled = false;
     }
+    if (draft.backup.enabled && !draft.backup.dir) {
+      toast('백업 폴더를 먼저 골라주세요');
+      draft.backup.enabled = false;
+    }
+    if (!(await applyLockSettings(draft))) draft.lock.enabled = settings.lock.enabled;
     const patch = { ...draft };
     const dirChanged = draft.dataDir !== settings.dataDir;
     if (dirChanged) {
@@ -1553,10 +1595,11 @@ function shiftMonth(n) {
   buildToolbar();
   bindSettings();
   bindEvents();
+  initExtras(); // 잠금이 켜져 있으면 여기서 바로 잠근다
   dailyDates = new Set(await api.daily.list());
   pinned = await api.pinned.list();
   todos = await api.todos.get();
   renderSync();
   await openDaily(todayStr());
-  focusEditor();
+  if (!document.body.classList.contains('locked')) focusEditor();
 })();

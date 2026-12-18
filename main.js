@@ -640,21 +640,15 @@ function createTray() {
 }
 
 // ---------------------------------------------------------------- 화면 확대/축소 막기
-// Ctrl(⌘) + = / + / - / 0, 숫자패드 +/-, Ctrl + 휠, 터치패드 확대 모두 무시하고 항상 100% 로 둔다
-function zoomKey(input) {
-  if (input.type !== 'keyDown' || input.alt || !(process.platform === 'darwin' ? input.meta : input.control)) return false;
-  const { key, code } = input;
-  return ['=', '+', '-', '_', '0'].includes(key) || ['NumpadAdd', 'NumpadSubtract', 'Numpad0', 'Equal', 'Minus', 'Digit0'].includes(code);
-}
+// Ctrl(⌘) + = / + / - / 0, Ctrl + 휠, 터치패드 확대 모두 무시하고 항상 100% 로 둔다
 function bindZoom(w) {
+  // 키보드 확대/축소는 메뉴에 단축키를 두지 않는 것으로 막는다.
+  // (before-input-event 로 키를 가로채면 macOS 에서 한글 조합이 깨져 글자가 두 번 들어가므로 쓰지 않는다)
   const reset = () => {
     w.webContents.setZoomFactor(1);
     w.webContents.setVisualZoomLevelLimits(1, 1).catch(() => {});
   };
   w.webContents.on('did-finish-load', reset);
-  w.webContents.on('before-input-event', (e, input) => {
-    if (zoomKey(input)) e.preventDefault();
-  });
   w.webContents.on('zoom-changed', reset);
 }
 

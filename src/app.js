@@ -1118,18 +1118,15 @@ function renderSettingsForm() {
   $('#enc-opts').hidden = !draft.sync.encryption.enabled;
   $('#set-enc-pass').value = draft.sync.encryption.passphrase;
   $('#set-sync-interval').value = String(draft.sync.intervalMin);
-  renderAiSettings(draft);
 }
 
-async function openSettings(section) {
+async function openSettings() {
   draft = JSON.parse(JSON.stringify(settings));
-  resetAiSettings();
   $('#sync-test-result').textContent = '';
   renderSettingsForm();
   const det = $('#detected');
   det.replaceChildren();
   $('#settings').showModal();
-  if (section === 'ai') $('#ai-settings').scrollIntoView({ block: 'start' });
   const found = await api.sync.detect();
   if (found.length) {
     det.append(el('span', { class: 'hint', text: '찾은 폴더:' }));
@@ -1158,7 +1155,6 @@ function readSettingsInputs() {
   draft.sync.encryption.enabled = $('#set-enc-on').checked;
   draft.sync.encryption.passphrase = $('#set-enc-pass').value;
   draft.sync.intervalMin = Number($('#set-sync-interval').value);
-  readAiSettings(draft);
 }
 
 // 단축키 입력: 물리 키(e.code)로 읽어서 한글 자판이어도 제대로 기록된다
@@ -1181,7 +1177,6 @@ function shortcutFromEvent(e) {
 }
 
 function bindSettings() {
-  bindAiSettings(() => draft, renderSettingsForm);
   const seg = (id, fn) => $(id).addEventListener('click', (e) => {
     const v = e.target.dataset.v;
     if (!v) return;
@@ -1261,7 +1256,7 @@ function bindSettings() {
       toast('암호화 비밀번호를 입력해주세요');
       draft.sync.encryption.enabled = false;
     }
-    const { aiProviders, secureKeys, ...patch } = aiPatch(draft);
+    const patch = { ...draft };
     const dirChanged = draft.dataDir !== settings.dataDir;
     if (dirChanged) {
       await flush({ force: true });
@@ -1270,7 +1265,6 @@ function bindSettings() {
     const r = await api.settings.set(patch);
     const { shortcutError, ...rest } = r;
     settings = rest;
-    aiApplySettings();
     applyTheme();
     applyEditorDefaults();
     applyMdView();
@@ -1501,10 +1495,6 @@ function bindEvents() {
       e.preventDefault();
       openSettings();
     }
-    if (mod && !e.shiftKey && e.code === 'KeyJ') {
-      e.preventDefault();
-      aiToggle();
-    }
     if (e.altKey && current.kind === 'daily' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
       e.preventDefault();
       openDaily(addDays(current.date, e.code === 'ArrowLeft' ? -1 : 1));
@@ -1568,6 +1558,5 @@ function shiftMonth(n) {
   todos = await api.todos.get();
   renderSync();
   await openDaily(todayStr());
-  aiInit();
   focusEditor();
 })();

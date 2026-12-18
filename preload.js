@@ -41,22 +41,6 @@ contextBridge.exposeInMainWorld('api', {
     onShown: on('quick:shown'),
     onAdd: on('quick:add'),
   },
-  ai: {
-    run: inv('ai:run'),
-    stop: inv('ai:stop'),
-    models: inv('ai:models'),
-    onEvent: on('ai:event'),
-    onTool: (cb) =>
-      ipcRenderer.on('ai:tool', async (_e, call) => {
-        let res;
-        try {
-          res = { ok: true, result: await cb(call) };
-        } catch (err) {
-          res = { ok: false, error: (err && err.message) || String(err) };
-        }
-        ipcRenderer.send('ai:tool-result', call.callId, res);
-      }),
-  },
   onDataChanged: on('data:changed'),
   onFlushRequest: (cb) =>
     ipcRenderer.on('app:flush', async (_e, id) => {

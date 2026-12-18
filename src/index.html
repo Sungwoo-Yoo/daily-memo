@@ -84,7 +84,6 @@
       </div>
       <div class="note-actions">
         <button class="fmt-badge" id="btn-format" title="이 메모의 형식 바꾸기 (서식 ↔ 마크다운)"></button>
-        <button class="ghost-btn ai-btn" id="btn-ai" title="AI 도우미 (Ctrl/⌘ + J)">✨ AI</button>
         <button class="ghost-btn" id="btn-history" title="이전 버전 보기/복원">기록</button>
         <div class="menu-wrap">
           <button class="ghost-btn" id="btn-export" title="이 메모 내보내기">내보내기 ▾</button>
@@ -151,24 +150,6 @@
       <span id="char-count"></span>
     </div>
   </main>
-
-  <!-- ============ AI 도우미 ============ -->
-  <aside id="ai-panel" hidden>
-    <div class="ai-head">
-      <span class="ai-title">✨ AI 도우미</span>
-      <select id="ai-provider" title="사용할 AI"></select>
-      <button class="icon-btn" id="ai-new" title="새 대화">⟲</button>
-      <button class="icon-btn" id="ai-close" title="닫기 (Esc)">×</button>
-    </div>
-    <div id="ai-model" class="ai-model"></div>
-    <div id="ai-log" class="ai-log"></div>
-    <div class="ai-quick" id="ai-quick"></div>
-    <div class="ai-ctx" id="ai-ctx" hidden><span></span><button type="button" class="icon-btn" title="빼기">×</button></div>
-    <div class="ai-input">
-      <textarea id="ai-input" rows="3" placeholder="메모에 대해 묻거나 시켜보세요&#10;Enter 보내기 · Shift+Enter 줄바꿈"></textarea>
-      <button id="ai-send" class="primary-btn" type="button">보내기</button>
-    </div>
-  </aside>
 </div>
 
 <!-- ============ 버전 기록 ============ -->
@@ -329,57 +310,6 @@
       </div>
     </fieldset>
 
-    <fieldset id="ai-settings">
-      <legend>AI 도우미</legend>
-      <div class="field">
-        <label>사용</label>
-        <label class="check"><input type="checkbox" id="set-ai-on" /> AI 도우미 켜기 (메모 위 ✨ AI 버튼)</label>
-      </div>
-      <div id="ai-opts">
-        <div class="field">
-          <label for="set-ai-provider">기본 AI</label>
-          <select id="set-ai-provider"></select>
-        </div>
-        <div class="field">
-          <label>쓰기 확인</label>
-          <label class="check"><input type="checkbox" id="set-ai-confirm" /> 메모·할 일을 바꾸기 전에 물어보기</label>
-        </div>
-        <div class="field">
-          <label>설정할 AI</label>
-          <div class="seg small" id="set-ai-tab"></div>
-        </div>
-        <div class="field">
-          <label for="set-ai-key">API 키</label>
-          <div class="row">
-            <input id="set-ai-key" type="password" autocomplete="off" spellcheck="false" />
-            <button type="button" class="ghost-btn" id="set-ai-key-del">키 삭제</button>
-            <a id="set-ai-keylink" class="hint" target="_blank">키 발급 ↗</a>
-          </div>
-        </div>
-        <div class="field">
-          <label for="set-ai-model">모델</label>
-          <div class="row">
-            <input id="set-ai-model" list="ai-models" spellcheck="false" />
-            <datalist id="ai-models"></datalist>
-            <button type="button" class="ghost-btn" id="set-ai-models">모델 불러오기</button>
-          </div>
-        </div>
-        <div class="field" id="ai-base-row">
-          <label for="set-ai-base">API 주소</label>
-          <input id="set-ai-base" spellcheck="false" />
-        </div>
-        <div class="field">
-          <label></label>
-          <div>
-            <div id="set-ai-models-result" class="hint"></div>
-            <details id="ai-adv" class="hint"><summary>고급: API 주소 바꾸기 (프록시·사내 게이트웨이)</summary></details>
-            <p class="hint">AI에게 보낸 질문과, AI가 도구로 읽은 메모 내용은 고른 AI 회사의 서버로 전송돼요. API 키는 OS 보안 저장소(키체인 등)에 암호화해 저장해요.</p>
-            <p class="hint err" id="set-ai-secure" hidden>이 컴퓨터에서는 OS 보안 저장소를 쓸 수 없어 API 키를 디스크에 저장하지 않아요. 앱을 다시 켜면 키를 다시 넣어야 해요.</p>
-          </div>
-        </div>
-      </div>
-    </fieldset>
-
     <div class="dialog-actions">
       <button value="cancel" class="ghost-btn">취소</button>
       <button value="save" id="settings-save" class="primary-btn">저장</button>
@@ -391,7 +321,6 @@
 <script src="vendor/marked.umd.js"></script>
 <script src="js/util.js"></script>
 <script src="js/markdown.js"></script>
-<script src="js/ai-panel.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

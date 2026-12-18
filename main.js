@@ -145,6 +145,14 @@ let syncTimer = null;
 let syncSoonTimer = null;
 let syncing = false;
 let syncAgain = false;
+let lastSyncWarn = '';
+// 안전장치로 멈췄을 때는 상태 칩 툴팁만으로는 놓치기 쉬워서 한 번 알려 준다
+function warnSync(msg) {
+  if (!msg || msg === lastSyncWarn) return;
+  lastSyncWarn = msg;
+  if (win && !win.isDestroyed()) win.webContents.send('app:toast', msg);
+}
+let syncResume = false; // 동기화를 방금 다시 켰음 → 안전장치에 걸려도 지우지 않고 다시 합친다
 
 function sendStatus(status) {
   if (win && !win.isDestroyed()) win.webContents.send('sync:status', status);
@@ -165,16 +173,21 @@ async function runSync() {
       dataDir: settings.dataDir,
       manifestDir: USER_DIR,
       cfg: settings.sync,
+      resume: syncResume,
       log: (m) => errors.push(m),
       hooks: {
         beforeOverwrite: (rel) => store.snapshotFile(rel),
         beforeDelete: (rel) => store.trashFile(rel),
       },
     });
+    syncResume = false;
+    if (res.held) warnSync(errors[errors.length - 1]);
+    else lastSyncWarn = '';
     sendStatus({ state: errors.length ? 'error' : 'ok', at: Date.now(), ...res, error: errors[0] });
     if (res.changedLocal.length && win && !win.isDestroyed()) win.webContents.send('data:changed', res.changedLocal);
     return res;
   } catch (e) {
+    if (e.code === 'REMOTE_EMPTY' || e.code === 'LOCAL_EMPTY' || /동기화 폴더를 찾을 수 없어요/.test(e.message)) warnSync(e.message);
     sendStatus({ state: 'error', at: Date.now(), error: e.message });
     return { error: e.message };
   } finally {
@@ -616,6 +629,7 @@ function registerIpc() {
     if (patch.backup) patch.backup = { ...settings.backup, ...patch.backup, last: settings.backup.last };
     const prevDir = settings.dataDir;
     const prevSync = JSON.stringify(settings.sync);
+    const wasSyncOn = settings.sync.enabled;
     const prevShortcut = settings.quickShortcut;
     settings = {
       ...settings,
@@ -647,6 +661,7 @@ function registerIpc() {
       buildMenu();
       if (tray) tray.refreshMenu();
     }
+    if (!wasSyncOn && settings.sync.enabled) syncResume = true;
     if (JSON.stringify(settings.sync) !== prevSync || settings.dataDir !== prevDir) restartSyncTimer();
     scheduleBackup(5000);
     return { ...publicSettings(settings), shortcutError };

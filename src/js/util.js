@@ -42,7 +42,7 @@ function toast(msg) {
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => t.classList.remove('show'), 2400);
+  toast.t = setTimeout(() => t.classList.remove('show'), Math.max(2400, String(msg).length * 70)); // 긴 안내는 오래
 }
 
 function relLabel(date) {

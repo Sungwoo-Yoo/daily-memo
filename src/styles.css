@@ -304,6 +304,7 @@ input[type=color] { width: 36px; height: 26px; border: 1px solid var(--line); bo
 #toast {
   position: fixed; left: 50%; bottom: 40px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
   background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 8px; font-size: 12px; transition: .2s;
+  max-width: min(560px, 80vw); line-height: 1.5; text-align: center;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 

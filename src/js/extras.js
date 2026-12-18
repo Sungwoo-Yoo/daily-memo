@@ -598,15 +598,22 @@ function showUpdateStatus(st) {
   }[st.state];
   if (out && msg) out.textContent = msg;
   const bar = $('#update-bar');
-  if (st.state === 'ready' || st.state === 'available') {
-    if (bar.dataset.dismissed === st.version) return;
-    bar.dataset.version = st.version;
-    $('#update-text').textContent = st.state === 'ready'
-      ? `새 버전 ${st.version} 을 내려받았어요.`
-      : `새 버전 ${st.version} 이 나왔어요.`;
+  if (st.state === 'ready' || st.state === 'available' || st.state === 'downloading') {
+    if (st.version && bar.dataset.dismissed === st.version) return;
+    bar.dataset.version = st.version || '';
     const btn = $('#update-go');
-    btn.textContent = st.state === 'ready' ? '다시 시작해서 업데이트' : '다운로드 페이지 열기';
-    btn.dataset.action = st.state;
+    if (st.state === 'downloading') {
+      // 받는 동안에도 보여 준다 (다 받으면 "다시 시작해서 업데이트" 로 바뀜)
+      $('#update-text').textContent = `새 버전 ${st.version || ''} 받는 중${st.percent ? ` (${st.percent}%)` : '…'} — 다 받으면 알려 드려요.`;
+      btn.hidden = true;
+    } else {
+      $('#update-text').textContent = st.state === 'ready'
+        ? `새 버전 ${st.version} 을 내려받았어요. 지금 다시 시작하거나, 앱을 완전히 종료(트레이 아이콘 → 종료)하면 설치돼요.`
+        : `새 버전 ${st.version} 이 나왔어요.`;
+      btn.hidden = false;
+      btn.textContent = st.state === 'ready' ? '다시 시작해서 업데이트' : '다운로드 페이지 열기';
+      btn.dataset.action = st.state;
+    }
     bar.hidden = false;
   }
 }

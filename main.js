@@ -387,6 +387,7 @@ function createWindow() {
   });
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
   win.webContents.once('did-finish-load', restartSyncTimer);
+  bindZoom(win);
   // 메모 안의 링크는 기본 브라우저로 연다
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url);
@@ -431,6 +432,7 @@ function showQuick() {
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, spellcheck: false },
     });
     quickWin.loadFile(path.join(__dirname, 'src', 'quick.html'));
+    bindZoom(quickWin);
     quickWin.on('blur', () => quickWin && !quickWin.isDestroyed() && quickWin.hide());
   }
   // 마우스가 있는 화면 가운데 위쪽에 띄운다
@@ -505,6 +507,25 @@ function createTray() {
   }
 }
 
+// ---------------------------------------------------------------- 화면 확대/축소 막기
+// Ctrl(⌘) + = / + / - / 0, 숫자패드 +/-, Ctrl + 휠, 터치패드 확대 모두 무시하고 항상 100% 로 둔다
+function zoomKey(input) {
+  if (input.type !== 'keyDown' || input.alt || !(process.platform === 'darwin' ? input.meta : input.control)) return false;
+  const { key, code } = input;
+  return ['=', '+', '-', '_', '0'].includes(key) || ['NumpadAdd', 'NumpadSubtract', 'Numpad0', 'Equal', 'Minus', 'Digit0'].includes(code);
+}
+function bindZoom(w) {
+  const reset = () => {
+    w.webContents.setZoomFactor(1);
+    w.webContents.setVisualZoomLevelLimits(1, 1).catch(() => {});
+  };
+  w.webContents.on('did-finish-load', reset);
+  w.webContents.on('before-input-event', (e, input) => {
+    if (zoomKey(input)) e.preventDefault();
+  });
+  w.webContents.on('zoom-changed', reset);
+}
+
 function buildMenu() {
   const isMac = process.platform === 'darwin';
   const template = [
@@ -518,7 +539,15 @@ function buildMenu() {
       ],
     },
     { role: 'editMenu', label: '편집' },
-    { role: 'viewMenu', label: '보기' },
+    {
+      label: '보기',
+      submenu: [
+        { role: 'reload', label: '새로 고침' },
+        { role: 'toggleDevTools', label: '개발자 도구' },
+        { type: 'separator' },
+        { role: 'togglefullscreen', label: '전체 화면' },
+      ],
+    },
     { role: 'windowMenu', label: '창' },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));

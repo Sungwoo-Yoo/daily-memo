@@ -8,6 +8,8 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { Store } = require('./lib/store');
 const { syncOnce, testConnection, detectCloudFolders } = require('./lib/sync');
+const ai = require('./lib/ai');
+const { TOOLS: AI_TOOLS, WRITE_TOOLS: AI_WRITE_TOOLS, systemPrompt } = require('./lib/ai-tools');
 
 const USER_DIR = app.getPath('userData');
 const SETTINGS_FILE = path.join(USER_DIR, 'settings.json');
@@ -32,13 +34,37 @@ const DEFAULT_SETTINGS = {
     encryption: { enabled: false, passphrase: '' },
     intervalMin: 5,
   },
+  ai: {
+    enabled: true,
+    provider: 'anthropic', // 'anthropic' | 'openai' | 'gemini' | 'compat'
+    confirmWrites: true, // 메모·할 일을 바꾸기 전에 확인 받기
+    providers: Object.fromEntries(
+      Object.entries(ai.PROVIDERS).map(([k, p]) => [k, { apiKey: '', model: p.defaultModel, baseUrl: k === 'compat' ? p.baseUrl : '' }])
+    ),
+  },
 };
 
 // 민감한 값은 OS 보안 저장소(키체인/DPAPI/libsecret)로 암호화해서 settings.json 에 저장
 const SECRETS = [
-  ['webdav', 'password'],
-  ['encryption', 'passphrase'],
+  ['sync', 'webdav', 'password'],
+  ['sync', 'encryption', 'passphrase'],
+  ...Object.keys(ai.PROVIDERS).map((k) => ['ai', 'providers', k, 'apiKey']),
 ];
+const holderOf = (obj, p) => p.slice(0, -1).reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), obj);
+
+function mergeAi(base, patch = {}) {
+  const providers = { ...base.providers };
+  for (const [k, v] of Object.entries(patch.providers || {})) {
+    if (!providers[k]) continue;
+    const next = { ...providers[k], ...v };
+    // 화면에는 키를 보내지 않으므로, 새 키를 입력한 경우에만 바꾼다 (null 이면 삭제)
+    if (v.apiKey === undefined) next.apiKey = providers[k].apiKey;
+    else if (v.apiKey === null) next.apiKey = '';
+    delete next.hasKey;
+    providers[k] = next;
+  }
+  return { ...base, ...patch, providers };
+}
 
 // ---------------------------------------------------------------- 설정
 function loadSettings() {
@@ -56,10 +82,17 @@ function loadSettings() {
       webdav: { ...DEFAULT_SETTINGS.sync.webdav, ...(ss.webdav || {}) },
       encryption: { ...DEFAULT_SETTINGS.sync.encryption, ...(ss.encryption || {}) },
     },
+    ai: mergeAi(DEFAULT_SETTINGS.ai, {}),
   };
-  for (const [grp, key] of SECRETS) {
-    const o = merged.sync[grp];
-    if (o[key + 'Enc']) {
+  const sa = s.ai || {};
+  merged.ai = { ...merged.ai, ...sa, providers: { ...merged.ai.providers } };
+  for (const [k, v] of Object.entries(sa.providers || {})) {
+    if (merged.ai.providers[k]) merged.ai.providers[k] = { ...merged.ai.providers[k], ...v };
+  }
+  for (const p of SECRETS) {
+    const o = holderOf(merged, p);
+    const key = p[p.length - 1];
+    if (o && o[key + 'Enc']) {
       try {
         o[key] = safeStorage.decryptString(Buffer.from(o[key + 'Enc'], 'base64'));
       } catch {
@@ -73,17 +106,29 @@ function loadSettings() {
 
 function saveSettings(s) {
   const copy = JSON.parse(JSON.stringify(s));
-  if (safeStorage.isEncryptionAvailable()) {
-    for (const [grp, key] of SECRETS) {
-      const o = copy.sync[grp];
-      if (o[key]) {
-        o[key + 'Enc'] = safeStorage.encryptString(o[key]).toString('base64');
-        delete o[key];
-      }
-    }
+  const canEncrypt = safeStorage.isEncryptionAvailable();
+  for (const p of SECRETS) {
+    const o = holderOf(copy, p);
+    const key = p[p.length - 1];
+    if (!o || !o[key]) continue;
+    if (canEncrypt) o[key + 'Enc'] = safeStorage.encryptString(o[key]).toString('base64');
+    // AI API 키는 OS 보안 저장소를 쓸 수 없으면 디스크에 남기지 않는다 (이번 실행 동안만 기억)
+    if (canEncrypt || p[0] === 'ai') delete o[key];
   }
   fs.mkdirSync(USER_DIR, { recursive: true });
   fs.writeFileSync(SETTINGS_FILE, JSON.stringify(copy, null, 2));
+}
+
+// 화면(렌더러)에 넘기는 설정: AI API 키는 빼고 "있음" 표시만
+function publicSettings(s) {
+  const out = { ...s, ai: { ...s.ai, providers: {} } };
+  for (const [k, v] of Object.entries(s.ai.providers)) {
+    const { apiKey, ...rest } = v;
+    out.ai.providers[k] = { ...rest, hasKey: !!apiKey };
+  }
+  out.aiProviders = Object.fromEntries(Object.entries(ai.PROVIDERS).map(([k, p]) => [k, { label: p.label, models: p.models, defaultModel: p.defaultModel, baseUrl: p.baseUrl, keyUrl: p.keyUrl }]));
+  out.secureKeys = safeStorage.isEncryptionAvailable();
+  return out;
 }
 
 let settings;
@@ -433,9 +478,9 @@ function registerIpc() {
     return r;
   };
 
-  ipcMain.handle('settings:get', () => settings);
+  ipcMain.handle('settings:get', () => publicSettings(settings));
   ipcMain.handle('settings:set', (_e, patchIn) => {
-    const { copyData, ...patch } = patchIn;
+    const { copyData, aiProviders, secureKeys, ...patch } = patchIn; // eslint-disable-line no-unused-vars
     const prevDir = settings.dataDir;
     const prevSync = JSON.stringify(settings.sync);
     const prevShortcut = settings.quickShortcut;
@@ -450,6 +495,7 @@ function registerIpc() {
             encryption: { ...settings.sync.encryption, ...(patch.sync.encryption || {}) },
           }
         : settings.sync,
+      ai: patch.ai ? mergeAi(settings.ai, patch.ai) : settings.ai,
     };
     saveSettings(settings);
     if (settings.dataDir !== prevDir) {
@@ -469,7 +515,78 @@ function registerIpc() {
       if (tray) tray.refreshMenu();
     }
     if (JSON.stringify(settings.sync) !== prevSync || settings.dataDir !== prevDir) restartSyncTimer();
-    return { ...settings, shortcutError };
+    return { ...publicSettings(settings), shortcutError };
+  });
+
+  // ------------------------------------------------------------ AI 에이전트
+  // 네트워크 요청은 여기(메인 프로세스)서 한다 → API 키가 화면 쪽으로 가지 않는다
+  // 도구 실행은 편집기 상태를 아는 화면 쪽에 맡긴다 (ai:tool → ai:tool-result)
+  const aiRuns = new Map();
+  const toolWaits = new Map();
+  let toolSeq = 0;
+  const aiFetch = (url, init) => net.fetch(url, init);
+  ipcMain.on('ai:tool-result', (_e, callId, res) => {
+    const w = toolWaits.get(callId);
+    if (!w) return;
+    toolWaits.delete(callId);
+    if (res && res.ok) w.resolve(res.result);
+    else w.reject(new Error((res && res.error) || '도구 실행 실패'));
+  });
+  ipcMain.handle('ai:run', async (e, { runId, history, context }) => {
+    const sender = e.sender;
+    const cfgAll = settings.ai;
+    const provider = (context && context.provider) || cfgAll.provider;
+    const cfg = { ...(cfgAll.providers[provider] || {}) };
+    if (context && context.model) cfg.model = context.model;
+    const controller = new AbortController();
+    aiRuns.set(runId, controller);
+    const send = (ev) => {
+      if (!sender.isDestroyed()) sender.send('ai:event', runId, ev);
+    };
+    const execTool = (name, args) =>
+      new Promise((resolve, reject) => {
+        if (sender.isDestroyed()) return reject(new Error('창이 닫혔습니다'));
+        const callId = `${runId}:${++toolSeq}`;
+        toolWaits.set(callId, { resolve, reject });
+        const onAbort = () => {
+          if (toolWaits.delete(callId)) reject(new Error('사용자가 중단했습니다'));
+        };
+        controller.signal.addEventListener('abort', onAbort, { once: true });
+        sender.send('ai:tool', { runId, callId, name, args, write: AI_WRITE_TOOLS.has(name), confirm: cfgAll.confirmWrites });
+      });
+    try {
+      const r = await ai.runAgent({
+        provider,
+        cfg,
+        system: systemPrompt(context || {}),
+        history,
+        tools: AI_TOOLS,
+        execTool,
+        onEvent: send,
+        signal: controller.signal,
+        fetch: aiFetch,
+      });
+      return { ok: true, added: r.added, stop: r.stop };
+    } catch (err) {
+      return { ok: false, error: err.message || String(err), added: err.added || [] };
+    } finally {
+      aiRuns.delete(runId);
+    }
+  });
+  ipcMain.handle('ai:stop', (_e, runId) => {
+    const c = aiRuns.get(runId);
+    if (c) c.abort();
+    return !!c;
+  });
+  ipcMain.handle('ai:models', async (_e, provider, override = {}) => {
+    const cfg = { ...(settings.ai.providers[provider] || {}) };
+    if (override.baseUrl !== undefined) cfg.baseUrl = override.baseUrl;
+    if (override.apiKey) cfg.apiKey = override.apiKey;
+    try {
+      return { ok: true, models: await ai.listModels({ provider, cfg, fetch: aiFetch }) };
+    } catch (err) {
+      return { ok: false, error: err.message || String(err) };
+    }
   });
 
   ipcMain.handle('daily:list', () => store.listDaily());

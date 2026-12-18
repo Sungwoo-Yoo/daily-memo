@@ -45,7 +45,6 @@ const DEFAULT_SETTINGS = {
   backup: { enabled: false, dir: '', keep: 30, last: 0 },
   lock: { enabled: false, idleMin: 10, salt: '', hash: '' },
   autoUpdate: true,
-  zoom: 1, // 화면 확대 배율
   // Daily Memo 클라우드 (유료 · 실시간). token / vault 는 OS 보안 저장소로 암호화해 저장
   cloud: { enabled: false, server: '', email: '', token: '', vault: '' },
 };
@@ -565,6 +564,7 @@ function showQuick() {
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, spellcheck: false },
     });
     quickWin.loadFile(path.join(__dirname, 'src', 'quick.html'));
+    bindZoom(quickWin);
     quickWin.on('blur', () => quickWin && !quickWin.isDestroyed() && quickWin.hide());
   }
   // 마우스가 있는 화면 가운데 위쪽에 띄운다
@@ -639,40 +639,23 @@ function createTray() {
   }
 }
 
-// ---------------------------------------------------------------- 화면 확대/축소
-// 메뉴 단축키(Ctrl+-)는 Windows 에서 키보드 배열에 따라 안 먹는 경우가 있어서 키 입력을 직접 처리한다.
-// Ctrl(⌘) + = / + / 숫자패드+ : 확대, Ctrl + - / 숫자패드- : 축소, Ctrl + 0 : 원래대로, Ctrl + 휠도 됨
-const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
-function setZoom(dir) {
-  if (!win || win.isDestroyed()) return;
-  const cur = win.webContents.getZoomFactor();
-  let next = 1;
-  if (dir > 0) next = ZOOM_STEPS.find((z) => z > cur + 0.001) ?? ZOOM_STEPS[ZOOM_STEPS.length - 1];
-  if (dir < 0) next = [...ZOOM_STEPS].reverse().find((z) => z < cur - 0.001) ?? ZOOM_STEPS[0];
-  win.webContents.setZoomFactor(next);
-  if (settings.zoom !== next) {
-    settings.zoom = next;
-    saveSettings(settings);
-  }
-}
+// ---------------------------------------------------------------- 화면 확대/축소 막기
+// Ctrl(⌘) + = / + / - / 0, 숫자패드 +/-, Ctrl + 휠, 터치패드 확대 모두 무시하고 항상 100% 로 둔다
 function zoomKey(input) {
-  if (input.type !== 'keyDown' || input.alt || !(process.platform === 'darwin' ? input.meta : input.control)) return 0;
+  if (input.type !== 'keyDown' || input.alt || !(process.platform === 'darwin' ? input.meta : input.control)) return false;
   const { key, code } = input;
-  if (key === '=' || key === '+' || code === 'NumpadAdd' || code === 'Equal') return 1;
-  if (key === '-' || key === '_' || code === 'NumpadSubtract' || code === 'Minus') return -1;
-  if ((key === '0' || code === 'Numpad0' || code === 'Digit0') && !input.shift) return 2;
-  return 0;
+  return ['=', '+', '-', '_', '0'].includes(key) || ['NumpadAdd', 'NumpadSubtract', 'Numpad0', 'Equal', 'Minus', 'Digit0'].includes(code);
 }
 function bindZoom(w) {
-  const apply = () => w.webContents.setZoomFactor(ZOOM_STEPS.includes(settings.zoom) ? settings.zoom : 1);
-  w.webContents.on('did-finish-load', apply);
+  const reset = () => {
+    w.webContents.setZoomFactor(1);
+    w.webContents.setVisualZoomLevelLimits(1, 1).catch(() => {});
+  };
+  w.webContents.on('did-finish-load', reset);
   w.webContents.on('before-input-event', (e, input) => {
-    const k = zoomKey(input);
-    if (!k) return;
-    e.preventDefault(); // 메뉴 단축키와 두 번 적용되지 않게
-    setZoom(k === 2 ? 0 : k);
+    if (zoomKey(input)) e.preventDefault();
   });
-  w.webContents.on('zoom-changed', (_e, d) => setZoom(d === 'in' ? 1 : -1)); // Ctrl + 휠
+  w.webContents.on('zoom-changed', reset);
 }
 
 function buildMenu() {
@@ -693,11 +676,6 @@ function buildMenu() {
       submenu: [
         { role: 'reload', label: '새로 고침' },
         { role: 'toggleDevTools', label: '개발자 도구' },
-        { type: 'separator' },
-        // 단축키는 bindZoom 에서 처리 (여기선 표시만)
-        { label: '원래 크기', accelerator: 'CmdOrCtrl+0', registerAccelerator: false, click: () => setZoom(0) },
-        { label: '확대', accelerator: 'CmdOrCtrl+=', registerAccelerator: false, click: () => setZoom(1) },
-        { label: '축소', accelerator: 'CmdOrCtrl+-', registerAccelerator: false, click: () => setZoom(-1) },
         { type: 'separator' },
         { role: 'togglefullscreen', label: '전체 화면' },
       ],
@@ -808,7 +786,7 @@ function registerIpc() {
   ipcMain.handle('settings:get', () => publicSettings(settings));
   ipcMain.handle('settings:set', (_e, patchIn) => {
     // 화면에서만 쓰는 값과 잠금 PIN 은 여기서 바꾸지 않는다 (lock:set 으로만)
-    const { copyData, canAutoInstall: _a, version: _v, cloud: _c, zoom: _z, ...patch } = patchIn; // 클라우드는 cloud:* 로만
+    const { copyData, canAutoInstall: _a, version: _v, cloud: _c, ...patch } = patchIn; // 클라우드는 cloud:* 로만
     if (patch.lock) patch.lock = { ...settings.lock, idleMin: Number(patch.lock.idleMin) || 0 };
     if (patch.backup) patch.backup = { ...settings.backup, ...patch.backup, last: settings.backup.last };
     const prevDir = settings.dataDir;

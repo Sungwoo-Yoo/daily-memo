@@ -61,6 +61,10 @@ jobs:
             # 웹에서 릴리스를 먼저 만든 경우: 파일만 붙이고, 노트 파일이 있으면 노트도 채운다
             gh release upload "$GITHUB_REF_NAME" out/* --clobber
             if [ -f "$NOTES" ]; then gh release edit "$GITHUB_REF_NAME" --notes-file "$NOTES"; fi
+            # 제목을 비워두고 발행했으면 채운다
+            if [ -z "$(gh release view "$GITHUB_REF_NAME" --json name --jq .name)" ]; then
+              gh release edit "$GITHUB_REF_NAME" --title "Daily Memo ${GITHUB_REF_NAME}"
+            fi
           else
             gh release create "$GITHUB_REF_NAME" out/* --title "Daily Memo ${GITHUB_REF_NAME}" "${ARGS[@]}"
           fi

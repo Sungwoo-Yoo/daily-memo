@@ -52,6 +52,22 @@ contextBridge.exposeInMainWorld('api', {
     onShown: on('quick:shown'),
     onAdd: on('quick:add'),
   },
+  cloud: {
+    status: inv('cloud:status'),
+    register: inv('cloud:register'),
+    login: inv('cloud:login'),
+    recover: inv('cloud:recover'),
+    logout: inv('cloud:logout'),
+    me: inv('cloud:me'),
+    password: inv('cloud:password'),
+    sessions: inv('cloud:sessions'),
+    revoke: inv('cloud:revoke'),
+    remove: inv('cloud:delete'),
+    reconnect: inv('cloud:reconnect'),
+    saveCode: inv('cloud:saveCode'),
+    onStatus: on('cloud:status'),
+  },
+  onSettingsChanged: on('settings:changed'),
   onDataChanged: on('data:changed'),
   onFlushRequest: (cb) =>
     ipcRenderer.on('app:flush', async (_e, id) => {

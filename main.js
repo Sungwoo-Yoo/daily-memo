@@ -1,6 +1,6 @@
 const {
   app, BrowserWindow, ipcMain, dialog, safeStorage, nativeTheme, shell, Menu, Tray,
-  globalShortcut, protocol, net, nativeImage, screen, Notification,
+  globalShortcut, protocol, net, nativeImage, screen, Notification, powerMonitor,
 } = require('electron');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -10,6 +10,7 @@ const { pathToFileURL } = require('url');
 const { Store } = require('./lib/store');
 const { syncOnce, testConnection, detectCloudFolders } = require('./lib/sync');
 const { runBackup } = require('./lib/backup');
+const { CloudSync, auth: cloudAuth } = require('./lib/cloud');
 const Recur = require('./src/js/recur');
 
 const USER_DIR = app.getPath('userData');
@@ -44,8 +45,11 @@ const DEFAULT_SETTINGS = {
   backup: { enabled: false, dir: '', keep: 30, last: 0 },
   lock: { enabled: false, idleMin: 10, salt: '', hash: '' },
   autoUpdate: true,
+  // Daily Memo 클라우드 (유료 · 실시간). token / vault 는 OS 보안 저장소로 암호화해 저장
+  cloud: { enabled: false, server: '', email: '', token: '', vault: '' },
 };
-const NESTED = ['template', 'backup', 'lock'];
+const NESTED = ['template', 'backup', 'lock', 'cloud'];
+const CLOUD_SECRETS = ['token', 'vault'];
 
 // 민감한 값은 OS 보안 저장소(키체인/DPAPI/libsecret)로 암호화해서 settings.json 에 저장
 const SECRETS = [
@@ -59,6 +63,7 @@ function publicSettings(s) {
   return {
     ...s,
     lock: { ...lock, hasPin: !!hash },
+    cloud: { enabled: s.cloud.enabled, server: s.cloud.server, email: s.cloud.email },
     canAutoInstall: canAutoInstall(),
     version: app.getVersion(),
   };
@@ -82,6 +87,17 @@ function loadSettings() {
     },
   };
   for (const k of NESTED) merged[k] = { ...DEFAULT_SETTINGS[k], ...(s[k] || {}) };
+  for (const key of CLOUD_SECRETS) {
+    const enc = merged.cloud[key + 'Enc'];
+    delete merged.cloud[key + 'Enc'];
+    merged.cloud[key] = '';
+    if (enc) {
+      try {
+        merged.cloud[key] = safeStorage.decryptString(Buffer.from(enc, 'base64'));
+      } catch {}
+    }
+  }
+  if (merged.cloud.enabled && !(merged.cloud.token && merged.cloud.vault)) merged.cloud.enabled = false;
   for (const [grp, key] of SECRETS) {
     const o = merged.sync[grp];
     if (o[key + 'Enc']) {
@@ -98,6 +114,12 @@ function loadSettings() {
 
 function saveSettings(s) {
   const copy = JSON.parse(JSON.stringify(s));
+  // 클라우드 로그인 정보는 암호화할 수 있을 때만 저장 (안 되면 다음 실행 때 다시 로그인)
+  for (const key of CLOUD_SECRETS) {
+    const v = copy.cloud[key];
+    delete copy.cloud[key];
+    if (v && safeStorage.isEncryptionAvailable()) copy.cloud[key + 'Enc'] = safeStorage.encryptString(v).toString('base64');
+  }
   if (safeStorage.isEncryptionAvailable()) {
     for (const [grp, key] of SECRETS) {
       const o = copy.sync[grp];
@@ -159,7 +181,7 @@ function sendStatus(status) {
 }
 
 async function runSync() {
-  if (!settings.sync.enabled) return { skipped: true };
+  if (!settings.sync.enabled || settings.cloud.enabled) return { skipped: true };
   if (syncing) {
     syncAgain = true;
     return { queued: true };
@@ -208,13 +230,123 @@ function scheduleSyncSoon() {
 function restartSyncTimer() {
   clearInterval(syncTimer);
   syncTimer = null;
-  if (settings.sync.enabled) {
+  if (settings.sync.enabled && !settings.cloud.enabled) {
     const min = Math.max(1, Number(settings.sync.intervalMin) || 5);
     syncTimer = setInterval(runSync, min * 60 * 1000);
     runSync();
   } else {
     sendStatus({ state: 'off' });
   }
+}
+
+// ---------------------------------------------------------------- Daily Memo 클라우드 (실시간)
+let cloud = null;
+let cloudStatus = { state: 'off' };
+const CLOUD_DIR = path.join(USER_DIR, 'cloud');
+const deviceName = () => {
+  const osName = { darwin: 'Mac', win32: 'Windows', linux: 'Linux' }[process.platform] || process.platform;
+  return `${os.hostname()} (${osName})`.slice(0, 80);
+};
+function sendCloudStatus(s) {
+  cloudStatus = s;
+  if (win && !win.isDestroyed()) win.webContents.send('cloud:status', s);
+}
+function startCloud() {
+  stopCloud();
+  const c = settings.cloud;
+  if (!c.enabled || !c.token || !c.vault) return sendCloudStatus({ state: 'off' });
+  cloud = new CloudSync({
+    store,
+    baseDir: CLOUD_DIR,
+    account: { server: c.server, email: c.email, token: c.token, vaultKey: Buffer.from(c.vault, 'base64') },
+    log: (m) => console.warn(m),
+  });
+  store.onChange = (rel) => cloud && cloud.onLocalChange(rel);
+  store.mergeHook = (...a) => (cloud ? cloud.merge(...a) : null);
+  cloud.on('changed', (rels) => {
+    if (win && !win.isDestroyed()) win.webContents.send('data:changed', rels);
+  });
+  cloud.on('status', sendCloudStatus);
+  cloud.start();
+  sendCloudStatus(cloud.status());
+}
+function stopCloud({ wipe = false } = {}) {
+  if (store) {
+    store.onChange = null;
+    store.mergeHook = null;
+  }
+  if (cloud) {
+    if (wipe) cloud.wipe();
+    else cloud.stop();
+    cloud = null;
+  }
+}
+const cloudAccount = () => ({ ...settings.cloud, vaultKey: settings.cloud.vault ? Buffer.from(settings.cloud.vault, 'base64') : null });
+// 로그인/가입/복구 성공 → 저장하고 연결 (파일 동기화는 끈다: 둘을 같이 쓰면 서로 덮어씀)
+function useCloudAccount(r) {
+  settings.cloud = { enabled: true, server: r.server, email: r.email, token: r.token, vault: r.vaultKey.toString('base64') };
+  if (settings.sync.enabled) settings.sync.enabled = false;
+  saveSettings(settings);
+  restartSyncTimer();
+  startCloud();
+  if (win && !win.isDestroyed()) win.webContents.send('settings:changed', publicSettings(settings));
+  return { user: r.user, settings: publicSettings(settings) };
+}
+function cloudSignedOut() {
+  stopCloud({ wipe: true });
+  settings.cloud = { ...DEFAULT_SETTINGS.cloud, server: settings.cloud.server, email: settings.cloud.email };
+  saveSettings(settings);
+  sendCloudStatus({ state: 'off' });
+  if (win && !win.isDestroyed()) win.webContents.send('settings:changed', publicSettings(settings));
+  return publicSettings(settings);
+}
+// 화면으로 오류를 넘길 때: 메시지만
+const cloudCall = (fn) => async (_e, ...a) => {
+  try {
+    return { ok: true, ...(await fn(...a)) };
+  } catch (e) {
+    return { ok: false, error: e.message, code: e.code };
+  }
+};
+
+function registerCloudIpc() {
+  ipcMain.handle('cloud:status', () => (cloud ? cloud.status() : { ...cloudStatus, server: settings.cloud.server, email: settings.cloud.email }));
+  ipcMain.handle('cloud:register', cloudCall(async ({ server, email, password }) => {
+    const r = await cloudAuth.register({ server, email, password, device: deviceName() });
+    return { ...useCloudAccount(r), recoveryCode: r.recoveryCode };
+  }));
+  ipcMain.handle('cloud:login', cloudCall(async ({ server, email, password }) =>
+    useCloudAccount(await cloudAuth.login({ server, email, password, device: deviceName() }))));
+  ipcMain.handle('cloud:recover', cloudCall(async ({ server, email, code, password }) =>
+    useCloudAccount(await cloudAuth.recover({ server, email, code, password, device: deviceName() }))));
+  ipcMain.handle('cloud:logout', cloudCall(async () => {
+    if (cloud) await cloud.flush(2000);
+    if (settings.cloud.token) await cloudAuth.logout(cloudAccount());
+    return { settings: cloudSignedOut() };
+  }));
+  ipcMain.handle('cloud:me', cloudCall(async () => {
+    const r = await cloudAuth.me(cloudAccount());
+    if (cloud) cloud.user = r.user;
+    return r;
+  }));
+  ipcMain.handle('cloud:password', cloudCall(async ({ current, password }) => {
+    await cloudAuth.changePassword({ ...cloudAccount(), current, password });
+    return {};
+  }));
+  ipcMain.handle('cloud:sessions', cloudCall(() => cloudAuth.sessions(cloudAccount())));
+  ipcMain.handle('cloud:revoke', cloudCall(async (id) => (await cloudAuth.revoke(cloudAccount(), id), {})));
+  ipcMain.handle('cloud:delete', cloudCall(async ({ password }) => {
+    await cloudAuth.deleteAccount({ ...cloudAccount(), password });
+    return { settings: cloudSignedOut() };
+  }));
+  ipcMain.handle('cloud:reconnect', () => (cloud && cloud.reconnectNow(), true));
+  // 복구 코드를 텍스트 파일로 저장
+  ipcMain.handle('cloud:saveCode', async (_e, { code, email }) => {
+    const r = await dialog.showSaveDialog(win, { defaultPath: 'DailyMemo-복구코드.txt', filters: [{ name: '텍스트', extensions: ['txt'] }] });
+    if (r.canceled || !r.filePath) return false;
+    fs.writeFileSync(r.filePath, `Daily Memo 클라우드 복구 코드\n\n계정: ${email}\n복구 코드: ${code}\n\n비밀번호를 잊었을 때 이 코드로 메모를 되찾을 수 있습니다.\n이 코드와 비밀번호를 모두 잃으면 아무도(운영자 포함) 메모를 복구할 수 없습니다.\n`);
+    return true;
+  });
 }
 
 // ---------------------------------------------------------------- 할 일 알림 · 반복 할 일
@@ -615,6 +747,7 @@ async function exportAll(items) {
 
 // ---------------------------------------------------------------- IPC
 function registerIpc() {
+  registerCloudIpc();
   const changed = (fn) => (...args) => {
     const r = fn(...args);
     scheduleSyncSoon();
@@ -624,7 +757,7 @@ function registerIpc() {
   ipcMain.handle('settings:get', () => publicSettings(settings));
   ipcMain.handle('settings:set', (_e, patchIn) => {
     // 화면에서만 쓰는 값과 잠금 PIN 은 여기서 바꾸지 않는다 (lock:set 으로만)
-    const { copyData, canAutoInstall: _a, version: _v, ...patch } = patchIn;
+    const { copyData, canAutoInstall: _a, version: _v, cloud: _c, ...patch } = patchIn; // 클라우드는 cloud:* 로만
     if (patch.lock) patch.lock = { ...settings.lock, idleMin: Number(patch.lock.idleMin) || 0 };
     if (patch.backup) patch.backup = { ...settings.backup, ...patch.backup, last: settings.backup.last };
     const prevDir = settings.dataDir;
@@ -643,7 +776,8 @@ function registerIpc() {
           }
         : settings.sync,
     };
-    for (const k of NESTED) if (patch[k]) settings[k] = { ...DEFAULT_SETTINGS[k], ...settings[k], ...patch[k] };
+    for (const k of NESTED) if (patch[k] && k !== 'cloud') settings[k] = { ...DEFAULT_SETTINGS[k], ...settings[k], ...patch[k] };
+    if (settings.cloud.enabled) settings.sync.enabled = false; // 클라우드와 파일 동기화는 함께 쓰지 않는다
     saveSettings(settings);
     if (settings.dataDir !== prevDir) {
       if (copyData) {
@@ -652,7 +786,9 @@ function registerIpc() {
           if (fs.existsSync(from)) fs.cpSync(from, path.join(settings.dataDir, sub), { recursive: true, force: false, errorOnExist: false });
         }
       }
+      stopCloud();
       store.setDir(settings.dataDir);
+      startCloud(); // 저장 폴더가 바뀌면 새 폴더와 다시 맞춘다
     }
     let shortcutError = null;
     if (settings.quickShortcut !== prevShortcut) {
@@ -793,6 +929,9 @@ if (!gotLock) {
     createTray();
     startAlarms();
     scheduleBackup();
+    startCloud();
+    powerMonitor.on('resume', () => cloud && cloud.reconnectNow());
+    powerMonitor.on('unlock-screen', () => cloud && cloud.reconnectNow());
     setupUpdater();
     const sc = registerShortcut();
     if (!sc.ok) win.webContents.once('did-finish-load', () => win.webContents.send('app:toast', sc.error));
@@ -809,6 +948,7 @@ if (!gotLock) {
     const work = (async () => {
       await requestFlush();
       if (settings.sync.enabled) await runSync();
+      if (cloud) await cloud.flush(2500);
     })();
     Promise.race([work, new Promise((r) => setTimeout(r, 6000))]).finally(() => app.quit());
   });

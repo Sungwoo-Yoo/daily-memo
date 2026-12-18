@@ -512,3 +512,34 @@ body.locked #app { visibility: hidden; }
 #lock-go { width: 100%; padding: 8px; }
 .lock-box.shake { animation: shake .35s; }
 @keyframes shake { 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
+
+/* ================================================================ 클라우드 */
+#cloud-dlg { width: min(520px, 94vw); }
+#cl-auth .seg { margin: 6px 0 12px; }
+.cl-fields { display: grid; gap: 10px; }
+.cl-fields label { display: grid; gap: 4px; font-size: 12px; color: var(--ink-2); }
+.cl-fields input { padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--ink); font-size: 14px; }
+.cl-fields input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.cl-agree { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; font-size: 12px; line-height: 1.6; color: var(--ink-2); }
+.cl-agree input { margin-top: 3px; }
+.cl-code-box { font: 600 19px/1.4 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .04em; text-align: center; padding: 14px; margin: 10px 0;
+  border: 1px dashed var(--accent); border-radius: 10px; background: var(--bg-soft, var(--bg)); user-select: all; word-break: break-all; }
+.cl-msg { min-height: 18px; margin: 10px 0 0; font-size: 12px; color: var(--ink-2); white-space: pre-line; }
+.cl-msg.err { color: var(--err); }
+.cl-info { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 4px 0 14px; font-size: 13px; }
+.cl-info dt { color: var(--ink-3); }
+.cl-info dd { margin: 0; overflow-wrap: anywhere; }
+.cl-usage { height: 5px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 4px; max-width: 220px; }
+.cl-usage > i { display: block; height: 100%; background: var(--accent); }
+.cl-sub { margin-top: 12px; }
+.cl-sub:empty { display: none; }
+.cl-sub .cl-fields { margin-bottom: 8px; }
+.cl-dev { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.cl-dev small { color: var(--ink-3); }
+.row.wrap { flex-wrap: wrap; gap: 6px; }
+.cl-badge { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); vertical-align: 2px; margin-left: 4px; }
+.cloud-summary { font-size: 13px; color: var(--ink-2); }
+.cloud-summary b { color: var(--ink); }
+.sync-chip[data-state="readonly"] .dot, .sync-chip[data-state="loggedout"] .dot { background: var(--err); }
+.sync-chip[data-state="online"] .dot { background: var(--ok); }
+.sync-chip[data-state="connecting"] .dot, .sync-chip[data-state="offline"] .dot { background: #d29a1e; }

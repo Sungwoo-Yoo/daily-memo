@@ -233,6 +233,51 @@
   </div>
 </dialog>
 
+<!-- ============ Daily Memo 클라우드 ============ -->
+<dialog id="cloud-dlg">
+  <div class="dlg-body">
+    <div class="dlg-head"><h2 id="cl-title">Daily Memo 클라우드</h2><span class="spacer"></span><button class="icon-btn" id="cl-x" title="닫기">✕</button></div>
+
+    <div id="cl-auth">
+      <p class="hint">여러 기기에서 메모와 할 일이 바로바로 맞춰지고, 같은 메모를 동시에 고쳐도 글자 단위로 합쳐져요.
+        메모는 이 기기에서 암호화된 뒤 올라가서 <b>서버(운영자 포함)도 내용을 볼 수 없어요.</b></p>
+      <div class="seg" id="cl-mode"><button type="button" data-v="login" class="on">로그인</button><button type="button" data-v="register">가입</button><button type="button" data-v="recover">비밀번호 찾기</button></div>
+      <div class="cl-fields">
+        <label>서버 주소<input id="cl-server" placeholder="https://memo.example.com" autocomplete="url" spellcheck="false" /></label>
+        <label>이메일<input id="cl-email" type="email" autocomplete="username" spellcheck="false" /></label>
+        <label id="cl-code-row">복구 코드<input id="cl-code" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" /></label>
+        <label><span id="cl-pw-label">비밀번호</span><input id="cl-pw" type="password" autocomplete="current-password" /></label>
+        <label id="cl-pw2-row">비밀번호 확인<input id="cl-pw2" type="password" autocomplete="new-password" /></label>
+      </div>
+      <label class="check cl-agree" id="cl-agree-row"><input type="checkbox" id="cl-agree" />
+        <span>비밀번호와 가입 후 받는 <b>복구 코드를 모두 잃으면 아무도(운영자 포함) 메모를 되찾을 수 없다</b>는 걸 이해했어요.</span></label>
+      <p class="hint" id="cl-mode-hint"></p>
+    </div>
+
+    <div id="cl-code-view" hidden>
+      <p>가입이 끝났어요. 아래 <b>복구 코드</b>를 꼭 따로 보관하세요.<br />비밀번호를 잊었을 때 이 코드로만 메모를 되찾을 수 있고, 다시 보여 드릴 수 없어요.</p>
+      <div class="cl-code-box" id="cl-code-text"></div>
+      <div class="row"><button type="button" class="ghost-btn" id="cl-code-copy">복사</button><button type="button" class="ghost-btn" id="cl-code-save">파일로 저장</button></div>
+      <label class="check cl-agree"><input type="checkbox" id="cl-code-ok" /> <span>복구 코드를 안전한 곳에 보관했어요</span></label>
+    </div>
+
+    <div id="cl-account" hidden>
+      <dl class="cl-info" id="cl-info"></dl>
+      <div class="row wrap">
+        <button type="button" class="ghost-btn" id="cl-devices">기기 관리</button>
+        <button type="button" class="ghost-btn" id="cl-pwchange">비밀번호 변경</button>
+        <button type="button" class="ghost-btn" id="cl-logout">이 기기 로그아웃</button>
+        <span class="spacer"></span>
+        <button type="button" class="ghost-btn danger" id="cl-delete">계정 삭제</button>
+      </div>
+      <div id="cl-sub" class="cl-sub"></div>
+    </div>
+
+    <p class="cl-msg" id="cl-msg" role="status"></p>
+    <div class="dialog-actions"><button type="button" class="primary-btn" id="cl-go">로그인</button></div>
+  </div>
+</dialog>
+
 <!-- ============ 설정 ============ -->
 <dialog id="settings">
   <form method="dialog" id="settings-form">
@@ -311,8 +356,15 @@
       </div>
     </fieldset>
 
+    <fieldset id="cloud-sec">
+      <legend>Daily Memo 클라우드 <span class="cl-badge">실시간</span></legend>
+      <p class="hint">여러 기기에서 바로바로 맞춰지는 유료 동기화예요. 메모는 이 기기에서 암호화되어 서버도 내용을 볼 수 없어요.</p>
+      <div class="row"><span id="cloud-summary" class="cloud-summary">사용 안 함</span><span class="spacer"></span><button type="button" class="ghost-btn" id="set-cloud-open">로그인 / 가입</button></div>
+    </fieldset>
+
     <fieldset>
       <legend>외부 저장소 동기화</legend>
+      <p class="hint" id="sync-cloud-note" hidden>Daily Memo 클라우드를 쓰는 동안에는 외부 저장소 동기화가 꺼져요 (둘을 함께 쓰면 서로 덮어쓸 수 있어요).</p>
       <div class="field">
         <label for="set-sync-on">동기화 사용</label>
         <label class="switch"><input type="checkbox" id="set-sync-on" /><span></span></label>
@@ -496,6 +548,7 @@
 <script src="js/markdown.js"></script>
 <script src="js/recur.js"></script>
 <script src="js/extras.js"></script>
+<script src="js/cloud-ui.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

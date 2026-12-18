@@ -394,17 +394,19 @@ async function flush({ force = false, forceSnapshot = false } = {}) {
       }
       // 같은 메모가 아직 열려 있을 때만 기준 갱신
       if (sameNote(target, current)) {
-        note.baseHash = r.hash;
-        note.base = r.content;
-        if (r.merged) {
-          // 그 사이 다른 곳(동기화 등)에서 바뀐 내용과 합쳐졌다 → 화면에 반영
-          if (!dirty && !composing) {
-            const wrap = $('#editor-wrap');
-            const top = wrap.scrollTop;
-            setContent(r.content, format);
-            wrap.scrollTop = top;
+        if (r.merged && (dirty || composing)) {
+          // 저장하는 사이 또 입력했다: 화면은 아직 합친 내용이 아니므로, 다음 저장 때
+          // "이번에 보낸 내용"을 기준으로 다시 합치게 한다 (다른 기기의 변경을 지우지 않게)
+          note.base = content;
+          note.baseHash = 'merge-pending';
+        } else {
+          note.baseHash = r.hash;
+          note.base = r.content;
+          if (r.merged) {
+            // 그 사이 다른 곳(동기화 등)에서 바뀐 내용과 합쳐졌다 → 커서를 지키며 화면에 반영
+            liveApply(r.content);
+            if (!cloudActive()) toast('다른 곳에서 바뀐 내용과 합쳤어요');
           }
-          toast('다른 곳에서 바뀐 내용과 합쳤어요');
         }
       }
       setSaveState(`저장됨 ${fmtTime(new Date())}`);
@@ -1082,6 +1084,13 @@ async function exportAllNotes() {
 let syncState = { state: 'off' };
 function renderSync() {
   const chip = $('#btn-sync');
+  if (cloudActive()) {
+    const c = cloudChip();
+    chip.dataset.state = c.state;
+    $('#sync-text').textContent = c.text;
+    chip.title = c.title;
+    return;
+  }
   const s = settings.sync.enabled ? syncState : { state: 'off' };
   chip.dataset.state = s.state;
   const name = (settings.sync.type === 'webdav' ? 'WebDAV' : '클라우드 폴더') + (settings.sync.encryption.enabled ? ' 🔒' : '');
@@ -1152,6 +1161,7 @@ function renderSettingsForm() {
   $('#set-enc-pass').value = draft.sync.encryption.passphrase;
   $('#set-sync-interval').value = String(draft.sync.intervalMin);
   renderExtraSettings(draft);
+  renderCloudSummary();
 }
 
 async function openSettings() {
@@ -1332,12 +1342,118 @@ async function reloadAll(changedFiles) {
   }
   const mine = current.kind === 'daily' ? `daily/${current.date}.` : `pinned/${current.id}.json`;
   const affected = !changedFiles || changedFiles.some((f) => f.startsWith(mine));
-  // 편집 중이면 다시 읽지 않는다: 다음 저장 때 디스크 내용과 병합된다
-  if (affected && !dirty && !composing) await reopenCurrent({ keepScroll: true });
-  else {
-    renderSide();
-    renderTodos();
+  renderSide();
+  renderTodos();
+  if (!affected) return;
+  if (composing) remotePending = true; // 한글 조합이 끝난 뒤 반영
+  else if (dirty) flush(); // 저장하면서 합쳐지고 화면에 반영된다
+  else await refreshCurrent();
+}
+
+// 다른 곳(클라우드·동기화)에서 바뀐 지금 메모를 커서를 지키며 다시 보여 준다
+let remotePending = false;
+async function refreshCurrent() {
+  const target = current;
+  const r = target.kind === 'daily' ? await api.daily.read(target.date) : await api.pinned.read(target.id);
+  if (!r || !sameNote(target, current)) return;
+  if (dirty || composing) {
+    if (composing) remotePending = true;
+    else flush();
+    return;
   }
+  const fmt = r.format || note.format;
+  if (fmt !== note.format) return reopenCurrent({ keepScroll: true });
+  if (target.kind === 'pinned') {
+    const ti = $('#pinned-title');
+    if (document.activeElement !== ti && ti.value !== (r.title || '')) ti.value = r.title || '';
+  }
+  note.base = r.content;
+  note.baseHash = r.hash;
+  // 비어 있는 날(양식만 보이는 중)에 아무것도 안 왔으면 그대로 둔다
+  if (!r.content && !dirty && isEditorBlank()) return;
+  liveApply(r.content);
+}
+function afterCompose() {
+  if (!remotePending) return;
+  remotePending = false;
+  setTimeout(() => (dirty ? flush() : refreshCurrent()), 0);
+}
+
+// 바뀐 위치 앞뒤로 같은 부분을 보고 커서 위치를 옮긴다
+function mapOffset(oldS, newS, p) {
+  let a = 0;
+  const max = Math.min(oldS.length, newS.length);
+  while (a < max && oldS.charCodeAt(a) === newS.charCodeAt(a)) a++;
+  let b = 0;
+  while (b < max - a && oldS.charCodeAt(oldS.length - 1 - b) === newS.charCodeAt(newS.length - 1 - b)) b++;
+  if (p <= a) return p;
+  if (p >= oldS.length - b) return p + (newS.length - oldS.length);
+  return newS.length - b;
+}
+function caretOffsets() {
+  const sel = getSelection();
+  if (!sel.rangeCount) return null;
+  const r = sel.getRangeAt(0);
+  if (!editor.contains(r.startContainer) || !editor.contains(r.endContainer)) return null;
+  const off = (node, o) => {
+    const pre = document.createRange();
+    pre.selectNodeContents(editor);
+    pre.setEnd(node, o);
+    return pre.toString().length;
+  };
+  return { start: off(r.startContainer, r.startOffset), end: off(r.endContainer, r.endOffset) };
+}
+function setCaretOffsets(start, end) {
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  const find = (target) => {
+    let n = 0;
+    let node;
+    while ((node = walker.nextNode())) {
+      if (n + node.length >= target) return [node, target - n];
+      n += node.length;
+    }
+    return null;
+  };
+  const s = find(start);
+  walker.currentNode = editor;
+  const e = find(end);
+  const range = document.createRange();
+  if (s) range.setStart(s[0], s[1]);
+  else {
+    range.selectNodeContents(editor);
+    range.collapse(false);
+  }
+  if (e) range.setEnd(e[0], e[1]);
+  else range.collapse(true);
+  const sel = getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+function liveApply(content) {
+  if (getContent() === content) return;
+  const wrap = $('#editor-wrap');
+  const top = wrap.scrollTop;
+  if (isMd()) {
+    const old = mdSrc.value;
+    const focused = document.activeElement === mdSrc;
+    const s = mdSrc.selectionStart;
+    const e = mdSrc.selectionEnd;
+    mdSrc.value = content || '';
+    if (focused) mdSrc.setSelectionRange(mapOffset(old, mdSrc.value, s), mapOffset(old, mdSrc.value, e));
+    renderPreview();
+  } else {
+    const focused = editor.contains(document.activeElement) || document.activeElement === editor;
+    const caret = focused ? caretOffsets() : null;
+    const oldText = editor.textContent;
+    editor.innerHTML = sanitize(content);
+    savedRange = null;
+    if (caret) {
+      const nt = editor.textContent;
+      setCaretOffsets(mapOffset(oldText, nt, caret.start), mapOffset(oldText, nt, caret.end));
+    }
+  }
+  wrap.scrollTop = top;
+  updateCount();
 }
 
 // =====================================================================
@@ -1348,6 +1464,7 @@ function bindEvents() {
   editor.addEventListener('compositionstart', () => (composing = true));
   editor.addEventListener('compositionend', () => {
     composing = false;
+    afterCompose();
     normalizeStyles();
     saveSelection();
   });
@@ -1393,7 +1510,10 @@ function bindEvents() {
 
   // ----- 마크다운 편집기
   mdSrc.addEventListener('compositionstart', () => (composing = true));
-  mdSrc.addEventListener('compositionend', () => (composing = false));
+  mdSrc.addEventListener('compositionend', () => {
+    composing = false;
+    afterCompose();
+  });
   mdSrc.addEventListener('input', onMdInput);
   mdSrc.addEventListener('keydown', onMdKeydown);
   mdSrc.addEventListener('blur', () => flush());
@@ -1515,6 +1635,11 @@ function bindEvents() {
   });
   $('#btn-settings').addEventListener('click', openSettings);
   $('#btn-sync').addEventListener('click', async () => {
+    if (cloudActive()) {
+      if (['offline', 'connecting', 'error'].includes(cloudState.state)) api.cloud.reconnect();
+      else openCloud();
+      return;
+    }
     if (!settings.sync.enabled) return openSettings();
     await flush({ force: true });
     api.sync.now();
@@ -1596,6 +1721,7 @@ function shiftMonth(n) {
   bindSettings();
   bindEvents();
   initExtras(); // 잠금이 켜져 있으면 여기서 바로 잠근다
+  initCloud();
   dailyDates = new Set(await api.daily.list());
   pinned = await api.pinned.list();
   todos = await api.todos.get();

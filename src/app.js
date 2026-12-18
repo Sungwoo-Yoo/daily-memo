@@ -791,11 +791,44 @@ function onMdKeydown(e) {
 }
 
 // ---------------------------------------------------------------- 이미지
+// 붙여넣은 이미지를 줄여서 저장한다: 긴 변 2560px 이하, WebP(품질 85%).
+// 클라우드에는 압축 → 암호화 순서로 올라간다 (암호문은 더 줄일 수 없으므로 압축은 앱에서).
+// GIF(움직이는 그림)는 그대로, 압축해도 작아지지 않으면 원본을 쓴다.
+const IMG_MAX_EDGE = 2560;
+const IMG_QUALITY = 0.85;
+async function compressImage(file) {
+  const orig = { bytes: new Uint8Array(await file.arrayBuffer()), ext: file.type.split('/')[1] };
+  if (file.type === 'image/gif') return orig;
+  let bmp;
+  try {
+    bmp = await createImageBitmap(file);
+  } catch {
+    return orig;
+  }
+  try {
+    const scale = Math.min(1, IMG_MAX_EDGE / Math.max(bmp.width, bmp.height));
+    // 작고 이미 충분히 가벼운 그림은 손대지 않는다 (아이콘·작은 캡처가 흐려지지 않게)
+    if (scale === 1 && file.size < 150 * 1024) return orig;
+    const w = Math.max(1, Math.round(bmp.width * scale));
+    const h = Math.max(1, Math.round(bmp.height * scale));
+    const canvas = new OffscreenCanvas(w, h);
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bmp, 0, 0, w, h);
+    const blob = await canvas.convertToBlob({ type: 'image/webp', quality: IMG_QUALITY });
+    if (blob.type !== 'image/webp' || (scale === 1 && blob.size >= file.size)) return orig;
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), ext: 'webp' };
+  } finally {
+    bmp.close();
+  }
+}
+
 async function insertImageFile(file) {
   if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return toast('PNG/JPG/GIF/WEBP 이미지만 넣을 수 있어요');
-  if (file.size > 20 * 1024 * 1024) return toast('20MB 이하 이미지만 넣을 수 있어요');
-  const ext = file.type.split('/')[1];
-  const name = await api.saveAsset(new Uint8Array(await file.arrayBuffer()), ext);
+  if (file.size > 60 * 1024 * 1024) return toast('60MB 이하 이미지만 넣을 수 있어요');
+  const { bytes, ext } = await compressImage(file);
+  if (bytes.length > 20 * 1024 * 1024) return toast('줄여도 20MB가 넘는 이미지는 넣을 수 없어요');
+  const name = await api.saveAsset(bytes, ext);
   const url = 'memo://asset/' + name;
   if (isMd()) {
     const { selectionStart: s, selectionEnd: e } = mdSrc;

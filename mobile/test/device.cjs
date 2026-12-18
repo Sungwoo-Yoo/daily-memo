@@ -1,0 +1,80 @@
+// Android 에뮬레이터에서 실제 APK 시험 (CI: .github/workflows/mobile.yml)
+//  - 앱이 뜨고 window.api 가 동작하는지, 메모가 기기 저장소에 남는지
+//  - 기기 HTTP(NativePlugin.request)로 WebDAV 동기화 (PROPFIND/MKCOL), 보안 저장소
+// 결과는 GitHub 주석(::notice / ::error)으로도 남긴다
+const { _android: android } = require('playwright');
+const fs = require('fs');
+const DAV = process.env.DAV_URL || 'http://10.0.2.2:18080/';
+let pass = 0, fail = 0;
+const results = [];
+const ok = (c, m) => {
+  results.push((c ? '✓ ' : '✗ ') + m);
+  if (c) pass++; else fail++;
+  console.log(c ? '  ✓' : '  ✗', m);
+};
+
+(async () => {
+  const [device] = await android.devices();
+  if (!device) throw new Error('기기 없음');
+  console.log('기기', device.model(), device.serial());
+  const page = await (await device.webView({ pkg: 'com.dailymemo.app' }, { timeout: 120000 })).page();
+  page.on('pageerror', (e) => results.push('pageerror: ' + e.message));
+  await page.waitForSelector('#note-title', { timeout: 60000 });
+  await page.waitForFunction(() => /일/.test(document.querySelector('#note-title').textContent), null, { timeout: 60000 });
+
+  ok(await page.evaluate(() => window.api.platform === 'android' && document.body.classList.contains('is-mobile')), '앱 시작 (android)');
+  ok(await page.evaluate(() => !!window.MEMO_ASSET_BASE && window.MEMO_ASSET_BASE.includes('_capacitor_file_')), '이미지 주소: ' + (await page.evaluate(() => window.MEMO_ASSET_BASE)));
+
+  // 메모 저장 → 앱 껐다 켜기
+  await page.evaluate(() => { const e = document.querySelector('#editor'); e.focus(); document.execCommand('insertText', false, '에뮬레이터에서 쓴 메모'); });
+  await page.waitForTimeout(1500);
+  ok(/저장됨/.test(await page.textContent('#save-state')), '자동 저장');
+
+  // 이미지 저장 → 화면에서 실제로 보이는지 (기기 파일 주소)
+  const name = await page.evaluate(async () => {
+    const c = new OffscreenCanvas(40, 30); const g = c.getContext('2d'); g.fillStyle = '#d0542a'; g.fillRect(0, 0, 40, 30);
+    const b = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+    return window.api.saveAsset(b, 'png');
+  });
+  const loaded = await page.evaluate((n) => new Promise((res) => { const i = new Image(); i.onload = () => res(i.naturalWidth); i.onerror = () => res(-1); i.src = window.MEMO_ASSET_BASE + n; }), name);
+  ok(loaded === 40, '첨부 이미지 표시 (' + loaded + ')');
+
+  // 보안 저장소 + 기기 HTTP 로 WebDAV 동기화
+  const cfg = { enabled: true, type: 'webdav', webdav: { url: DAV, username: 'me', password: 'pw-secret' }, encryption: { enabled: true, passphrase: '같은비번' }, intervalMin: 5 };
+  const r = await page.evaluate((c) => new Promise((res) => {
+    window.api.sync.onStatus((s) => s.state !== 'syncing' && res(s));
+    window.api.settings.set({ sync: c });
+    setTimeout(() => res({ error: 'timeout' }), 60000);
+  }), cfg);
+  ok(r && !r.error && r.pushed >= 2, 'WebDAV 동기화 (기기 HTTP) ' + JSON.stringify(r && { pushed: r.pushed, pulled: r.pulled, error: r.error }));
+  const t = await page.evaluate(() => window.api.sync.test({ type: 'webdav', webdav: { url: 'http://10.0.2.2:18080/', username: 'me', password: 'wrong' } }));
+  ok(t && !t.ok && /인증|401/.test(t.error || ''), '틀린 비밀번호는 거절: ' + (t && t.error));
+
+  // 다시 켜기: 메모·설정(보안 저장소의 비밀번호) 유지
+  await page.evaluate(() => window.api.sync.now());
+  await page.waitForTimeout(1500);
+  await device.shell('am force-stop com.dailymemo.app');
+  await new Promise((r) => setTimeout(r, 2000));
+  await device.shell('am start -n com.dailymemo.app/.MainActivity');
+  const page2 = await (await device.webView({ pkg: 'com.dailymemo.app' }, { timeout: 60000 })).page();
+  await page2.waitForFunction(() => document.querySelector('#editor') && /에뮬레이터에서 쓴 메모/.test(document.querySelector('#editor').textContent), null, { timeout: 60000 }).catch(() => {});
+  ok((await page2.textContent('#editor')).includes('에뮬레이터에서 쓴 메모'), '앱을 다시 켜도 메모 유지');
+  const s = await page2.evaluate(() => window.api.settings.get());
+  ok(s.sync.enabled && s.sync.webdav.password === 'pw-secret' && s.sync.encryption.passphrase === '같은비번', '보안 저장소의 비밀번호 유지');
+  const raw = (await device.shell('run-as com.dailymemo.app cat files/settings.json')).toString();
+  ok(raw.includes('"webdav"') && !raw.includes('pw-secret') && !raw.includes('같은비번'), 'settings.json 에 비밀번호 없음');
+  const prefs = (await device.shell('run-as com.dailymemo.app cat shared_prefs/daily-memo-secure.xml')).toString();
+  ok(prefs.length > 50 && !prefs.includes('pw-secret'), '보안 저장소는 암호화되어 있음');
+  const r2 = await page2.evaluate(() => window.api.sync.now());
+  ok(r2 && !r2.error && r2.pushed === 0 && r2.pulled === 0, '다시 켠 뒤 동기화: 바뀐 것 없음 ' + JSON.stringify(r2 && { pushed: r2.pushed, pulled: r2.pulled, error: r2.error }));
+
+  fs.writeFileSync('device-screenshot.png', await device.screenshot());
+  await device.close();
+  for (const line of results) console.log((line.startsWith('✓') ? '::notice title=device::' : '::error title=device::') + line);
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})().catch((e) => {
+  console.log('::error title=device::' + (e.stack || e.message).split('\n').slice(0, 3).join(' | '));
+  for (const line of results) console.log('::notice title=device::' + line);
+  process.exit(1);
+});

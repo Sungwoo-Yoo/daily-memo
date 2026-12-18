@@ -4,11 +4,14 @@
   "webDir": "www",
   "android": {
     "allowMixedContent": false,
-    "captureInput": false,
-    "webContentsDebuggingEnabled": false
+    "captureInput": false
   },
   "plugins": {
-    "Keyboard": { "resize": "native" },
-    "SplashScreen": { "launchShowDuration": 0 }
+    "Keyboard": {
+      "resize": "native"
+    },
+    "SplashScreen": {
+      "launchShowDuration": 0
+    }
   }
 }

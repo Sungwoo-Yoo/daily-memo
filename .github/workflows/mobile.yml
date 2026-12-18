@@ -43,3 +43,41 @@ jobs:
           name: DailyMemo-android
           path: out/*.apk
           if-no-files-found: error
+      - name: Check APK contents
+        run: |
+          A=$(ls out/*.apk)
+          unzip -l "$A" | grep -E 'assets/public/(index.html|mobile.js|app.js)$'
+          unzip -p "$A" assets/public/index.html | grep -q 'src="mobile.js"'
+          for d in $(unzip -Z1 "$A" | grep -E '^classes[0-9]*\.dex$'); do unzip -p "$A" "$d" | grep -aq DailyMemoNative && echo "plugin in $d" && touch found; done
+          test -f found
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)/apksigner verify --print-certs "$A" | head -3
+
+      # 실제 Android 에뮬레이터에 설치해서 시험 (저장 · 이미지 · WebDAV 동기화 · 보안 저장소)
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test tools
+        run: |
+          mkdir -p /tmp/dt && cd /tmp/dt && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@1 webdav-server@2
+          node /tmp/dt/node_modules/.bin/playwright --version
+          (cd /tmp/dt && NODE_PATH=/tmp/dt/node_modules nohup node $GITHUB_WORKSPACE/mobile/test/dav-server.cjs > dav.log 2>&1 &)
+      - name: Device test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            adb install -r out/*.apk
+            adb shell am start -n com.dailymemo.app/.MainActivity
+            NODE_PATH=/tmp/dt/node_modules node mobile/test/device.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: device-test
+          path: device-screenshot.png
+          if-no-files-found: ignore

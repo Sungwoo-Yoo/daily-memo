@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: memo:; font-src 'self' data:" />
+  <title>Daily Memo</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div id="app">
+  <!-- ============ 사이드바 ============ -->
+  <aside id="sidebar">
+    <div class="brand">
+      <span class="brand-mark"></span>
+      <span class="brand-name">Daily Memo</span>
+      <button id="btn-today" class="pill" title="오늘 메모 (Ctrl/⌘ + D)">오늘</button>
+    </div>
+
+    <section class="cal">
+      <div class="cal-head">
+        <button class="icon-btn" id="cal-prev" aria-label="이전 달">‹</button>
+        <button id="cal-title" class="cal-title" title="이번 달로"></button>
+        <button class="icon-btn" id="cal-next" aria-label="다음 달">›</button>
+      </div>
+      <div class="cal-grid cal-dow">
+        <span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span>
+      </div>
+      <div class="cal-grid" id="cal-days"></div>
+    </section>
+
+    <div class="side-scroll">
+      <section class="side-sec">
+        <div class="sec-head">
+          <span>자주 보는 메모</span>
+          <button class="icon-btn" id="btn-new-pinned" title="새 메모 만들기">＋</button>
+        </div>
+        <ul id="pinned-list" class="nav-list"></ul>
+      </section>
+
+      <section class="side-sec">
+        <div class="sec-head"><span>날짜별 메모</span><span id="daily-count" class="muted"></span></div>
+        <input id="search" class="search" type="search" placeholder="메모 검색…" />
+        <div id="tree"></div>
+      </section>
+    </div>
+
+    <footer class="side-foot">
+      <button id="btn-sync" class="sync-chip" title="지금 동기화">
+        <span class="dot"></span><span id="sync-text">로컬 저장</span>
+      </button>
+      <span class="spacer"></span>
+      <button class="icon-btn" id="btn-trash" title="휴지통">🗑</button>
+      <button class="icon-btn" id="btn-theme" title="다크/화이트 전환"></button>
+      <button class="icon-btn" id="btn-settings" title="설정 (Ctrl/⌘ + ,)">⚙</button>
+    </footer>
+  </aside>
+
+  <!-- ============ 메인 ============ -->
+  <main id="main">
+    <!-- 할 일 -->
+    <header id="todo-bar">
+      <div class="todo-row">
+        <div class="todo-label">
+          <span>할 일</span>
+          <span id="todo-day" class="todo-day"></span>
+          <span id="todo-count" class="todo-count"></span>
+        </div>
+        <form id="todo-form" autocomplete="off">
+          <input id="todo-input" placeholder="할 일을 입력하고 Enter…" maxlength="120" />
+        </form>
+        <button id="todo-clear" class="ghost-btn" title="완료한 항목 지우기">완료 지우기</button>
+        <button id="todo-toggle" class="icon-btn" title="접기/펼치기">▾</button>
+      </div>
+      <ul id="todo-list"></ul>
+    </header>
+
+    <!-- 메모 제목 -->
+    <div id="note-head">
+      <div class="note-title-wrap">
+        <div id="note-kicker" class="kicker"></div>
+        <h1 id="note-title"></h1>
+        <input id="pinned-title" class="title-input" maxlength="80" hidden />
+      </div>
+      <div class="note-actions">
+        <button class="fmt-badge" id="btn-format" title="이 메모의 형식 바꾸기 (서식 ↔ 마크다운)"></button>
+        <button class="ghost-btn" id="btn-history" title="이전 버전 보기/복원">기록</button>
+        <div class="menu-wrap">
+          <button class="ghost-btn" id="btn-export" title="이 메모 내보내기">내보내기 ▾</button>
+          <div class="menu" id="export-menu" hidden>
+            <button data-kind="md">Markdown (.md)</button>
+            <button data-kind="pdf">PDF</button>
+            <button data-kind="html">HTML (이미지 포함)</button>
+          </div>
+        </div>
+        <button class="ghost-btn danger" id="btn-delete-pinned" hidden>삭제</button>
+        <span class="day-nav">
+          <button class="icon-btn" id="btn-prev-day" title="이전 날 (Alt + ←)">‹</button>
+          <button class="icon-btn" id="btn-next-day" title="다음 날 (Alt + →)">›</button>
+        </span>
+      </div>
+    </div>
+
+    <!-- 서식 도구 -->
+    <div id="toolbar" role="toolbar">
+      <select id="tb-font" title="글꼴"></select>
+      <select id="tb-size" title="글자 크기"></select>
+      <span class="tb-sep"></span>
+      <div class="swatches" id="tb-colors"></div>
+      <label class="color-pick" title="직접 색 고르기">
+        <input type="color" id="tb-color" value="#e5484d" />
+        <span class="rainbow"></span>
+      </label>
+      <span class="tb-sep"></span>
+      <button data-cmd="heading" data-only="md" title="제목 (#)">H</button>
+      <button data-cmd="bold" title="굵게 (Ctrl/⌘+B)"><b>B</b></button>
+      <button data-cmd="italic" title="기울임 (Ctrl/⌘+I)"><i>I</i></button>
+      <button data-cmd="underline" title="밑줄 (Ctrl/⌘+U)"><u>U</u></button>
+      <button data-cmd="strikeThrough" title="취소선"><s>S</s></button>
+      <button data-cmd="hiliteColor" title="형광펜"><span class="hl">가</span></button>
+      <button data-cmd="code" data-only="md" title="코드">&lt;/&gt;</button>
+      <button data-cmd="link" data-only="md" title="링크">🔗</button>
+      <span class="tb-sep"></span>
+      <button data-cmd="checklist" title="체크리스트">☑</button>
+      <button data-cmd="insertUnorderedList" title="글머리 목록">•≡</button>
+      <button data-cmd="insertOrderedList" title="번호 목록">1≡</button>
+      <button data-cmd="insertHorizontalRule" title="구분선">—</button>
+      <button data-cmd="image" title="이미지 넣기 (붙여넣기·끌어놓기도 돼요)">🖼</button>
+      <button data-cmd="removeFormat" title="서식 지우기">⌫</button>
+      <span class="spacer"></span>
+      <div class="seg small" id="md-view" data-only="md">
+        <button type="button" data-v="edit" title="편집만">편집</button>
+        <button type="button" data-v="split" title="나란히">나란히</button>
+        <button type="button" data-v="preview" title="미리보기만">보기</button>
+      </div>
+      <input type="file" id="img-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
+    </div>
+
+    <div id="editor-wrap">
+      <div id="editor" class="doc" contenteditable="true" spellcheck="false" data-placeholder="오늘의 메모를 적어보세요…"></div>
+      <div id="md-wrap" hidden>
+        <textarea id="md-src" spellcheck="false" placeholder="마크다운으로 적어보세요…  # 제목, **굵게**, - [ ] 할 일"></textarea>
+        <div id="md-preview" class="doc"></div>
+      </div>
+    </div>
+
+    <div id="status-bar">
+      <span id="save-state"></span>
+      <span class="spacer"></span>
+      <span id="char-count"></span>
+    </div>
+  </main>
+</div>
+
+<!-- ============ 버전 기록 ============ -->
+<dialog id="history-dlg" class="wide">
+  <div class="dlg-body">
+    <div class="dlg-head"><h2>버전 기록</h2><span class="muted" id="history-sub"></span><span class="spacer"></span>
+      <button class="icon-btn" data-close title="닫기">✕</button></div>
+    <p class="hint">10분 간격으로 자동 저장되고, 동기화로 바뀌기 직전·복원 직전에도 남겨요. (이 컴퓨터에만 보관)</p>
+    <div class="split-pane">
+      <ul id="history-list" class="nav-list scroll"></ul>
+      <div id="history-preview" class="doc preview-pane"></div>
+    </div>
+    <div class="dialog-actions"><button class="primary-btn" id="history-restore" disabled>이 버전으로 복원</button></div>
+  </div>
+</dialog>
+
+<!-- ============ 휴지통 ============ -->
+<dialog id="trash-dlg" class="wide">
+  <div class="dlg-body">
+    <div class="dlg-head"><h2>휴지통</h2><span class="spacer"></span>
+      <button class="icon-btn" data-close title="닫기">✕</button></div>
+    <p class="hint">지운 메모, 내용을 모두 지운 날짜 메모, 다른 기기에서 지워진 메모가 30일간 보관돼요.</p>
+    <ul id="trash-list" class="trash-list"></ul>
+    <div class="dialog-actions"><button class="ghost-btn danger" id="trash-empty">휴지통 비우기</button></div>
+  </div>
+</dialog>
+
+<!-- ============ 설정 ============ -->
+<dialog id="settings">
+  <form method="dialog" id="settings-form">
+    <h2>설정</h2>
+
+    <fieldset>
+      <legend>화면 · 편집</legend>
+      <div class="field">
+        <label>테마</label>
+        <div class="seg" id="set-theme">
+          <button type="button" data-v="light">화이트</button>
+          <button type="button" data-v="dark">다크</button>
+          <button type="button" data-v="system">시스템</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>새 메모 형식</label>
+        <div class="seg" id="set-format">
+          <button type="button" data-v="html">서식 (글꼴·색)</button>
+          <button type="button" data-v="md">마크다운</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="set-font">기본 글꼴</label>
+        <select id="set-font"></select>
+      </div>
+      <div class="field">
+        <label for="set-size">기본 크기</label>
+        <select id="set-size"></select>
+      </div>
+      <div class="field">
+        <label for="set-color">기본 글씨색</label>
+        <div class="row">
+          <input type="color" id="set-color" />
+          <label class="check"><input type="checkbox" id="set-color-auto" /> 테마 기본색 사용</label>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>할 일 · 빠른 메모</legend>
+      <div class="field">
+        <label>할 일 넘기기</label>
+        <label class="check"><input type="checkbox" id="set-carry" /> 안 끝낸 할 일을 다음 날로 넘기기</label>
+      </div>
+      <div class="field">
+        <label for="set-shortcut">빠른 메모 단축키</label>
+        <div class="row">
+          <input id="set-shortcut" class="shortcut" readonly placeholder="눌러서 단축키 입력" />
+          <button type="button" class="ghost-btn" id="set-shortcut-clear">끄기</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>트레이</label>
+        <label class="check"><input type="checkbox" id="set-tray" /> 창을 닫아도 트레이에 남기 (빠른 메모 계속 사용)</label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>저장 위치</legend>
+      <div class="field">
+        <label>로컬 폴더</label>
+        <div class="row">
+          <code id="set-datadir" class="path"></code>
+          <button type="button" class="ghost-btn" id="set-datadir-change">변경</button>
+          <button type="button" class="ghost-btn" id="set-datadir-open">열기</button>
+        </div>
+      </div>
+      <p class="hint">메모는 항상 이 컴퓨터에 먼저 저장됩니다. 아래 동기화를 켜면 외부 저장소에도 복사됩니다.</p>
+      <div class="row">
+        <button type="button" class="ghost-btn" id="set-export-all">모든 메모 Markdown으로 내보내기</button>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>외부 저장소 동기화</legend>
+      <div class="field">
+        <label for="set-sync-on">동기화 사용</label>
+        <label class="switch"><input type="checkbox" id="set-sync-on" /><span></span></label>
+      </div>
+      <div id="sync-opts">
+        <div class="field">
+          <label>방식</label>
+          <div class="seg" id="set-sync-type">
+            <button type="button" data-v="folder">클라우드 폴더</button>
+            <button type="button" data-v="webdav">WebDAV (NAS)</button>
+          </div>
+        </div>
+
+        <div id="sync-folder-opts">
+          <p class="hint">iCloud Drive · Google Drive · Synology Drive · OneDrive · Dropbox 등 컴퓨터에 설치된 동기화 폴더를 고르세요. 그 안에 <code>DailyMemo</code> 폴더가 만들어집니다.</p>
+          <div class="field">
+            <label>폴더</label>
+            <div class="row">
+              <code id="set-sync-folder" class="path">선택 안 됨</code>
+              <button type="button" class="ghost-btn" id="set-sync-folder-pick">찾아보기</button>
+            </div>
+          </div>
+          <div id="detected" class="detected"></div>
+        </div>
+
+        <div id="sync-webdav-opts">
+          <p class="hint">Synology: 패키지 센터 → <b>WebDAV Server</b> 설치 후 HTTPS(5006) 활성화.<br />예) <code>https://내NAS주소:5006/home</code></p>
+          <div class="field"><label for="set-dav-url">주소</label><input id="set-dav-url" placeholder="https://nas.example.com:5006/home" /></div>
+          <div class="field"><label for="set-dav-user">아이디</label><input id="set-dav-user" autocomplete="off" /></div>
+          <div class="field"><label for="set-dav-pass">비밀번호</label><input id="set-dav-pass" type="password" autocomplete="off" /></div>
+        </div>
+
+        <div class="field">
+          <label>암호화</label>
+          <label class="check"><input type="checkbox" id="set-enc-on" /> 외부 저장소에 암호화해서 올리기 (선택)</label>
+        </div>
+        <div id="enc-opts">
+          <div class="field"><label for="set-enc-pass">암호화 비밀번호</label><input id="set-enc-pass" type="password" autocomplete="off" /></div>
+          <p class="hint">모든 기기에서 <b>같은 비밀번호</b>를 써야 해요. 잊어버리면 외부 저장소의 메모는 복구할 수 없어요 (이 컴퓨터의 메모는 그대로).<br />파일 이름(날짜)은 암호화되지 않아요.</p>
+        </div>
+
+        <div class="field">
+          <label for="set-sync-interval">자동 동기화</label>
+          <select id="set-sync-interval">
+            <option value="1">1분마다</option>
+            <option value="5">5분마다</option>
+            <option value="15">15분마다</option>
+            <option value="60">1시간마다</option>
+          </select>
+        </div>
+        <div class="row">
+          <button type="button" class="ghost-btn" id="set-sync-test">연결 테스트</button>
+          <span id="sync-test-result" class="hint"></span>
+        </div>
+      </div>
+    </fieldset>
+
+    <div class="dialog-actions">
+      <button value="cancel" class="ghost-btn">취소</button>
+      <button value="save" id="settings-save" class="primary-btn">저장</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" role="status"></div>
+<script src="vendor/marked.umd.js"></script>
+<script src="js/util.js"></script>
+<script src="js/markdown.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

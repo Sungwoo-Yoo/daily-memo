@@ -1,0 +1,1562 @@
+'use strict';
+/* global api, $, $$, ymd, parseYmd, addDays, todayStr, uid, el, toast, sanitize, isImeKey, escapeHtml, WEEK,
+   relLabel, fmtTime, renderMd, htmlToMd, mdToRich, toggleMdTask */
+
+// =====================================================================
+// 상수
+// =====================================================================
+const FONTS = [
+  { label: '기본 고딕', value: 'Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif' },
+  { label: '명조', value: '"Nanum Myeongjo", AppleMyungjo, Batang, "Noto Serif KR", serif' },
+  { label: '맑은 고딕', value: '"Malgun Gothic", sans-serif' },
+  { label: 'Apple SD 산돌고딕', value: '"Apple SD Gothic Neo", sans-serif' },
+  { label: '나눔고딕', value: '"Nanum Gothic", "NanumGothic", sans-serif' },
+  { label: '나눔손글씨 펜', value: '"Nanum Pen Script", "Nanum Pen", cursive' },
+  { label: '고정폭 (코딩)', value: 'D2Coding, Consolas, Menlo, "Courier New", monospace' },
+  { label: 'Arial', value: 'Arial, Helvetica, sans-serif' },
+  { label: 'Georgia', value: 'Georgia, serif' },
+  { label: 'Times New Roman', value: '"Times New Roman", Times, serif' },
+];
+const SIZES = [12, 13, 14, 15, 16, 18, 20, 24, 28, 32, 40];
+const COLORS = ['auto', '#e5484d', '#f76b15', '#d29e00', '#30a46c', '#0090ff', '#8e4ec6', '#8b8d98'];
+const HIGHLIGHT = 'rgba(255, 214, 0, 0.38)';
+// execCommand 결과를 원하는 값으로 바꿔치기하기 위한 표시용 값
+const SENTINEL_COLOR = 'rgb(1, 2, 3)';
+
+// =====================================================================
+// 상태
+// =====================================================================
+let settings;
+let dailyDates = new Set();
+let pinned = [];
+let todos = [];
+let current = { kind: 'daily', date: todayStr() };
+// 열려 있는 메모: 형식과, 마지막으로 디스크에서 읽은/쓴 내용(병합 기준)
+let note = { format: 'html', baseHash: null, base: '' };
+let viewMonth = { y: new Date().getFullYear(), m: new Date().getMonth() };
+let dirty = false;
+let saveTimer = null;
+let savedRange = null;
+let pendingSize = null;
+let composing = false;
+let lastToday = todayStr();
+const openTree = new Set();
+
+const editor = $('#editor');
+const mdSrc = $('#md-src');
+const mdPreview = $('#md-preview');
+const isMd = () => note.format === 'md';
+
+// =====================================================================
+// 테마
+// =====================================================================
+const mql = window.matchMedia('(prefers-color-scheme: dark)');
+function effectiveTheme() {
+  return settings.theme === 'system' ? (mql.matches ? 'dark' : 'light') : settings.theme;
+}
+function applyTheme() {
+  const t = effectiveTheme();
+  document.documentElement.dataset.theme = t;
+  $('#btn-theme').textContent = t === 'dark' ? '☀' : '☾';
+  $('#btn-theme').title = t === 'dark' ? '화이트 테마로' : '다크 테마로';
+}
+mql.addEventListener('change', () => settings && applyTheme());
+
+function applyEditorDefaults() {
+  for (const n of [editor, mdSrc, mdPreview]) {
+    n.style.fontFamily = settings.fontFamily;
+    n.style.fontSize = settings.fontSize + 'px';
+    n.style.color = settings.textColor || '';
+  }
+}
+
+// =====================================================================
+// 편집기 (서식 / 마크다운)
+// =====================================================================
+function getContent() {
+  return isMd() ? mdSrc.value : editor.innerHTML;
+}
+
+function setContent(content, format) {
+  note.format = format;
+  const md = format === 'md';
+  editor.hidden = md;
+  $('#md-wrap').hidden = !md;
+  document.body.classList.toggle('mode-md', md);
+  if (md) {
+    mdSrc.value = content || '';
+    renderPreview();
+    applyMdView();
+  } else {
+    editor.innerHTML = sanitize(content);
+  }
+  $('#btn-format').textContent = md ? 'MD' : '서식';
+  $('#btn-format').classList.toggle('md', md);
+  updateCount();
+}
+
+function isEditorBlank() {
+  if (isMd()) return mdSrc.value.trim() === '';
+  return editor.textContent.trim() === '' && !editor.querySelector('hr,img,li');
+}
+
+function focusEditor() {
+  if (isMd()) {
+    if (settings.mdView !== 'preview') mdSrc.focus();
+  } else editor.focus();
+}
+
+let previewTimer;
+function renderPreview() {
+  mdPreview.innerHTML = renderMd(mdSrc.value);
+}
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(renderPreview, 120);
+}
+
+function applyMdView() {
+  const v = settings.mdView || 'split';
+  $('#md-wrap').dataset.view = v;
+  for (const b of $$('#md-view button')) b.classList.toggle('on', b.dataset.v === v);
+}
+
+// =====================================================================
+// 달력
+// =====================================================================
+async function renderCalendar() {
+  const { y, m } = viewMonth;
+  $('#cal-title').textContent = `${y}년 ${m + 1}월`;
+  const first = new Date(y, m, 1);
+  const start = new Date(y, m, 1 - first.getDay());
+  const box = $('#cal-days');
+  box.replaceChildren();
+  const today = todayStr();
+  const sel = current.kind === 'daily' ? current.date : null;
+  // 앞으로 할 일이 잡혀 있는 날 표시
+  const todoDays = new Set(todos.filter((t) => !t.done && todoDate(t) > today).map(todoDate));
+  const withNotes = [];
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(start);
+    d.setDate(start.getDate() + i);
+    const s = ymd(d);
+    const cls = ['day'];
+    if (d.getMonth() !== m) cls.push('other');
+    if (d.getDay() === 0) cls.push('sun');
+    if (d.getDay() === 6) cls.push('sat');
+    if (s === today) cls.push('today');
+    if (s === sel) cls.push('selected');
+    if (dailyDates.has(s)) {
+      cls.push('has');
+      withNotes.push(s);
+    }
+    if (todoDays.has(s)) cls.push('todo');
+    box.append(el('button', { class: cls.join(' '), text: d.getDate(), 'data-date': s, title: s, onclick: () => openDaily(s) }));
+  }
+  // 마우스를 올리면 첫 줄 미리보기
+  if (withNotes.length) {
+    const prev = await api.daily.previews(withNotes);
+    for (const [d, text] of Object.entries(prev)) {
+      const b = box.querySelector(`[data-date="${d}"]`);
+      if (b) b.title = `${d}\n${text}`;
+    }
+  }
+}
+
+// =====================================================================
+// 사이드바: 자주 보는 메모 / 날짜 트리 / 검색
+// =====================================================================
+function renderPinned() {
+  const ul = $('#pinned-list');
+  ul.replaceChildren();
+  if (!pinned.length) {
+    ul.append(el('li', { class: 'empty', text: '＋ 를 눌러 자주 보는 메모를 만들어 보세요' }));
+    return;
+  }
+  for (const p of pinned) {
+    const active = current.kind === 'pinned' && current.id === p.id;
+    ul.append(
+      el('li', { class: 'nav-item' + (active ? ' active' : ''), onclick: () => openPinned(p.id), title: p.title },
+        el('span', { class: 'ico', text: '★' }),
+        el('span', { class: 'label', text: p.title || '제목 없음' }),
+        p.format === 'md' ? el('span', { class: 'sub', text: 'MD' }) : null)
+    );
+  }
+}
+
+function renderTree() {
+  const tree = $('#tree');
+  if ($('#search').value.trim()) return; // 검색 중에는 검색 결과를 보여준다
+  tree.replaceChildren();
+  const dates = [...dailyDates].sort().reverse();
+  $('#daily-count').textContent = dates.length ? `${dates.length}` : '';
+  if (!dates.length) {
+    tree.append(el('div', { class: 'empty', text: '아직 저장된 메모가 없어요' }));
+    return;
+  }
+  const groups = new Map();
+  for (const d of dates) {
+    const y = d.slice(0, 4);
+    const m = d.slice(0, 7);
+    if (!groups.has(y)) groups.set(y, new Map());
+    const ym = groups.get(y);
+    if (!ym.has(m)) ym.set(m, []);
+    ym.get(m).push(d);
+  }
+  const sel = current.kind === 'daily' ? current.date : todayStr();
+  for (const [y, months] of groups) {
+    const total = [...months.values()].reduce((a, b) => a + b.length, 0);
+    const yd = el('details', { open: openTree.has(y) || sel.startsWith(y) },
+      el('summary', {}, `${y}년`, el('span', { class: 'n', text: total })));
+    yd.addEventListener('toggle', () => (yd.open ? openTree.add(y) : openTree.delete(y)));
+    for (const [m, days] of months) {
+      const md = el('details', { class: 'month', open: openTree.has(m) || sel.startsWith(m) },
+        el('summary', {}, `${Number(m.slice(5))}월`, el('span', { class: 'n', text: days.length })));
+      md.addEventListener('toggle', () => (md.open ? openTree.add(m) : openTree.delete(m)));
+      for (const d of days) {
+        const dt = parseYmd(d);
+        const active = current.kind === 'daily' && current.date === d;
+        md.append(
+          el('div', { class: 'nav-item' + (active ? ' active' : ''), onclick: () => openDaily(d) },
+            el('span', { class: 'label', text: `${dt.getDate()}일 (${WEEK[dt.getDay()]})` }),
+            d === todayStr() ? el('span', { class: 'sub', text: '오늘' }) : null)
+        );
+      }
+      yd.append(md);
+    }
+    tree.append(yd);
+  }
+}
+
+let searchTimer;
+async function runSearch() {
+  const q = $('#search').value.trim();
+  if (!q) return renderTree();
+  const results = await api.daily.search(q);
+  const tree = $('#tree');
+  tree.replaceChildren();
+  const pq = q.toLowerCase();
+  for (const p of pinned.filter((p) => (p.title || '').toLowerCase().includes(pq))) {
+    tree.append(
+      el('div', { class: 'nav-item', onclick: () => openPinned(p.id) },
+        el('span', { class: 'ico', text: '★' }), el('span', { class: 'label', text: p.title }))
+    );
+  }
+  for (const r of results) {
+    const dt = parseYmd(r.date);
+    tree.append(
+      el('div', { class: 'nav-item result', onclick: () => openDaily(r.date) },
+        el('span', { class: 'label', text: `${dt.getFullYear()}. ${dt.getMonth() + 1}. ${dt.getDate()} (${WEEK[dt.getDay()]})` }),
+        el('span', { class: 'snippet', text: r.snippet }))
+    );
+  }
+  if (!tree.children.length) tree.append(el('div', { class: 'empty', text: '검색 결과가 없어요' }));
+}
+
+function renderSide() {
+  renderCalendar();
+  renderPinned();
+  renderTree();
+}
+
+// =====================================================================
+// 메모 열기 / 저장
+// =====================================================================
+async function openDaily(date, { keepScroll = false } = {}) {
+  await flush({ force: true });
+  current = { kind: 'daily', date };
+  const d = parseYmd(date);
+  viewMonth = { y: d.getFullYear(), m: d.getMonth() };
+  $('#note-kicker').textContent = `${d.getFullYear()} · ${relLabel(date)}`;
+  $('#note-title').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEK[d.getDay()]}요일`;
+  $('#note-title').hidden = false;
+  $('#pinned-title').hidden = true;
+  $('#btn-delete-pinned').hidden = true;
+  $('.day-nav').hidden = false;
+  editor.dataset.placeholder = date === todayStr() ? '오늘의 메모를 적어보세요…' : '이 날의 메모를 적어보세요…';
+  const r = await api.daily.read(date);
+  note = { format: r.format || settings.defaultFormat, baseHash: r.hash, base: r.content };
+  afterOpen(r.content, keepScroll);
+}
+
+async function openPinned(id, { keepScroll = false } = {}) {
+  await flush({ force: true });
+  const n = await api.pinned.read(id);
+  if (!n) return;
+  current = { kind: 'pinned', id };
+  $('#note-kicker').textContent = '자주 보는 메모';
+  $('#note-title').hidden = true;
+  const ti = $('#pinned-title');
+  ti.hidden = false;
+  ti.value = n.title || '';
+  $('#btn-delete-pinned').hidden = false;
+  $('.day-nav').hidden = true;
+  editor.dataset.placeholder = '자유롭게 적어보세요…';
+  note = { format: n.format, baseHash: n.hash, base: n.content };
+  afterOpen(n.content, keepScroll);
+}
+
+function afterOpen(content, keepScroll) {
+  const wrap = $('#editor-wrap');
+  const top = wrap.scrollTop;
+  setContent(content, note.format);
+  dirty = false;
+  savedRange = null;
+  setSaveState('');
+  renderSide();
+  renderTodos();
+  wrap.scrollTop = keepScroll ? top : 0;
+}
+
+function reopenCurrent(opts) {
+  return current.kind === 'daily' ? openDaily(current.date, opts) : openPinned(current.id, opts);
+}
+
+function setSaveState(s) {
+  $('#save-state').textContent = s;
+}
+
+function updateCount() {
+  const text = isMd() ? mdSrc.value : editor.innerText;
+  const n = text.replace(/\s/g, '').length;
+  $('#char-count').textContent = n ? `${n.toLocaleString()}자` : '';
+}
+
+function markDirty() {
+  dirty = true;
+  setSaveState('저장 중…');
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => flush(), 500);
+}
+
+const sameNote = (a, b) => a.kind === b.kind && (a.kind === 'daily' ? a.date === b.date : a.id === b.id);
+
+// 저장. 한글 조합 중이면 확정될 때까지 미룬다 (force 면 바로 저장)
+let flushing = null;
+async function flush({ force = false, forceSnapshot = false } = {}) {
+  clearTimeout(saveTimer);
+  if (flushing) await flushing;
+  if (!dirty) return;
+  if (composing && !force) {
+    saveTimer = setTimeout(() => flush(), 400);
+    return;
+  }
+  dirty = false;
+  const target = current;
+  const content = isEditorBlank() ? '' : getContent();
+  const format = note.format;
+  const opts = { baseHash: note.baseHash, base: note.base, forceSnapshot };
+  flushing = (async () => {
+    try {
+      let r;
+      if (target.kind === 'daily') {
+        r = await api.daily.write(target.date, content, format, opts);
+        const has = r.content !== '';
+        if (has !== dailyDates.has(target.date)) {
+          if (has) dailyDates.add(target.date);
+          else dailyDates.delete(target.date);
+          renderCalendar();
+          renderTree();
+        }
+      } else {
+        const title = $('#pinned-title').value.trim() || '제목 없음';
+        r = await api.pinned.write({ id: target.id, title, format, content }, opts);
+        const p = pinned.find((x) => x.id === target.id);
+        if (p && (p.title !== title || p.format !== format)) {
+          p.title = title;
+          p.format = format;
+          renderPinned();
+        }
+      }
+      // 같은 메모가 아직 열려 있을 때만 기준 갱신
+      if (sameNote(target, current)) {
+        note.baseHash = r.hash;
+        note.base = r.content;
+        if (r.merged) {
+          // 그 사이 다른 곳(동기화 등)에서 바뀐 내용과 합쳐졌다 → 화면에 반영
+          if (!dirty && !composing) {
+            const wrap = $('#editor-wrap');
+            const top = wrap.scrollTop;
+            setContent(r.content, format);
+            wrap.scrollTop = top;
+          }
+          toast('다른 곳에서 바뀐 내용과 합쳤어요');
+        }
+      }
+      setSaveState(`저장됨 ${fmtTime(new Date())}`);
+    } catch (e) {
+      dirty = true;
+      setSaveState('저장 실패: ' + e.message);
+    }
+  })();
+  await flushing;
+  flushing = null;
+}
+
+async function newPinned() {
+  await flush({ force: true });
+  const n = await api.pinned.write({ id: uid('p'), title: '새 메모', format: settings.defaultFormat, content: '' });
+  pinned = await api.pinned.list();
+  await openPinned(n.id);
+  const ti = $('#pinned-title');
+  ti.focus();
+  ti.select();
+}
+
+async function deletePinned() {
+  if (current.kind !== 'pinned') return;
+  const p = pinned.find((x) => x.id === current.id);
+  if (!confirm(`"${p ? p.title : '메모'}" 메모를 휴지통으로 옮길까요?\n(30일 동안 복원할 수 있어요)`)) return;
+  await flush({ force: true });
+  await api.pinned.remove(current.id);
+  pinned = await api.pinned.list();
+  dirty = false;
+  toast('휴지통으로 옮겼어요');
+  openDaily(todayStr());
+}
+
+// 형식 바꾸기 (서식 ↔ 마크다운)
+async function toggleFormat() {
+  const toMd = !isMd();
+  const msg = toMd
+    ? '이 메모를 마크다운으로 바꿀까요?\n글꼴·색·크기는 <span> 태그로 보존돼요.'
+    : '이 메모를 서식 메모로 바꿀까요?\n마크다운 문법이 서식으로 바뀌어요.';
+  if (!isEditorBlank() && !confirm(msg)) return;
+  await flush({ force: true });
+  const blank = isEditorBlank();
+  const converted = blank ? '' : toMd ? htmlToMd(editor.innerHTML) : mdToRich(mdSrc.value);
+  setContent(converted, toMd ? 'md' : 'html');
+  if (!blank) {
+    dirty = true;
+    await flush({ force: true, forceSnapshot: true });
+  }
+  focusEditor();
+}
+
+// =====================================================================
+// 서식 도구 (서식 메모 = execCommand / 마크다운 = 텍스트 삽입)
+// =====================================================================
+function buildToolbar() {
+  const fontSel = $('#tb-font');
+  fontSel.append(el('option', { value: '', text: '글꼴' }));
+  for (const f of FONTS) fontSel.append(el('option', { value: f.value, text: f.label }));
+  const sizeSel = $('#tb-size');
+  sizeSel.append(el('option', { value: '', text: '크기' }));
+  for (const s of SIZES) sizeSel.append(el('option', { value: s, text: s + 'px' }));
+
+  fontSel.addEventListener('change', () => {
+    if (!fontSel.value) return;
+    if (isMd()) mdWrap(`<span style="font-family: ${fontSel.value.replace(/"/g, "'")}">`, '</span>');
+    else exec('fontName', fontSel.value);
+    fontSel.value = '';
+  });
+  sizeSel.addEventListener('change', () => {
+    if (!sizeSel.value) return;
+    const px = Number(sizeSel.value);
+    if (isMd()) mdWrap(`<span style="font-size: ${px}px">`, '</span>');
+    else {
+      pendingSize = px;
+      exec('fontSize', '7'); // fontSize 는 1~7 단계만 있어서 7 로 적용한 뒤 px 로 바꿔치기
+    }
+    sizeSel.value = '';
+  });
+
+  const sw = $('#tb-colors');
+  for (const c of COLORS) {
+    const b = el('button', { class: 'swatch' + (c === 'auto' ? ' auto' : ''), title: c === 'auto' ? '기본 글씨색' : c, type: 'button' });
+    if (c !== 'auto') b.style.background = c;
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+    b.addEventListener('click', () => setColor(c));
+    sw.append(b);
+  }
+  $('#tb-color').addEventListener('change', (e) => setColor(e.target.value));
+  $('#tb-color').addEventListener('mousedown', saveSelection);
+
+  for (const b of $$('#toolbar button[data-cmd]')) {
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+    b.addEventListener('click', () => runCmd(b.dataset.cmd));
+  }
+  for (const b of $$('#md-view button')) {
+    b.addEventListener('click', async () => {
+      settings = await api.settings.set({ mdView: b.dataset.v });
+      applyMdView();
+      if (b.dataset.v !== 'edit') renderPreview();
+    });
+  }
+  $('#img-file').addEventListener('change', async (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) await insertImageFile(f);
+  });
+}
+
+function runCmd(cmd) {
+  if (cmd === 'image') {
+    saveSelection();
+    return $('#img-file').click();
+  }
+  if (isMd()) return mdCmd(cmd);
+  if (cmd === 'checklist') return toggleChecklist();
+  if (cmd === 'hiliteColor') {
+    const cur = document.queryCommandValue('backColor');
+    return exec('hiliteColor', /255, 214, 0/.test(cur) ? 'transparent' : HIGHLIGHT);
+  }
+  exec(cmd);
+}
+
+function setColor(c) {
+  if (isMd()) {
+    if (c === 'auto') return mdStrip(/<span style="color: [^"]*">|<\/span>/g);
+    return mdWrap(`<span style="color: ${c}">`, '</span>');
+  }
+  // '기본색'은 색 지정을 없애야 하므로 표시용 색을 칠한 뒤 color 속성을 지운다
+  exec('foreColor', c === 'auto' ? SENTINEL_COLOR : c);
+}
+
+function saveSelection() {
+  const sel = window.getSelection();
+  if (sel.rangeCount && editor.contains(sel.anchorNode)) savedRange = sel.getRangeAt(0).cloneRange();
+}
+
+function restoreSelection() {
+  editor.focus();
+  if (savedRange) {
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(savedRange);
+  }
+}
+
+// 조합 중인 글자가 있으면 먼저 확정시킨다 (안 그러면 서식이 조합 중 글자를 깨뜨린다)
+function commitComposition() {
+  if (composing) {
+    editor.blur();
+    composing = false;
+  }
+}
+
+// 크롬의 목록 명령은 줄을 감싸면서 커서를 줄 맨 앞으로 보내버리는 경우가 있다.
+// 커서가 글자 안에 있었다면 "편집기 처음부터 몇 번째 글자"였는지 기억했다가 되돌린다.
+// (빈 줄에 있을 때는 크롬이 알아서 제자리에 두므로 건드리지 않는다)
+function textOffset(node, off) {
+  const r = document.createRange();
+  r.setStart(editor, 0);
+  r.setEnd(node, off);
+  return r.toString().length;
+}
+function pointAt(n) {
+  const w = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  let last = null;
+  while (w.nextNode()) {
+    const t = w.currentNode;
+    if (n <= t.length) return [t, n];
+    n -= t.length;
+    last = t;
+  }
+  return last ? [last, last.length] : [editor, editor.childNodes.length];
+}
+function execKeepCaret(cmd) {
+  const sel = window.getSelection();
+  const r = sel.rangeCount ? sel.getRangeAt(0) : null;
+  const inText = r && r.startContainer.nodeType === 3 && r.endContainer.nodeType === 3 && editor.contains(r.startContainer);
+  const keep = inText ? [textOffset(r.startContainer, r.startOffset), textOffset(r.endContainer, r.endOffset)] : null;
+  document.execCommand(cmd);
+  if (keep) {
+    const nr = document.createRange();
+    nr.setStart(...pointAt(keep[0]));
+    nr.setEnd(...pointAt(keep[1]));
+    sel.removeAllRanges();
+    sel.addRange(nr);
+  }
+}
+
+function exec(cmd, value = null) {
+  commitComposition();
+  restoreSelection();
+  document.execCommand('styleWithCSS', false, true);
+  if (cmd === 'insertUnorderedList' || cmd === 'insertOrderedList') execKeepCaret(cmd);
+  else document.execCommand(cmd, false, value);
+  normalizeStyles();
+  saveSelection();
+  updateToolbarState();
+  markDirty();
+}
+
+function normalizeStyles() {
+  editor.querySelectorAll('[style]').forEach((n) => {
+    if (n.style.fontSize === 'xxx-large' || n.style.fontSize === '-webkit-xxx-large') {
+      n.style.fontSize = (pendingSize || settings.fontSize) + 'px';
+    }
+    if (n.style.color === SENTINEL_COLOR) n.style.removeProperty('color');
+    if (n.tagName === 'SPAN' && !n.getAttribute('style')) n.removeAttribute('style');
+  });
+  editor.querySelectorAll('font[size="7"]').forEach((n) => {
+    n.removeAttribute('size');
+    n.style.fontSize = (pendingSize || settings.fontSize) + 'px';
+  });
+  // 체크된 항목에서 Enter 로 새 줄을 만들면 체크 상태가 복사되므로 빈 항목은 해제
+  editor.querySelectorAll('ul.checklist > li[data-done="1"]').forEach((li) => {
+    if (!li.textContent.trim() && !li.querySelector('img')) li.dataset.done = '0';
+  });
+  editor.querySelectorAll('ul.checklist > li:not([data-done])').forEach((li) => (li.dataset.done = '0'));
+}
+
+function selNode() {
+  const sel = window.getSelection();
+  const n = sel.anchorNode;
+  return n && (n.nodeType === 1 ? n : n.parentElement);
+}
+
+function inChecklist() {
+  const n = selNode();
+  return !!(n && editor.contains(n) && n.closest('ul.checklist'));
+}
+
+function updateToolbarState() {
+  if (isMd()) return;
+  const chk = inChecklist();
+  for (const cmd of ['bold', 'italic', 'underline', 'strikeThrough', 'insertUnorderedList', 'insertOrderedList']) {
+    let on = false;
+    try {
+      on = document.queryCommandState(cmd);
+    } catch {}
+    $(`#toolbar button[data-cmd="${cmd}"]`).classList.toggle('on', on && !(cmd === 'insertUnorderedList' && chk));
+  }
+  $('#toolbar button[data-cmd="checklist"]').classList.toggle('on', chk);
+}
+
+// 서식 메모 안 체크리스트: <ul class="checklist"><li data-done="0|1">
+function toggleChecklist() {
+  commitComposition();
+  restoreSelection();
+  const n = selNode();
+  const ul = n && editor.contains(n) ? n.closest('ul') : null;
+  if (ul && ul.classList.contains('checklist')) {
+    execKeepCaret('insertUnorderedList'); // 목록 해제
+  } else if (ul) {
+    ul.classList.add('checklist');
+    for (const li of ul.children) li.dataset.done = li.dataset.done || '0';
+  } else {
+    execKeepCaret('insertUnorderedList');
+    const n2 = selNode();
+    const u2 = n2 && n2.closest('ul');
+    if (u2) {
+      u2.classList.add('checklist');
+      for (const li of u2.children) li.dataset.done = '0';
+    }
+  }
+  saveSelection();
+  updateToolbarState();
+  markDirty();
+}
+
+// ---------------------------------------------------------------- 마크다운 편집 도우미
+// execCommand('insertText') 를 써야 실행 취소(Ctrl+Z)가 유지된다
+function mdReplace(start, end, text, selStart, selEnd) {
+  mdSrc.focus();
+  mdSrc.setSelectionRange(start, end);
+  document.execCommand('insertText', false, text);
+  if (selStart != null) mdSrc.setSelectionRange(selStart, selEnd ?? selStart);
+  onMdInput();
+}
+
+function mdWrap(before, after) {
+  const { selectionStart: s, selectionEnd: e, value } = mdSrc;
+  const inner = value.slice(s, e);
+  // 이미 감싸져 있으면 벗긴다
+  if (s >= before.length && value.slice(s - before.length, s) === before && value.slice(e, e + after.length) === after) {
+    return mdReplace(s - before.length, e + after.length, inner, s - before.length, e - before.length);
+  }
+  mdReplace(s, e, before + inner + after, s + before.length, s + before.length + inner.length);
+}
+
+function mdStrip(re) {
+  const { selectionStart: s, selectionEnd: e, value } = mdSrc;
+  if (s === e) return;
+  const out = value.slice(s, e).replace(re, '');
+  mdReplace(s, e, out, s, s + out.length);
+}
+
+function mdLines(fn) {
+  const { selectionStart: s, selectionEnd: e, value } = mdSrc;
+  const ls = value.lastIndexOf('\n', s - 1) + 1;
+  let le = value.indexOf('\n', e === s ? e : e - 1);
+  if (le < 0) le = value.length;
+  const out = fn(value.slice(ls, le).split('\n')).join('\n');
+  mdReplace(ls, le, out, ls + out.length);
+}
+
+const LIST_RE = /^(\s*)([-*+] \[[ xX]\] |[-*+] |\d+[.)] )/;
+function mdCmd(cmd) {
+  switch (cmd) {
+    case 'bold': return mdWrap('**', '**');
+    case 'italic': return mdWrap('*', '*');
+    case 'underline': return mdWrap('<u>', '</u>');
+    case 'strikeThrough': return mdWrap('~~', '~~');
+    case 'hiliteColor': return mdWrap('<mark>', '</mark>');
+    case 'code': return mdWrap('`', '`');
+    case 'link': {
+      const { selectionStart: s, selectionEnd: e, value } = mdSrc;
+      const t = value.slice(s, e) || '링크';
+      return mdReplace(s, e, `[${t}](https://)`, s + t.length + 3, s + t.length + 11);
+    }
+    case 'heading':
+      return mdLines((ls) => ls.map((l) => {
+        const m = l.match(/^(#{1,3}) /);
+        if (!m) return '# ' + l;
+        return m[1].length >= 3 ? l.slice(4) : '#' + l;
+      }));
+    case 'checklist':
+      return mdLines((ls) => ls.map((l) => (/^\s*[-*+] \[[ xX]\] /.test(l) ? l.replace(/^(\s*)[-*+] \[[ xX]\] /, '$1') : l.replace(LIST_RE, '$1').replace(/^(\s*)/, '$1- [ ] '))));
+    case 'insertUnorderedList':
+      return mdLines((ls) => ls.map((l) => (/^\s*[-*+] (?!\[)/.test(l) ? l.replace(/^(\s*)[-*+] /, '$1') : l.replace(LIST_RE, '$1').replace(/^(\s*)/, '$1- '))));
+    case 'insertOrderedList':
+      return mdLines((ls) => ls.map((l, i) => (/^\s*\d+[.)] /.test(l) ? l.replace(/^(\s*)\d+[.)] /, '$1') : l.replace(LIST_RE, '$1').replace(/^(\s*)/, `$1${i + 1}. `))));
+    case 'insertHorizontalRule': {
+      const { selectionStart: s } = mdSrc;
+      return mdReplace(s, s, '\n\n---\n\n', s + 7);
+    }
+    case 'removeFormat':
+      return mdStrip(/\*\*|~~|<\/?(u|mark)>|<span[^>]*>|<\/span>|`/g);
+  }
+}
+
+function onMdInput() {
+  updateCount();
+  schedulePreview();
+  markDirty();
+}
+
+// 마크다운 편집기 키 처리: 목록 자동 이어쓰기, Tab 들여쓰기
+function onMdKeydown(e) {
+  if (isImeKey(e)) return; // 한글 조합 중 Enter/Tab 은 건드리지 않는다
+  if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const { selectionStart: s, selectionEnd: end, value } = mdSrc;
+    if (s !== end) return;
+    const ls = value.lastIndexOf('\n', s - 1) + 1;
+    const line = value.slice(ls, s);
+    const m = line.match(/^(\s*)([-*+] \[[ xX]\] |[-*+] |(\d+)([.)]) )(.*)$/);
+    if (!m) return;
+    e.preventDefault();
+    const nl = value.indexOf('\n', s);
+    const restOfLine = value.slice(s, nl < 0 ? value.length : nl);
+    if (!m[5].trim() && !restOfLine.trim()) {
+      // 빈 항목에서 Enter → 목록 끝내기
+      return mdReplace(ls, s, m[1], ls + m[1].length);
+    }
+    let marker = m[2];
+    if (m[3]) marker = `${Number(m[3]) + 1}${m[4]} `;
+    else if (/\[[ xX]\]/.test(marker)) marker = marker.replace(/\[[ xX]\]/, '[ ]');
+    const ins = '\n' + m[1] + marker;
+    return mdReplace(s, s, ins, s + ins.length);
+  }
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    const { selectionStart: s, selectionEnd: end } = mdSrc;
+    if (s === end && !e.shiftKey) return mdReplace(s, s, '  ', s + 2);
+    mdLines((ls) => ls.map((l) => (e.shiftKey ? l.replace(/^ {1,2}/, '') : '  ' + l)));
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+    if (e.code === 'KeyB') { e.preventDefault(); mdCmd('bold'); }
+    if (e.code === 'KeyI') { e.preventDefault(); mdCmd('italic'); }
+    if (e.code === 'KeyU') { e.preventDefault(); mdCmd('underline'); }
+  }
+}
+
+// ---------------------------------------------------------------- 이미지
+async function insertImageFile(file) {
+  if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return toast('PNG/JPG/GIF/WEBP 이미지만 넣을 수 있어요');
+  if (file.size > 20 * 1024 * 1024) return toast('20MB 이하 이미지만 넣을 수 있어요');
+  const ext = file.type.split('/')[1];
+  const name = await api.saveAsset(new Uint8Array(await file.arrayBuffer()), ext);
+  const url = 'memo://asset/' + name;
+  if (isMd()) {
+    const { selectionStart: s, selectionEnd: e } = mdSrc;
+    const ins = `![](${url})\n`;
+    mdReplace(s, e, ins, s + ins.length);
+  } else {
+    restoreSelection();
+    document.execCommand('insertImage', false, url);
+    saveSelection();
+    updateCount();
+    markDirty();
+  }
+}
+
+function imageFromTransfer(dt) {
+  if (!dt) return null;
+  for (const it of dt.items || []) if (it.kind === 'file' && it.type.startsWith('image/')) return it.getAsFile();
+  for (const f of dt.files || []) if (f.type.startsWith('image/')) return f;
+  return null;
+}
+
+// =====================================================================
+// 할 일 (날짜와 연결, 안 끝낸 일은 다음 날로)
+// =====================================================================
+const todoDate = (t) => t.date || ymd(new Date(t.created || Date.now()));
+const viewDate = () => (current.kind === 'daily' ? current.date : todayStr());
+const doneDateOf = (t) => t.doneDate || (t.doneAt ? ymd(new Date(t.doneAt)) : todoDate(t));
+
+// D 날짜에 보이는 할 일과 그날 기준 완료 여부
+//  - 그 날 만든 할 일
+//  - (넘기기 켜짐) 이전에 만들었는데 D 까지 안 끝낸 할 일 → "↪ 12/16" 표시
+function todosFor(D) {
+  const today = todayStr();
+  const carry = settings.carryTodos;
+  const out = [];
+  for (const t of todos) {
+    const td = todoDate(t);
+    if (td === D) {
+      out.push({ t, done: t.done && (!carry || doneDateOf(t) <= D || D > today), carried: false });
+    } else if (carry && td < D && D <= today && (!t.done || doneDateOf(t) >= D)) {
+      out.push({ t, done: t.done && doneDateOf(t) === D, carried: true, from: td });
+    }
+  }
+  return out;
+}
+
+function renderTodos() {
+  const D = viewDate();
+  const ul = $('#todo-list');
+  ul.replaceChildren();
+  const list = todosFor(D).sort((a, b) => a.done - b.done || (a.t.created || 0) - (b.t.created || 0));
+  for (const { t, done, carried, from } of list) {
+    const txt = el('span', { class: 'txt', text: t.text, title: '더블클릭해서 수정' });
+    txt.addEventListener('dblclick', () => editTodo(t, txt));
+    const f = from ? parseYmd(from) : null;
+    ul.append(
+      el('li', { class: 'todo' + (done ? ' done' : '') + (carried ? ' carried' : '') },
+        el('button', { class: 'box', type: 'button', text: done ? '✓' : '', title: done ? '완료 취소' : '완료', onclick: () => toggleTodo(t.id, D, done) }),
+        txt,
+        carried ? el('span', { class: 'from', text: `↪ ${f.getMonth() + 1}/${f.getDate()}`, title: `${from}에 만든 할 일` }) : null,
+        el('button', { class: 'x', type: 'button', text: '×', title: '삭제', onclick: () => removeTodo(t.id) }))
+    );
+  }
+  const doneN = list.filter((x) => x.done).length;
+  $('#todo-count').textContent = list.length ? `${doneN}/${list.length}` : '';
+  const d = parseYmd(D);
+  $('#todo-day').textContent = D === todayStr() ? '오늘' : `${d.getMonth() + 1}/${d.getDate()}`;
+  $('#todo-clear').hidden = doneN === 0;
+}
+
+function saveTodos() {
+  renderTodos();
+  renderCalendar();
+  api.todos.set(todos);
+}
+function addTodo(text) {
+  text = text.trim();
+  if (!text) return;
+  todos.push({ id: uid('t'), text, done: false, date: viewDate(), created: Date.now() });
+  saveTodos();
+}
+function toggleTodo(id, D, wasDone) {
+  const t = todos.find((x) => x.id === id);
+  if (!t) return;
+  t.done = !wasDone;
+  t.doneAt = t.done ? Date.now() : null;
+  // 보고 있는 날짜에 끝낸 것으로 기록 (지난 날짜를 보며 체크하면 그 날 완료)
+  t.doneDate = t.done ? (D > todayStr() ? todayStr() : D) : null;
+  saveTodos();
+}
+function removeTodo(id) {
+  todos = todos.filter((x) => x.id !== id);
+  saveTodos();
+}
+function editTodo(t, span) {
+  span.contentEditable = 'true';
+  span.focus();
+  document.getSelection().selectAllChildren(span);
+  const finish = (commit) => {
+    span.contentEditable = 'false';
+    span.removeEventListener('keydown', onKey);
+    span.removeEventListener('blur', onBlur);
+    const v = span.textContent.trim();
+    if (commit && v && v !== t.text) {
+      t.text = v;
+      saveTodos();
+    } else renderTodos();
+  };
+  const onKey = (e) => {
+    if (isImeKey(e)) return;
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  };
+  const onBlur = () => finish(true);
+  span.addEventListener('keydown', onKey);
+  span.addEventListener('blur', onBlur);
+}
+
+// =====================================================================
+// 빠른 메모 (전역 단축키 창에서 들어옴)
+// =====================================================================
+async function onQuickAdd({ date, time, text }) {
+  const html = `<div><b>${time}</b> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+  const md = `- **${time}** ${text.replace(/\n/g, '  \n  ')}\n`;
+  if (current.kind === 'daily' && current.date === date) {
+    // 열려 있는 메모에 직접 넣는다 → 편집 중인 내용과 충돌하지 않음
+    if (isMd()) {
+      const v = mdSrc.value;
+      mdSrc.value = v + (v && !v.endsWith('\n') ? '\n' : '') + md;
+      renderPreview();
+    } else {
+      editor.insertAdjacentHTML('beforeend', html);
+    }
+    updateCount();
+    markDirty();
+  } else {
+    const r = await api.daily.append(date, { html, md });
+    if (r.content && !dailyDates.has(date)) {
+      dailyDates.add(date);
+      renderCalendar();
+      renderTree();
+    }
+  }
+  toast('빠른 메모를 오늘 메모에 추가했어요');
+}
+
+// =====================================================================
+// 버전 기록 / 휴지통
+// =====================================================================
+let historySel = null;
+function agoText(ts) {
+  const d = Date.now() - ts;
+  if (d < 3600e3) return `${Math.max(1, Math.round(d / 60e3))}분 전`;
+  if (d < 86400e3) return `${Math.round(d / 3600e3)}시간 전`;
+  return `${Math.round(d / 86400e3)}일 전`;
+}
+
+async function openHistory() {
+  await flush({ force: true });
+  const kind = current.kind;
+  const key = kind === 'daily' ? current.date : current.id;
+  const list = await api.history.list(kind, key);
+  const ul = $('#history-list');
+  ul.replaceChildren();
+  historySel = null;
+  $('#history-restore').disabled = true;
+  $('#history-preview').innerHTML = '';
+  $('#history-sub').textContent = kind === 'daily' ? current.date : $('#pinned-title').value;
+  if (!list.length) ul.append(el('li', { class: 'empty', text: '아직 저장된 이전 버전이 없어요' }));
+  for (const h of list) {
+    const d = new Date(h.ts);
+    const li = el('li', { class: 'nav-item hist' },
+      el('span', { class: 'label', text: `${d.getMonth() + 1}/${d.getDate()} ${fmtTime(d)}` }),
+      el('span', { class: 'sub', text: `${agoText(h.ts)} · ${h.length}자${h.format === 'md' ? ' · MD' : ''}` }));
+    li.addEventListener('click', async () => {
+      $$('#history-list .nav-item').forEach((x) => x.classList.remove('active'));
+      li.classList.add('active');
+      const v = await api.history.read(h.id);
+      historySel = v;
+      $('#history-preview').innerHTML = v.format === 'md' ? renderMd(v.content) : sanitize(v.content);
+      $('#history-restore').disabled = false;
+    });
+    ul.append(li);
+  }
+  $('#history-dlg').showModal();
+}
+
+async function restoreHistory() {
+  if (!historySel) return;
+  if (!confirm('이 버전으로 되돌릴까요?\n지금 내용은 버전 기록에 남아요.')) return;
+  $('#history-dlg').close();
+  const v = historySel;
+  let content = v.content;
+  if (v.format !== note.format) content = note.format === 'md' ? htmlToMd(v.content) : mdToRich(v.content);
+  setContent(content, note.format);
+  dirty = true;
+  await flush({ force: true, forceSnapshot: true });
+  toast('이전 버전으로 복원했어요');
+}
+
+async function openTrash() {
+  const list = await api.trash.list();
+  const ul = $('#trash-list');
+  ul.replaceChildren();
+  if (!list.length) ul.append(el('li', { class: 'empty', text: '휴지통이 비어 있어요' }));
+  for (const t of list) {
+    const d = new Date(t.deletedAt);
+    const left = Math.max(0, 30 - Math.floor((Date.now() - t.deletedAt) / 86400e3));
+    ul.append(
+      el('li', { class: 'trash-item' },
+        el('div', { class: 'trash-main' },
+          el('div', { class: 'trash-title', text: t.title }),
+          el('div', { class: 'snippet', text: t.preview || '(내용 없음)' }),
+          el('div', { class: 'muted small', text: `${d.getMonth() + 1}/${d.getDate()} ${fmtTime(d)} 삭제 · ${left}일 후 자동 삭제` })),
+        el('button', { class: 'ghost-btn', type: 'button', text: '복원', onclick: () => restoreTrash(t.id) }),
+        el('button', {
+          class: 'ghost-btn danger', type: 'button', text: '영구 삭제',
+          onclick: async () => {
+            if (!confirm('영구 삭제할까요? 되돌릴 수 없어요.')) return;
+            await api.trash.purge(t.id);
+            openTrash();
+          },
+        }))
+    );
+  }
+  $('#trash-empty').hidden = !list.length;
+  if (!$('#trash-dlg').open) $('#trash-dlg').showModal();
+}
+
+async function restoreTrash(id) {
+  await flush({ force: true });
+  const r = await api.trash.restore(id);
+  $('#trash-dlg').close();
+  dailyDates = new Set(await api.daily.list());
+  pinned = await api.pinned.list();
+  toast('복원했어요');
+  if (r.kind === 'daily') openDaily(r.key);
+  else openPinned(r.key);
+}
+
+// =====================================================================
+// 내보내기
+// =====================================================================
+function noteTitle() {
+  if (current.kind === 'pinned') return $('#pinned-title').value.trim() || '메모';
+  const d = parseYmd(current.date);
+  return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEK[d.getDay()]})`;
+}
+
+async function exportCurrent(kind) {
+  await flush({ force: true });
+  const html = isMd() ? renderMd(mdSrc.value) : editor.innerHTML;
+  const markdown = isMd() ? mdSrc.value : htmlToMd(editor.innerHTML);
+  const r = await api.exportNote({ title: noteTitle(), html, markdown, kind });
+  if (r.ok) toast('내보냈어요');
+}
+
+async function exportAllNotes() {
+  await flush({ force: true });
+  const items = [];
+  for (const date of await api.daily.list()) {
+    const r = await api.daily.read(date);
+    const d = parseYmd(date);
+    const head = `# ${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEK[d.getDay()]})\n\n`;
+    items.push({ kind: 'daily', title: date, markdown: head + (r.format === 'md' ? r.content : htmlToMd(r.content)) });
+  }
+  for (const p of await api.pinned.list()) {
+    const n = await api.pinned.read(p.id);
+    items.push({ kind: 'pinned', title: n.title || '메모', markdown: `# ${n.title}\n\n` + (n.format === 'md' ? n.content : htmlToMd(n.content)) });
+  }
+  const r = await api.exportAll(items);
+  if (r.ok) toast(`${r.count}개 메모를 내보냈어요`);
+}
+
+// =====================================================================
+// 동기화 상태
+// =====================================================================
+let syncState = { state: 'off' };
+function renderSync() {
+  const chip = $('#btn-sync');
+  const s = settings.sync.enabled ? syncState : { state: 'off' };
+  chip.dataset.state = s.state;
+  const name = (settings.sync.type === 'webdav' ? 'WebDAV' : '클라우드 폴더') + (settings.sync.encryption.enabled ? ' 🔒' : '');
+  let text = '로컬 저장';
+  let title = '외부 저장소 동기화가 꺼져 있어요 (클릭해서 설정)';
+  if (s.state === 'syncing') {
+    text = '동기화 중…';
+    title = name + ' 동기화 중';
+  } else if (s.state === 'ok') {
+    text = `동기화됨 ${fmtTime(new Date(s.at))}`;
+    title = `${name} · 올림 ${s.pushed} · 받음 ${s.pulled} · 삭제 ${s.deleted}${s.conflicts ? ' · 충돌 ' + s.conflicts : ''}\n클릭해서 지금 동기화`;
+  } else if (s.state === 'error') {
+    text = '동기화 오류';
+    title = s.error || '알 수 없는 오류';
+  } else if (settings.sync.enabled) {
+    text = name;
+    title = '클릭해서 지금 동기화';
+  }
+  $('#sync-text').textContent = text;
+  chip.title = title;
+}
+
+// =====================================================================
+// 설정 창
+// =====================================================================
+let draft;
+function fillFontSelect(sel, value) {
+  sel.replaceChildren();
+  for (const f of FONTS) sel.append(el('option', { value: f.value, text: f.label }));
+  if (!FONTS.some((f) => f.value === value)) sel.append(el('option', { value, text: value }));
+  sel.value = value;
+}
+
+function segSet(id, v) {
+  for (const b of $$(`#${id} button`)) b.classList.toggle('on', b.dataset.v === v);
+}
+
+const prettyAcc = (a) => (a || '').replace('CommandOrControl', api.platform === 'darwin' ? '⌘' : 'Ctrl').replace(/\+/g, ' + ');
+
+function renderSettingsForm() {
+  segSet('set-theme', draft.theme);
+  segSet('set-format', draft.defaultFormat);
+  fillFontSelect($('#set-font'), draft.fontFamily);
+  const ss = $('#set-size');
+  ss.replaceChildren(...SIZES.map((s) => el('option', { value: s, text: s + 'px' })));
+  ss.value = draft.fontSize;
+  $('#set-color-auto').checked = !draft.textColor;
+  $('#set-color').value = draft.textColor || (effectiveTheme() === 'dark' ? '#e8e6e1' : '#23211e');
+  $('#set-color').disabled = !draft.textColor;
+  $('#set-carry').checked = draft.carryTodos;
+  $('#set-tray').checked = draft.closeToTray;
+  $('#set-shortcut').value = prettyAcc(draft.quickShortcut);
+  $('#set-shortcut').placeholder = '꺼짐 — 눌러서 단축키 입력';
+  $('#set-datadir').textContent = draft.dataDir;
+  $('#set-datadir').title = draft.dataDir;
+  $('#set-sync-on').checked = draft.sync.enabled;
+  $('#sync-opts').classList.toggle('disabled', !draft.sync.enabled);
+  segSet('set-sync-type', draft.sync.type);
+  $('#sync-folder-opts').hidden = draft.sync.type !== 'folder';
+  $('#sync-webdav-opts').hidden = draft.sync.type !== 'webdav';
+  $('#set-sync-folder').textContent = draft.sync.folder || '선택 안 됨';
+  $('#set-sync-folder').title = draft.sync.folder || '';
+  $('#set-dav-url').value = draft.sync.webdav.url;
+  $('#set-dav-user').value = draft.sync.webdav.username;
+  $('#set-dav-pass').value = draft.sync.webdav.password;
+  $('#set-enc-on').checked = draft.sync.encryption.enabled;
+  $('#enc-opts').hidden = !draft.sync.encryption.enabled;
+  $('#set-enc-pass').value = draft.sync.encryption.passphrase;
+  $('#set-sync-interval').value = String(draft.sync.intervalMin);
+}
+
+async function openSettings() {
+  draft = JSON.parse(JSON.stringify(settings));
+  $('#sync-test-result').textContent = '';
+  renderSettingsForm();
+  const det = $('#detected');
+  det.replaceChildren();
+  $('#settings').showModal();
+  const found = await api.sync.detect();
+  if (found.length) {
+    det.append(el('span', { class: 'hint', text: '찾은 폴더:' }));
+    for (const f of found) {
+      det.append(el('button', {
+        type: 'button', class: 'ghost-btn', text: f.label, title: f.path,
+        onclick: () => {
+          readSettingsInputs();
+          draft.sync.folder = f.path;
+          renderSettingsForm();
+        },
+      }));
+    }
+  }
+}
+
+function readSettingsInputs() {
+  draft.fontFamily = $('#set-font').value;
+  draft.fontSize = Number($('#set-size').value);
+  draft.textColor = $('#set-color-auto').checked ? '' : $('#set-color').value;
+  draft.carryTodos = $('#set-carry').checked;
+  draft.closeToTray = $('#set-tray').checked;
+  draft.sync.webdav.url = $('#set-dav-url').value.trim();
+  draft.sync.webdav.username = $('#set-dav-user').value.trim();
+  draft.sync.webdav.password = $('#set-dav-pass').value;
+  draft.sync.encryption.enabled = $('#set-enc-on').checked;
+  draft.sync.encryption.passphrase = $('#set-enc-pass').value;
+  draft.sync.intervalMin = Number($('#set-sync-interval').value);
+}
+
+// 단축키 입력: 물리 키(e.code)로 읽어서 한글 자판이어도 제대로 기록된다
+function shortcutFromEvent(e) {
+  const mods = [];
+  if (e.ctrlKey || e.metaKey) mods.push('CommandOrControl');
+  if (e.altKey) mods.push('Alt');
+  if (e.shiftKey) mods.push('Shift');
+  let key = null;
+  if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);
+  else if (/^Digit\d$/.test(e.code)) key = e.code.slice(5);
+  else if (/^F\d{1,2}$/.test(e.code)) key = e.code;
+  else if (e.code === 'Space') key = 'Space';
+  else if (e.code === 'Period') key = '.';
+  else if (e.code === 'Comma') key = ',';
+  else if (e.code === 'Slash') key = '/';
+  if (!key) return null;
+  if (!mods.length && !/^F\d/.test(key)) return null; // 수식키 없는 단축키는 막는다
+  return [...mods, key].join('+');
+}
+
+function bindSettings() {
+  const seg = (id, fn) => $(id).addEventListener('click', (e) => {
+    const v = e.target.dataset.v;
+    if (!v) return;
+    readSettingsInputs();
+    fn(v);
+    renderSettingsForm();
+  });
+  seg('#set-theme', (v) => (draft.theme = v));
+  seg('#set-format', (v) => (draft.defaultFormat = v));
+  seg('#set-sync-type', (v) => (draft.sync.type = v));
+  $('#set-color-auto').addEventListener('change', (e) => ($('#set-color').disabled = e.target.checked));
+  $('#set-sync-on').addEventListener('change', (e) => {
+    draft.sync.enabled = e.target.checked;
+    $('#sync-opts').classList.toggle('disabled', !draft.sync.enabled);
+  });
+  $('#set-enc-on').addEventListener('change', (e) => ($('#enc-opts').hidden = !e.target.checked));
+  $('#set-shortcut').addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') return;
+    e.preventDefault();
+    if (e.key === 'Escape') return e.target.blur();
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      draft.quickShortcut = '';
+      e.target.value = '';
+      return;
+    }
+    const acc = shortcutFromEvent(e);
+    if (acc) {
+      draft.quickShortcut = acc;
+      e.target.value = prettyAcc(acc);
+    }
+  });
+  $('#set-shortcut-clear').addEventListener('click', () => {
+    draft.quickShortcut = '';
+    $('#set-shortcut').value = '';
+  });
+  $('#set-datadir-change').addEventListener('click', async () => {
+    const p = await api.pickFolder('메모를 저장할 로컬 폴더 선택');
+    if (p) {
+      readSettingsInputs();
+      draft.dataDir = p;
+      renderSettingsForm();
+    }
+  });
+  $('#set-datadir-open').addEventListener('click', () => api.openDataDir());
+  $('#set-export-all').addEventListener('click', exportAllNotes);
+  $('#set-sync-folder-pick').addEventListener('click', async () => {
+    const p = await api.pickFolder('동기화할 클라우드 폴더 선택 (iCloud / Google Drive / Synology Drive 등)');
+    if (p) {
+      readSettingsInputs();
+      draft.sync.folder = p;
+      renderSettingsForm();
+    }
+  });
+  $('#set-sync-test').addEventListener('click', async () => {
+    readSettingsInputs();
+    const out = $('#sync-test-result');
+    out.textContent = '확인 중…';
+    const r = await api.sync.test(draft.sync);
+    out.textContent = r.ok ? `✓ 연결 성공 (원격 파일 ${r.files}개)` : `✕ ${r.error}`;
+  });
+  // 입력칸에서 Enter 를 눌러도 설정 창이 "취소"로 닫히지 않게 (한글 조합 확정 Enter 포함)
+  $('#settings-form').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault();
+  });
+  $('#settings').addEventListener('close', async () => {
+    if ($('#settings').returnValue !== 'save') return;
+    readSettingsInputs();
+    if (draft.sync.enabled && draft.sync.type === 'folder' && !draft.sync.folder) {
+      toast('동기화할 폴더를 먼저 골라주세요');
+      draft.sync.enabled = false;
+    }
+    if (draft.sync.enabled && draft.sync.type === 'webdav' && !draft.sync.webdav.url) {
+      toast('WebDAV 주소를 입력해주세요');
+      draft.sync.enabled = false;
+    }
+    if (draft.sync.encryption.enabled && !draft.sync.encryption.passphrase) {
+      toast('암호화 비밀번호를 입력해주세요');
+      draft.sync.encryption.enabled = false;
+    }
+    const patch = { ...draft };
+    const dirChanged = draft.dataDir !== settings.dataDir;
+    if (dirChanged) {
+      await flush({ force: true });
+      patch.copyData = confirm('기존 메모를 새 폴더로 복사할까요?\n(새 폴더에 같은 파일이 있으면 그대로 둡니다)');
+    }
+    const r = await api.settings.set(patch);
+    const { shortcutError, ...rest } = r;
+    settings = rest;
+    applyTheme();
+    applyEditorDefaults();
+    applyMdView();
+    renderSync();
+    renderTodos();
+    renderCalendar();
+    if (dirChanged) await reloadAll();
+    toast(shortcutError || '설정을 저장했어요');
+  });
+}
+
+// =====================================================================
+// 데이터 새로고침 (동기화 후)
+// =====================================================================
+async function reloadAll(changedFiles) {
+  dailyDates = new Set(await api.daily.list());
+  pinned = await api.pinned.list();
+  todos = await api.todos.get();
+  if (current.kind === 'pinned' && !pinned.some((p) => p.id === current.id)) {
+    dirty = false;
+    current = { kind: 'daily', date: todayStr() };
+    return openDaily(current.date);
+  }
+  const mine = current.kind === 'daily' ? `daily/${current.date}.` : `pinned/${current.id}.json`;
+  const affected = !changedFiles || changedFiles.some((f) => f.startsWith(mine));
+  // 편집 중이면 다시 읽지 않는다: 다음 저장 때 디스크 내용과 병합된다
+  if (affected && !dirty && !composing) await reopenCurrent({ keepScroll: true });
+  else {
+    renderSide();
+    renderTodos();
+  }
+}
+
+// =====================================================================
+// 이벤트 연결
+// =====================================================================
+function bindEvents() {
+  // ----- 서식 편집기
+  editor.addEventListener('compositionstart', () => (composing = true));
+  editor.addEventListener('compositionend', () => {
+    composing = false;
+    normalizeStyles();
+    saveSelection();
+  });
+  editor.addEventListener('input', (e) => {
+    // 조합 중에 DOM 을 건드리면 자모가 분리되거나 글자가 사라질 수 있어 확정 후에 정리한다
+    if (!e.isComposing && !composing) normalizeStyles();
+    updateCount();
+    markDirty();
+  });
+  editor.addEventListener('blur', () => flush());
+  editor.addEventListener('keyup', updateToolbarState);
+  editor.addEventListener('mouseup', updateToolbarState);
+  document.addEventListener('selectionchange', saveSelection);
+
+  // 체크리스트: 왼쪽 네모를 누르면 체크
+  editor.addEventListener('mousedown', (e) => {
+    const li = e.target.closest && e.target.closest('ul.checklist > li');
+    if (!li || !editor.contains(li)) return;
+    const rect = li.getBoundingClientRect();
+    if (e.clientX - rect.left > 0) return; // 네모는 li 왼쪽 바깥(패딩 영역)에 있다
+    e.preventDefault();
+    li.dataset.done = li.dataset.done === '1' ? '0' : '1';
+    markDirty();
+  });
+
+  // 붙여넣기: 이미지는 첨부로, 글자는 서식 없이 (다른 프로그램의 이상한 스타일이 섞이지 않게)
+  editor.addEventListener('paste', (e) => {
+    const img = imageFromTransfer(e.clipboardData);
+    if (img) {
+      e.preventDefault();
+      saveSelection();
+      return insertImageFile(img);
+    }
+    const text = e.clipboardData.getData('text/plain');
+    if (!text) return;
+    e.preventDefault();
+    document.execCommand('insertText', false, text);
+  });
+  editor.addEventListener('click', (e) => {
+    const a = e.target.closest('a');
+    if (a && (e.ctrlKey || e.metaKey)) window.open(a.href);
+  });
+
+  // ----- 마크다운 편집기
+  mdSrc.addEventListener('compositionstart', () => (composing = true));
+  mdSrc.addEventListener('compositionend', () => (composing = false));
+  mdSrc.addEventListener('input', onMdInput);
+  mdSrc.addEventListener('keydown', onMdKeydown);
+  mdSrc.addEventListener('blur', () => flush());
+  mdSrc.addEventListener('paste', (e) => {
+    const img = imageFromTransfer(e.clipboardData);
+    if (img) {
+      e.preventDefault();
+      insertImageFile(img);
+    }
+  });
+  // 미리보기의 체크박스 → 원문 반영
+  mdPreview.addEventListener('click', (e) => {
+    const c = e.target.closest('input[type=checkbox][data-task]');
+    if (c) {
+      mdSrc.value = toggleMdTask(mdSrc.value, Number(c.dataset.task), c.checked);
+      onMdInput();
+      renderPreview();
+      return;
+    }
+    const a = e.target.closest('a');
+    if (a) {
+      e.preventDefault();
+      if (/^https?:/.test(a.href)) window.open(a.href);
+    }
+  });
+  // 나란히 보기: 스크롤 맞추기
+  mdSrc.addEventListener('scroll', () => {
+    if (settings.mdView !== 'split') return;
+    const r = mdSrc.scrollTop / Math.max(1, mdSrc.scrollHeight - mdSrc.clientHeight);
+    mdPreview.scrollTop = r * (mdPreview.scrollHeight - mdPreview.clientHeight);
+  });
+
+  // ----- 이미지 끌어놓기
+  for (const target of [editor, mdSrc]) {
+    target.addEventListener('dragover', (e) => {
+      if ([...(e.dataTransfer.types || [])].includes('Files')) e.preventDefault();
+    });
+    target.addEventListener('drop', (e) => {
+      const img = imageFromTransfer(e.dataTransfer);
+      if (!img) return;
+      e.preventDefault();
+      if (target === editor) {
+        const r = document.caretRangeFromPoint(e.clientX, e.clientY);
+        if (r) savedRange = r;
+      }
+      insertImageFile(img);
+    });
+  }
+
+  // ----- 제목/버튼
+  $('#pinned-title').addEventListener('input', markDirty);
+  $('#pinned-title').addEventListener('keydown', (e) => {
+    if (isImeKey(e)) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      focusEditor();
+    }
+  });
+  $('#btn-today').addEventListener('click', () => openDaily(todayStr()));
+  $('#cal-prev').addEventListener('click', () => shiftMonth(-1));
+  $('#cal-next').addEventListener('click', () => shiftMonth(1));
+  $('#cal-title').addEventListener('click', () => {
+    const d = new Date();
+    viewMonth = { y: d.getFullYear(), m: d.getMonth() };
+    renderCalendar();
+  });
+  $('#btn-prev-day').addEventListener('click', () => current.kind === 'daily' && openDaily(addDays(current.date, -1)));
+  $('#btn-next-day').addEventListener('click', () => current.kind === 'daily' && openDaily(addDays(current.date, 1)));
+  $('#btn-new-pinned').addEventListener('click', newPinned);
+  $('#btn-delete-pinned').addEventListener('click', deletePinned);
+  $('#btn-format').addEventListener('click', toggleFormat);
+  $('#btn-history').addEventListener('click', openHistory);
+  $('#history-restore').addEventListener('click', restoreHistory);
+  $('#btn-trash').addEventListener('click', openTrash);
+  $('#trash-empty').addEventListener('click', async () => {
+    if (!confirm('휴지통을 비울까요? 되돌릴 수 없어요.')) return;
+    await api.trash.purge('*');
+    openTrash();
+  });
+  for (const b of $$('dialog [data-close]')) b.addEventListener('click', () => b.closest('dialog').close());
+  $('#btn-export').addEventListener('click', (e) => {
+    e.stopPropagation();
+    $('#export-menu').hidden = !$('#export-menu').hidden;
+  });
+  for (const b of $$('#export-menu button')) {
+    b.addEventListener('click', () => {
+      $('#export-menu').hidden = true;
+      exportCurrent(b.dataset.kind);
+    });
+  }
+  document.addEventListener('click', () => ($('#export-menu').hidden = true));
+
+  $('#search').addEventListener('compositionend', () => $('#search').dispatchEvent(new Event('input')));
+  $('#search').addEventListener('input', (e) => {
+    if (e.isComposing) return;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(runSearch, 200);
+  });
+
+  // ----- 할 일: form submit 대신 keydown (조합 중 Enter 로 "장보기" + "기" 처럼 두 번 들어가는 문제 방지)
+  $('#todo-form').addEventListener('submit', (e) => e.preventDefault());
+  $('#todo-input').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || isImeKey(e)) return;
+    e.preventDefault();
+    addTodo(e.target.value);
+    e.target.value = '';
+  });
+  $('#todo-clear').addEventListener('click', () => {
+    const shown = new Set(todosFor(viewDate()).filter((x) => x.done).map((x) => x.t.id));
+    todos = todos.filter((t) => !shown.has(t.id));
+    saveTodos();
+  });
+  $('#todo-toggle').addEventListener('click', () => $('#todo-bar').classList.toggle('collapsed'));
+
+  // ----- 테마/설정/동기화
+  $('#btn-theme').addEventListener('click', async () => {
+    settings = await api.settings.set({ theme: effectiveTheme() === 'dark' ? 'light' : 'dark' });
+    applyTheme();
+  });
+  $('#btn-settings').addEventListener('click', openSettings);
+  $('#btn-sync').addEventListener('click', async () => {
+    if (!settings.sync.enabled) return openSettings();
+    await flush({ force: true });
+    api.sync.now();
+  });
+
+  // ----- 단축키: e.key 는 한글 자판일 때 'ㅇ','ㄴ' 등이 될 수 있어 물리 키(e.code)로 판별
+  document.addEventListener('keydown', (e) => {
+    if (isImeKey(e)) return;
+    if (document.querySelector('dialog[open]')) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.shiftKey && e.code === 'KeyD') {
+      e.preventDefault();
+      openDaily(todayStr());
+    }
+    if (mod && e.code === 'KeyS') {
+      e.preventDefault();
+      flush({ force: true });
+    }
+    if (mod && e.code === 'Comma') {
+      e.preventDefault();
+      openSettings();
+    }
+    if (e.altKey && current.kind === 'daily' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+      e.preventDefault();
+      openDaily(addDays(current.date, e.code === 'ArrowLeft' ? -1 : 1));
+    }
+  });
+
+  // ----- 메인 프로세스와 연결
+  api.onFlushRequest(() => flush({ force: true }));
+  api.sync.onStatus((s) => {
+    syncState = s;
+    renderSync();
+  });
+  api.onDataChanged((files) => reloadAll(files));
+  api.quick.onAdd(onQuickAdd);
+  api.onOpenToday(() => openDaily(todayStr()));
+  api.onToast(toast);
+
+  // 자정이 지나면 새 날의 메모를 연다
+  setInterval(() => {
+    const t = todayStr();
+    if (t === lastToday || composing) return;
+    const wasOnToday = current.kind === 'daily' && current.date === lastToday;
+    lastToday = t;
+    if (wasOnToday) openDaily(t);
+    else {
+      renderSide();
+      renderTodos();
+    }
+  }, 30 * 1000);
+}
+
+function shiftMonth(n) {
+  let { y, m } = viewMonth;
+  m += n;
+  if (m < 0) {
+    m = 11;
+    y--;
+  }
+  if (m > 11) {
+    m = 0;
+    y++;
+  }
+  viewMonth = { y, m };
+  renderCalendar();
+}
+
+// =====================================================================
+// 시작
+// =====================================================================
+(async function init() {
+  settings = await api.settings.get();
+  document.body.classList.add('platform-' + api.platform);
+  applyTheme();
+  applyEditorDefaults();
+  applyMdView();
+  buildToolbar();
+  bindSettings();
+  bindEvents();
+  dailyDates = new Set(await api.daily.list());
+  pinned = await api.pinned.list();
+  todos = await api.todos.get();
+  renderSync();
+  await openDaily(todayStr());
+  focusEditor();
+})();

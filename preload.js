@@ -1,0 +1,55 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+const inv = (ch) => (...args) => ipcRenderer.invoke(ch, ...args);
+const on = (ch) => (cb) => ipcRenderer.on(ch, (_e, ...a) => cb(...a));
+
+contextBridge.exposeInMainWorld('api', {
+  platform: process.platform,
+  settings: { get: inv('settings:get'), set: inv('settings:set') },
+  daily: {
+    list: inv('daily:list'),
+    read: inv('daily:read'),
+    write: inv('daily:write'),
+    append: inv('daily:append'),
+    search: inv('daily:search'),
+    previews: inv('daily:previews'),
+  },
+  pinned: {
+    list: inv('pinned:list'),
+    read: inv('pinned:read'),
+    write: inv('pinned:write'),
+    remove: inv('pinned:delete'),
+  },
+  todos: { get: inv('todos:get'), set: inv('todos:set') },
+  history: { list: inv('history:list'), read: inv('history:read') },
+  trash: { list: inv('trash:list'), restore: inv('trash:restore'), purge: inv('trash:purge') },
+  saveAsset: inv('asset:save'),
+  exportNote: inv('export:note'),
+  exportAll: inv('export:all'),
+  pickFolder: inv('dialog:pickFolder'),
+  openDataDir: inv('shell:openDataDir'),
+  sync: {
+    now: inv('sync:now'),
+    test: inv('sync:test'),
+    detect: inv('sync:detect'),
+    onStatus: on('sync:status'),
+  },
+  quick: {
+    submit: inv('quick:submit'),
+    cancel: inv('quick:cancel'),
+    openMain: inv('quick:open-main'),
+    onShown: on('quick:shown'),
+    onAdd: on('quick:add'),
+  },
+  onDataChanged: on('data:changed'),
+  onFlushRequest: (cb) =>
+    ipcRenderer.on('app:flush', async (_e, id) => {
+      try {
+        await cb();
+      } finally {
+        ipcRenderer.send('app:flushed', id);
+      }
+    }),
+  onOpenToday: on('app:open-today'),
+  onToast: on('app:toast'),
+});

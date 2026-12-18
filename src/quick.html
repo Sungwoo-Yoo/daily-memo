@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'" />
+  <title>빠른 메모</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="quick">
+  <div class="quick-box">
+    <div class="quick-head">
+      <span class="brand-mark"></span>
+      <span>빠른 메모 <span class="muted">· 오늘 메모 끝에 시간과 함께 추가돼요</span></span>
+    </div>
+    <textarea id="q" rows="3" placeholder="생각난 걸 바로 적으세요…" spellcheck="false"></textarea>
+    <div class="quick-foot">
+      <span class="muted">Enter 저장 · Shift+Enter 줄바꿈 · Esc 닫기</span>
+      <span class="spacer"></span>
+      <button id="open" class="ghost-btn" type="button">앱 열기</button>
+      <button id="save" class="primary-btn" type="button">저장</button>
+    </div>
+  </div>
+  <script src="quick.js"></script>
+</body>
+</html>

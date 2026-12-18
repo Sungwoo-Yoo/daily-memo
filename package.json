@@ -63,7 +63,8 @@
         }
       ],
       "category": "public.app-category.productivity",
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "artifactName": "DailyMemo-${version}-mac-${arch}.${ext}"
     },
     "linux": {
       "target": [
@@ -72,15 +73,16 @@
       ],
       "category": "Office",
       "maintainer": "Daily Memo <maintainer@example.com>",
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "artifactName": "DailyMemo-${version}-linux-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "${productName}-Setup-${version}.${ext}"
+      "artifactName": "DailyMemo-Setup-${version}.${ext}"
     },
     "portable": {
-      "artifactName": "${productName}-Portable-${version}.${ext}"
+      "artifactName": "DailyMemo-Portable-${version}.${ext}"
     }
   },
   "homepage": "https://example.com/daily-memo"

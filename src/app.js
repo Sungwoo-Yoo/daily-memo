@@ -1381,12 +1381,17 @@ function bindEvents() {
   editor.addEventListener('compositionstart', () => (composing = true));
   editor.addEventListener('compositionend', () => {
     composing = false;
-    normalizeStyles();
-    saveSelection();
+    // macOS 는 '오' 확정과 '키' 조합 시작이 한 번의 키 입력 안에서 이어진다.
+    // 그 사이에 DOM 이나 선택 영역을 건드리면 확정된 글자가 한 번 더 들어가므로 다음 틈으로 미룬다.
+    setTimeout(() => {
+      if (composing) return;
+      normalizeStyles();
+      saveSelection();
+    }, 0);
   });
   editor.addEventListener('input', (e) => {
     // 조합 중에 DOM 을 건드리면 자모가 분리되거나 글자가 사라질 수 있어 확정 후에 정리한다
-    if (!e.isComposing && !composing) normalizeStyles();
+    if (!e.isComposing && !composing && e.inputType !== 'insertCompositionText' && e.inputType !== 'insertFromComposition') normalizeStyles();
     updateCount();
     markDirty();
   });
@@ -1556,8 +1561,13 @@ function bindEvents() {
   // ----- 단축키: e.key 는 한글 자판일 때 'ㅇ','ㄴ' 등이 될 수 있어 물리 키(e.code)로 판별
   document.addEventListener('keydown', (e) => {
     if (isImeKey(e)) return;
-    if (document.querySelector('dialog[open]')) return;
     const mod = e.ctrlKey || e.metaKey;
+    // 화면 확대/축소 단축키는 쓰지 않는다
+    if (mod && !e.altKey && ['Equal', 'Minus', 'Digit0', 'NumpadAdd', 'NumpadSubtract', 'Numpad0'].includes(e.code)) {
+      e.preventDefault();
+      return;
+    }
+    if (document.querySelector('dialog[open]')) return;
     if (mod && !e.shiftKey && e.code === 'KeyD') {
       e.preventDefault();
       openDaily(todayStr());

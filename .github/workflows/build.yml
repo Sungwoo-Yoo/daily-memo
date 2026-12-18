@@ -27,6 +27,15 @@ jobs:
       - run: npm run dist
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
+      # Mac: 서명(ad-hoc)이 깨지지 않았는지 확인 — 깨져 있으면 받은 사람의 Mac 에서 "손상되었기 때문에 열 수 없습니다"
+      - name: Verify macOS signature
+        if: runner.os == 'macOS'
+        run: |
+          for a in dist/mac*/*.app; do
+            echo "== $a"
+            codesign --verify --deep --strict --verbose=2 "$a"
+            codesign -dv "$a" 2>&1 | grep -E 'Signature|Identifier|flags'
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: daily-memo-${{ matrix.os }}

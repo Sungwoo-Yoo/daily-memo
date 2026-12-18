@@ -1,0 +1,14 @@
+{
+  "appId": "com.dailymemo.app",
+  "appName": "Daily Memo",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "Keyboard": { "resize": "native" },
+    "SplashScreen": { "launchShowDuration": 0 }
+  }
+}

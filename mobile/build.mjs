@@ -1,0 +1,63 @@
+// 휴대폰 앱 묶기: 데스크톱 화면(../src)을 www/ 로 복사하고, window.api(휴대폰용)를 mobile.js 로 묶는다
+import { build } from 'esbuild';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const SRC = path.join(here, '..', 'src');
+const OUT = path.join(here, 'www');
+const pkg = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8'));
+const shim = (f) => path.join(here, 'src', 'shims', f);
+const dev = process.argv.includes('--dev');
+
+fs.rmSync(OUT, { recursive: true, force: true });
+fs.mkdirSync(OUT, { recursive: true });
+
+// 1) 화면 파일 복사 (빠른 메모 창은 휴대폰에 없다)
+for (const f of ['app.js', 'styles.css']) fs.copyFileSync(path.join(SRC, f), path.join(OUT, f));
+for (const d of ['js', 'vendor']) fs.cpSync(path.join(SRC, d), path.join(OUT, d), { recursive: true });
+fs.copyFileSync(path.join(here, 'src', 'mobile.css'), path.join(OUT, 'mobile.css'));
+
+// 2) index.html: 휴대폰 화면 설정, 클라우드 연결 허용, mobile.js 를 맨 먼저
+let html = fs.readFileSync(path.join(SRC, 'index.html'), 'utf8');
+const csp =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: wss: http: ws:";
+html = html.replace(/<meta http-equiv="Content-Security-Policy"[\s\S]*?\/>/, `<meta http-equiv="Content-Security-Policy" content="${csp}" />`);
+if (!html.includes(csp)) throw new Error('index.html 의 CSP 를 찾지 못했어요');
+html = html.replace(
+  '<meta charset="UTF-8" />',
+  '<meta charset="UTF-8" />\n  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />'
+);
+html = html.replace('<link rel="stylesheet" href="styles.css" />', '<link rel="stylesheet" href="styles.css" />\n  <link rel="stylesheet" href="mobile.css" />');
+const firstScript = html.indexOf('<script');
+if (firstScript < 0) throw new Error('index.html 에 script 가 없어요');
+html = html.slice(0, firstScript) + '<script src="mobile.js"></script>\n' + html.slice(firstScript);
+fs.writeFileSync(path.join(OUT, 'index.html'), html);
+
+// 3) mobile.js: lib/*.js(데스크톱과 같은 저장·동기화 코드)를 Node 대신 휴대폰 기능으로 돌린다
+await build({
+  entryPoints: [path.join(here, 'src', 'main.js')],
+  outfile: path.join(OUT, 'mobile.js'),
+  bundle: true,
+  format: 'iife',
+  platform: 'browser',
+  target: ['chrome100', 'safari15'],
+  minify: !dev,
+  sourcemap: dev ? 'inline' : false,
+  legalComments: 'none',
+  nodePaths: [path.join(here, 'node_modules'), path.join(here, '..', 'node_modules')],
+  alias: {
+    fs: shim('fs.js'),
+    crypto: shim('crypto.js'),
+    os: shim('os.js'),
+    process: shim('process.js'),
+    path: 'path-browserify',
+    events: 'events',
+    buffer: 'buffer',
+  },
+  inject: [shim('globals.js')],
+  define: { __APP_VERSION__: JSON.stringify(pkg.version), global: 'globalThis' },
+  logLevel: 'warning',
+});
+console.log('www/ 준비 완료', (fs.statSync(path.join(OUT, 'mobile.js')).size / 1024).toFixed(0) + 'KB');

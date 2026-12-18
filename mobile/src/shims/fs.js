@@ -13,6 +13,9 @@ const pending = new Map(); // path -> 'write' | 'delete' (아직 기기 저장�
 let flushTimer = null;
 let flushing = null;
 let onError = (e) => console.warn('[fs]', e);
+// 수정 시각: 동기화가 "바뀐 파일"을 수정 시각으로 판단하므로, 앱을 다시 켜도 같은 값이 나오게 따로 저장한다
+const META = '.fsmeta.json';
+let metaDirty = false;
 
 const norm = (p) => {
   const parts = [];
@@ -43,6 +46,7 @@ function addDirs(p) {
 
 function schedule(p, op) {
   pending.set(p, op);
+  metaDirty = true;
   clearTimeout(flushTimer);
   flushTimer = setTimeout(() => flush().catch(onError), 300);
 }
@@ -50,9 +54,11 @@ function schedule(p, op) {
 // ---------------------------------------------------------------- 기기 저장소와 주고받기
 export async function flush() {
   if (flushing) await flushing;
-  if (!pending.size) return;
+  if (!pending.size && !metaDirty) return;
   const batch = [...pending];
   pending.clear();
+  const writeMeta = metaDirty;
+  metaDirty = false;
   flushing = (async () => {
     for (const [p, op] of batch) {
       try {
@@ -70,6 +76,20 @@ export async function flush() {
         if (!pending.has(p)) pending.set(p, op); // 다음에 다시
       }
     }
+    if (writeMeta) {
+      const meta = {};
+      for (const [p, f] of files) meta[rel(p)] = Math.floor(f.mtimeMs);
+      try {
+        await Filesystem.writeFile({ path: META, directory: Directory.Data, data: Buffer.from(JSON.stringify(meta)).toString('base64') });
+      } catch (e) {
+        metaDirty = true;
+        onError(e);
+      }
+    }
+    if (pending.size || metaDirty) {
+      clearTimeout(flushTimer);
+      flushTimer = setTimeout(() => flush().catch(onError), 1000);
+    }
   })();
   try {
     await flushing;
@@ -81,6 +101,10 @@ export async function flush() {
 // 시작할 때 한 번: 기기 저장소의 파일을 메모리로 올린다
 export async function load(subdirs, { eagerAll = false, errorHandler } = {}) {
   if (errorHandler) onError = errorHandler;
+  let meta = {};
+  try {
+    meta = JSON.parse(Buffer.from((await Filesystem.readFile({ path: META, directory: Directory.Data })).data, 'base64').toString('utf8'));
+  } catch {}
   async function walk(r) {
     let list;
     try {
@@ -90,13 +114,14 @@ export async function load(subdirs, { eagerAll = false, errorHandler } = {}) {
     }
     dirs.add(norm(ROOT + '/' + r));
     for (const ent of list) {
-      const childRel = r + '/' + ent.name;
+      const childRel = r ? r + '/' + ent.name : ent.name;
       const p = norm(ROOT + '/' + childRel);
       if (ent.type === 'directory') {
         await walk(childRel);
         continue;
       }
-      const mtimeMs = Number(ent.mtime) || Date.now();
+      if (!r && ent.name === META) continue;
+      const mtimeMs = Number(meta[childRel]) || Number(ent.mtime) || Date.now();
       if (isLazy(p) && !eagerAll) {
         files.set(p, { data: null, size: Number(ent.size) || 0, mtimeMs });
       } else {
@@ -199,7 +224,11 @@ export function copyFileSync(a, b) {
 }
 export function utimesSync(p, _atime, mtime) {
   const f = files.get(norm(p));
-  if (f) f.mtimeMs = mtime instanceof Date ? mtime.getTime() : Number(mtime) * 1000;
+  if (!f) return;
+  f.mtimeMs = mtime instanceof Date ? mtime.getTime() : Number(mtime) * 1000;
+  metaDirty = true;
+  clearTimeout(flushTimer);
+  flushTimer = setTimeout(() => flush().catch(onError), 300);
 }
 export function rmSync(p, opt = {}) {
   p = norm(p);

@@ -1,5 +1,5 @@
 'use strict';
-/* exported $, $$, pad, ymd, parseYmd, addDays, todayStr, uid, el, toast, sanitize, isImeKey, escapeHtml, WEEK, relLabel, fmtTime */
+/* exported $, $$, pad, ymd, parseYmd, addDays, todayStr, uid, el, toast, sanitize, isImeKey, escapeHtml, WEEK, relLabel, fmtTime, toView, fromView */
 
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 const $ = (s, root = document) => root.querySelector(s);
@@ -53,10 +53,24 @@ function relLabel(date) {
   return diff < 0 ? `${-diff}일 전` : `${diff}일 후`;
 }
 
+// 첨부 이미지 주소: 파일에는 memo://asset/<이름> 으로 저장하고,
+// 휴대폰 앱처럼 memo:// 를 못 여는 곳에서는 화면에 보일 때만 그 기기의 주소로 바꾼다 (window.MEMO_ASSET_BASE)
+const ASSET_SCHEME = 'memo://asset/';
+const assetBase = () => (typeof window !== 'undefined' && window.MEMO_ASSET_BASE) || '';
+const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function toView(html) {
+  const b = assetBase();
+  return b && html ? html.split(ASSET_SCHEME).join(b) : html;
+}
+function fromView(html) {
+  const b = assetBase();
+  return b && html ? html.replace(new RegExp(reEsc(b), 'g'), ASSET_SCHEME) : html;
+}
+
 // 파일에서 읽거나 마크다운에서 만든 HTML 을 안전하게 정리 (스크립트/이벤트 속성/외부 이동 제거)
 function sanitize(html) {
   const tpl = document.createElement('template');
-  tpl.innerHTML = html || '';
+  tpl.innerHTML = fromView(html || '');
   tpl.content.querySelectorAll('script,style,iframe,object,embed,link,meta,base,form,frame,frameset,svg,math').forEach((n) => n.remove());
   tpl.content.querySelectorAll('*').forEach((n) => {
     for (const a of [...n.attributes]) {
@@ -66,5 +80,5 @@ function sanitize(html) {
     }
     if (n.tagName === 'INPUT' && n.type !== 'checkbox') n.remove();
   });
-  return tpl.innerHTML;
+  return toView(tpl.innerHTML);
 }

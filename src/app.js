@@ -74,7 +74,7 @@ function applyEditorDefaults() {
 // 편집기 (서식 / 마크다운)
 // =====================================================================
 function getContent() {
-  return isMd() ? mdSrc.value : editor.innerHTML;
+  return isMd() ? mdSrc.value : fromView(editor.innerHTML);
 }
 
 function setContent(content, format) {
@@ -451,7 +451,7 @@ async function toggleFormat() {
   if (!isEditorBlank() && !confirm(msg)) return;
   await flush({ force: true });
   const blank = isEditorBlank();
-  const converted = blank ? '' : toMd ? htmlToMd(editor.innerHTML) : mdToRich(mdSrc.value);
+  const converted = blank ? '' : toMd ? htmlToMd(fromView(editor.innerHTML)) : mdToRich(mdSrc.value);
   setContent(converted, toMd ? 'md' : 'html');
   if (!blank) {
     dirty = true;
@@ -836,7 +836,7 @@ async function insertImageFile(file) {
     mdReplace(s, e, ins, s + ins.length);
   } else {
     restoreSelection();
-    document.execCommand('insertImage', false, url);
+    document.execCommand('insertImage', false, toView(url));
     saveSelection();
     updateCount();
     markDirty();
@@ -1088,8 +1088,8 @@ function noteTitle() {
 
 async function exportCurrent(kind) {
   await flush({ force: true });
-  const html = isMd() ? renderMd(mdSrc.value) : editor.innerHTML;
-  const markdown = isMd() ? mdSrc.value : htmlToMd(editor.innerHTML);
+  const html = fromView(isMd() ? renderMd(mdSrc.value) : editor.innerHTML);
+  const markdown = isMd() ? mdSrc.value : htmlToMd(fromView(editor.innerHTML));
   const r = await api.exportNote({ title: noteTitle(), html, markdown, kind });
   if (r.ok) toast('내보냈어요');
 }

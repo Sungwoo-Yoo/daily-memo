@@ -1,0 +1,545 @@
+// 휴대폰용 window.api: 데스크톱의 main.js(IPC) 가 하던 일을 같은 모양으로 휴대폰 안에서 한다.
+// 메모 저장·병합(lib/store.js), WebDAV 동기화(lib/sync.js), 클라우드(lib/cloud.js)는 데스크톱과 같은 코드를 쓴다.
+import { Capacitor } from '@capacitor/core';
+import { App } from '@capacitor/app';
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import * as vfs from './shims/fs.js';
+import crypto from './shims/crypto.js';
+import { isNative, nativeFetch, secure } from './native.js';
+import { Store } from '../../lib/store.js';
+import { syncOnce, testConnection } from '../../lib/sync.js';
+import { CloudSync, auth as cloudAuth } from '../../lib/cloud.js';
+import Recur from '../../src/js/recur.js';
+
+// 기기에서는 HTTP 를 기기가 직접 보낸다 (CORS · WebDAV 메서드 문제 없음)
+if (isNative) globalThis.fetch = nativeFetch;
+
+const USER_DIR = '/data';
+const SETTINGS_FILE = USER_DIR + '/settings.json';
+const DATA_DIR = USER_DIR + '/notes';
+const CLOUD_DIR = USER_DIR + '/cloud';
+const PLATFORM = Capacitor.getPlatform(); // 'android' | 'ios' | 'web'
+const VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.0.0';
+
+const DEFAULT_SETTINGS = {
+  theme: 'system',
+  fontFamily: 'Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif',
+  fontSize: 16,
+  textColor: '',
+  dataDir: DATA_DIR,
+  defaultFormat: 'html',
+  mdView: 'edit', // 휴대폰은 화면이 좁아서 편집만 기본
+  carryTodos: true,
+  closeToTray: false,
+  quickShortcut: '',
+  sync: {
+    enabled: false,
+    type: 'webdav', // 휴대폰은 WebDAV 만 (클라우드 폴더는 컴퓨터 전용)
+    folder: '',
+    webdav: { url: '', username: '', password: '' },
+    encryption: { enabled: false, passphrase: '' },
+    intervalMin: 5,
+  },
+  alarms: false,
+  template: { enabled: false, default: '## 오늘의 목표\n\n\n## 메모\n\n\n## 회고\n', days: {} },
+  backup: { enabled: false, dir: '', keep: 30, last: 0 },
+  lock: { enabled: false, idleMin: 10, salt: '', hash: '' },
+  autoUpdate: false,
+  cloud: { enabled: false, server: '', email: '', token: '', vault: '' },
+};
+const NESTED = ['template', 'backup', 'lock', 'cloud'];
+// 보안 저장소에 따로 두는 값 (settings.json 에는 쓰지 않는다)
+const SECRET_KEYS = {
+  'sync.webdav.password': (s) => s.sync.webdav,
+  'sync.encryption.passphrase': (s) => s.sync.encryption,
+  'cloud.token': (s) => s.cloud,
+  'cloud.vault': (s) => s.cloud,
+};
+const secretField = (k) => k.slice(k.lastIndexOf('.') + 1);
+
+let settings;
+let store;
+
+// ---------------------------------------------------------------- 화면 쪽으로 보내는 알림
+const listeners = new Map();
+function on(ch, cb) {
+  if (!listeners.has(ch)) listeners.set(ch, []);
+  listeners.get(ch).push(cb);
+}
+function emit(ch, ...args) {
+  for (const cb of listeners.get(ch) || []) {
+    try {
+      cb(...structuredClone(args));
+    } catch (e) {
+      console.error(ch, e);
+    }
+  }
+}
+const toast = (m) => emit('app:toast', m);
+
+// ---------------------------------------------------------------- 설정
+function publicSettings(s) {
+  const { salt, hash, ...lock } = s.lock;
+  return {
+    ...s,
+    sync: { ...s.sync, type: 'webdav' },
+    lock: { ...lock, hasPin: !!hash },
+    cloud: { enabled: s.cloud.enabled, server: s.cloud.server, email: s.cloud.email },
+    canAutoInstall: false,
+    version: VERSION,
+    mobile: true,
+  };
+}
+
+async function loadSettings() {
+  let s = {};
+  try {
+    s = JSON.parse(vfs.readFileSync(SETTINGS_FILE, 'utf8'));
+  } catch {}
+  const ss = s.sync || {};
+  const merged = {
+    ...DEFAULT_SETTINGS,
+    ...s,
+    dataDir: DATA_DIR,
+    sync: {
+      ...DEFAULT_SETTINGS.sync,
+      ...ss,
+      type: 'webdav',
+      webdav: { ...DEFAULT_SETTINGS.sync.webdav, ...(ss.webdav || {}) },
+      encryption: { ...DEFAULT_SETTINGS.sync.encryption, ...(ss.encryption || {}) },
+    },
+  };
+  for (const k of NESTED) merged[k] = { ...DEFAULT_SETTINGS[k], ...(s[k] || {}) };
+  for (const [key, obj] of Object.entries(SECRET_KEYS)) {
+    try {
+      obj(merged)[secretField(key)] = await secure.get(key);
+    } catch {
+      obj(merged)[secretField(key)] = '';
+    }
+  }
+  if (merged.cloud.enabled && !(merged.cloud.token && merged.cloud.vault)) merged.cloud.enabled = false;
+  return merged;
+}
+
+let secretsSaving = Promise.resolve();
+function saveSettings(s) {
+  const copy = JSON.parse(JSON.stringify(s));
+  const secrets = {};
+  for (const [key, obj] of Object.entries(SECRET_KEYS)) {
+    const o = obj(copy);
+    secrets[key] = o[secretField(key)] || '';
+    delete o[secretField(key)];
+  }
+  vfs.mkdirSync(USER_DIR);
+  vfs.writeFileSync(SETTINGS_FILE, JSON.stringify(copy, null, 2));
+  secretsSaving = secretsSaving
+    .then(() => Promise.all(Object.entries(secrets).map(([k, v]) => secure.set(k, v))))
+    .catch((e) => toast('비밀번호를 기기 보안 저장소에 저장하지 못했어요: ' + e.message));
+  return secretsSaving;
+}
+
+// ---------------------------------------------------------------- 편집기 저장 요청
+const flushers = [];
+async function requestFlush(timeout = 1500) {
+  await Promise.race([
+    Promise.all(flushers.map((cb) => Promise.resolve().then(cb).catch(() => {}))),
+    new Promise((r) => setTimeout(r, timeout)),
+  ]);
+}
+
+// ---------------------------------------------------------------- WebDAV 동기화
+let syncTimer = null;
+let syncSoonTimer = null;
+let syncing = false;
+let syncAgain = false;
+let syncResume = false;
+let lastSyncWarn = '';
+let syncStatus = { state: 'off' };
+function sendStatus(s) {
+  syncStatus = s;
+  emit('sync:status', s);
+}
+function warnSync(msg) {
+  if (!msg || msg === lastSyncWarn) return;
+  lastSyncWarn = msg;
+  toast(msg);
+}
+
+async function runSync() {
+  if (!settings.sync.enabled || settings.cloud.enabled) return { skipped: true };
+  if (syncing) {
+    syncAgain = true;
+    return { queued: true };
+  }
+  syncing = true;
+  sendStatus({ state: 'syncing' });
+  const errors = [];
+  try {
+    await requestFlush();
+    const res = await syncOnce({
+      dataDir: DATA_DIR,
+      manifestDir: USER_DIR,
+      cfg: { ...settings.sync, type: 'webdav' },
+      resume: syncResume,
+      log: (m) => errors.push(m),
+      hooks: {
+        beforeOverwrite: (rel) => store.snapshotFile(rel),
+        beforeDelete: (rel) => store.trashFile(rel),
+      },
+    });
+    syncResume = false;
+    if (res.held) warnSync(errors[errors.length - 1]);
+    else lastSyncWarn = '';
+    sendStatus({ state: errors.length ? 'error' : 'ok', at: Date.now(), ...res, error: errors[0] });
+    if (res.changedLocal.length) emit('data:changed', res.changedLocal);
+    vfs.flush().catch(() => {});
+    return res;
+  } catch (e) {
+    if (e.code === 'REMOTE_EMPTY' || e.code === 'LOCAL_EMPTY') warnSync(e.message);
+    sendStatus({ state: 'error', at: Date.now(), error: e.message });
+    return { error: e.message };
+  } finally {
+    syncing = false;
+    if (syncAgain) {
+      syncAgain = false;
+      scheduleSyncSoon();
+    }
+  }
+}
+function scheduleSyncSoon() {
+  if (!settings.sync.enabled) return;
+  clearTimeout(syncSoonTimer);
+  syncSoonTimer = setTimeout(runSync, 8000);
+}
+function restartSyncTimer() {
+  clearInterval(syncTimer);
+  syncTimer = null;
+  if (settings.sync.enabled && !settings.cloud.enabled) {
+    const min = Math.max(1, Number(settings.sync.intervalMin) || 5);
+    syncTimer = setInterval(runSync, min * 60 * 1000);
+    runSync();
+  } else sendStatus({ state: 'off' });
+}
+
+// ---------------------------------------------------------------- Daily Memo 클라우드
+let cloud = null;
+let cloudStatus = { state: 'off' };
+const deviceName = () => ({ android: 'Android 휴대폰', ios: 'iPhone · iPad', web: '휴대폰 (브라우저)' })[PLATFORM] || PLATFORM;
+function sendCloudStatus(s) {
+  cloudStatus = s;
+  emit('cloud:status', s);
+}
+function startCloud() {
+  stopCloud();
+  const c = settings.cloud;
+  if (!c.enabled || !c.token || !c.vault) return sendCloudStatus({ state: 'off' });
+  cloud = new CloudSync({
+    store,
+    baseDir: CLOUD_DIR,
+    account: { server: c.server, email: c.email, token: c.token, vaultKey: Buffer.from(c.vault, 'base64') },
+    log: (m) => console.warn(m),
+  });
+  store.onChange = (rel) => cloud && cloud.onLocalChange(rel);
+  store.mergeHook = (...a) => (cloud ? cloud.merge(...a) : null);
+  cloud.on('changed', (rels) => emit('data:changed', rels));
+  cloud.on('status', sendCloudStatus);
+  cloud.start();
+  sendCloudStatus(cloud.status());
+}
+function stopCloud({ wipe = false } = {}) {
+  if (store) {
+    store.onChange = null;
+    store.mergeHook = null;
+  }
+  if (cloud) {
+    if (wipe) cloud.wipe();
+    else cloud.stop();
+    cloud = null;
+  }
+}
+const cloudAccount = () => ({ ...settings.cloud, vaultKey: settings.cloud.vault ? Buffer.from(settings.cloud.vault, 'base64') : null });
+function useCloudAccount(r) {
+  settings.cloud = { enabled: true, server: r.server, email: r.email, token: r.token, vault: r.vaultKey.toString('base64') };
+  if (settings.sync.enabled) settings.sync.enabled = false;
+  saveSettings(settings);
+  restartSyncTimer();
+  startCloud();
+  emit('settings:changed', publicSettings(settings));
+  return { user: r.user, settings: publicSettings(settings) };
+}
+function cloudSignedOut() {
+  stopCloud({ wipe: true });
+  settings.cloud = { ...DEFAULT_SETTINGS.cloud, server: settings.cloud.server, email: settings.cloud.email };
+  saveSettings(settings);
+  sendCloudStatus({ state: 'off' });
+  emit('settings:changed', publicSettings(settings));
+  return publicSettings(settings);
+}
+const cloudCall = (fn) => async (...a) => {
+  try {
+    return { ok: true, ...(await fn(...a)) };
+  } catch (e) {
+    return { ok: false, error: e.message, code: e.code };
+  }
+};
+
+// ---------------------------------------------------------------- 반복 할 일 (1분마다)
+const ymd = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function tickTodos() {
+  if (!store) return;
+  try {
+    const todos = store.readTodos();
+    if (Recur.materialize(todos, store.readRecurring(), ymd())) {
+      store.writeTodos(todos);
+      scheduleSyncSoon();
+      emit('data:changed', ['todos.json']);
+    }
+  } catch {}
+}
+
+// ---------------------------------------------------------------- 앱 잠금
+const pinHash = (pin, salt) => crypto.scryptSync(String(pin), salt, 32).toString('hex');
+let pinFails = 0;
+let pinWaitUntil = 0;
+function verifyPin(pin) {
+  const l = settings.lock;
+  if (!l.enabled || !l.hash) return { ok: true };
+  if (Date.now() < pinWaitUntil) return { ok: false, wait: Math.ceil((pinWaitUntil - Date.now()) / 1000) };
+  const ok = crypto.timingSafeEqual(Buffer.from(pinHash(pin, l.salt), 'hex'), Buffer.from(l.hash, 'hex'));
+  if (ok) {
+    pinFails = 0;
+    return { ok: true };
+  }
+  pinFails++;
+  if (pinFails >= 5) {
+    pinWaitUntil = Date.now() + 30 * 1000;
+    pinFails = 0;
+    return { ok: false, wait: 30 };
+  }
+  return { ok: false };
+}
+
+// ---------------------------------------------------------------- 시작
+async function assetBase() {
+  if (!isNative) return '';
+  const { uri } = await Filesystem.getUri({ path: 'notes/attachments', directory: Directory.Data });
+  return Capacitor.convertFileSrc(uri).replace(/\/*$/, '/');
+}
+
+const ready = (async () => {
+  await vfs.load([''], { errorHandler: (e) => console.warn('[저장소]', e) });
+  settings = await loadSettings();
+  store = new Store(DATA_DIR);
+  window.MEMO_ASSET_BASE = await assetBase().catch(() => '');
+  tickTodos();
+  setTimeout(() => {
+    tickTodos();
+    setInterval(tickTodos, 60 * 1000);
+  }, 60 * 1000 - (Date.now() % 60000) + 500);
+  startCloud();
+  restartSyncTimer();
+
+  // 앱이 뒤로 가거나 다시 올라올 때
+  App.addListener('pause', async () => {
+    await requestFlush();
+    await vfs.flush().catch(() => {});
+    if (cloud) await cloud.flush(1500).catch(() => {});
+    if (settings.sync.enabled && !settings.cloud.enabled) runSync();
+  });
+  App.addListener('resume', () => {
+    if (cloud) cloud.reconnectNow();
+    if (settings.sync.enabled && !settings.cloud.enabled) runSync();
+    tickTodos();
+  });
+})();
+ready.catch((e) => {
+  console.error(e);
+  document.body.textContent = '시작하지 못했어요: ' + e.message;
+});
+
+// 모든 호출은 준비가 끝난 뒤에, 그리고 IPC 처럼 값을 복사해서 주고받는다
+const call = (fn) => async (...args) => {
+  await ready;
+  return structuredClone(await fn(...structuredClone(args)));
+};
+const changed = (fn) => call((...a) => {
+  const r = fn(...a);
+  scheduleSyncSoon();
+  return r;
+});
+const unsupported = (what) => call(() => {
+  toast(`${what}은(는) 컴퓨터 앱에서 할 수 있어요`);
+  return { canceled: true, ok: false };
+});
+
+export const api = {
+  platform: PLATFORM,
+  mobile: true,
+  settings: {
+    get: call(() => publicSettings(settings)),
+    set: call((patchIn) => {
+      const { copyData: _cd, canAutoInstall: _a, version: _v, cloud: _c, mobile: _m, dataDir: _d, ...patch } = patchIn;
+      if (patch.lock) patch.lock = { ...settings.lock, idleMin: Number(patch.lock.idleMin) || 0 };
+      if (patch.backup) patch.backup = { ...settings.backup };
+      const prevSync = JSON.stringify(settings.sync);
+      const wasSyncOn = settings.sync.enabled;
+      settings = {
+        ...settings,
+        ...patch,
+        dataDir: DATA_DIR,
+        sync: patch.sync
+          ? {
+              ...settings.sync,
+              ...patch.sync,
+              type: 'webdav',
+              webdav: { ...settings.sync.webdav, ...(patch.sync.webdav || {}) },
+              encryption: { ...settings.sync.encryption, ...(patch.sync.encryption || {}) },
+            }
+          : settings.sync,
+      };
+      for (const k of NESTED) if (patch[k] && k !== 'cloud') settings[k] = { ...DEFAULT_SETTINGS[k], ...settings[k], ...patch[k] };
+      if (settings.cloud.enabled) settings.sync.enabled = false;
+      saveSettings(settings);
+      if (!wasSyncOn && settings.sync.enabled) syncResume = true;
+      if (JSON.stringify(settings.sync) !== prevSync) restartSyncTimer();
+      return { ...publicSettings(settings), shortcutError: null };
+    }),
+  },
+  daily: {
+    list: call(() => store.listDaily()),
+    read: call((date) => store.readDaily(date)),
+    write: changed((date, content, format, opts) => store.writeDaily(date, content, format, opts)),
+    append: changed((date, piece) => store.appendDaily(date, piece, settings.defaultFormat)),
+    search: call((q) => store.searchDaily(q)),
+    previews: call((dates) => Object.fromEntries(dates.map((d) => [d, store.dailyPreview(d)]))),
+  },
+  pinned: {
+    list: call(() => store.listPinned()),
+    read: call((id) => store.readPinned(id)),
+    write: changed((note, opts) => store.writePinned(note, opts)),
+    remove: changed((id) => store.deletePinned(id)),
+  },
+  todos: {
+    get: call(() => store.readTodos()),
+    set: changed((todos) => store.writeTodos(todos)),
+    ensure: call((date) => {
+      const todos = store.readTodos();
+      if (Recur.materialize(todos, store.readRecurring(), date)) {
+        store.writeTodos(todos);
+        scheduleSyncSoon();
+      }
+      return todos;
+    }),
+  },
+  recurring: { get: call(() => store.readRecurring()), set: changed((rules) => store.writeRecurring(rules)) },
+  index: {
+    tags: call(() => store.listTags()),
+    tag: call((tag) => store.notesWithTag(tag)),
+    backlinks: call((target) => store.backlinks(target)),
+  },
+  backup: { now: unsupported('백업'), open: call(() => false), onDone: (cb) => on('backup:done', cb) },
+  lock: {
+    set: call((pin) => {
+      pin = String(pin || '');
+      if (!/^\d{4,12}$/.test(pin)) return { ok: false, error: 'PIN 은 숫자 4~12자리로 정해주세요' };
+      const salt = crypto.randomBytes(16).toString('hex');
+      settings.lock = { ...settings.lock, enabled: true, salt, hash: pinHash(pin, salt) };
+      saveSettings(settings);
+      return { ok: true };
+    }),
+    clear: call(() => {
+      settings.lock = { ...settings.lock, enabled: false, salt: '', hash: '' };
+      saveSettings(settings);
+      return { ok: true };
+    }),
+    verify: call((pin) => verifyPin(pin)),
+  },
+  // 휴대폰 앱은 스토어/APK 로 업데이트한다
+  update: {
+    check: call(() => ({ state: 'unsupported' })),
+    state: call(() => ({ state: 'idle', supported: false })),
+    install: call(() => false),
+    open: call(() => false),
+    onStatus: (cb) => on('update:status', cb),
+  },
+  history: { list: call((kind, key) => store.listHistory(kind, key)), read: call((id) => store.readHistory(id)) },
+  trash: {
+    list: call(() => store.listTrash()),
+    restore: changed((id) => store.restoreTrash(id)),
+    purge: call((id) => store.purgeTrash({ id })),
+  },
+  saveAsset: async (bytes, ext) => {
+    await ready;
+    const name = store.saveAttachment(Buffer.from(bytes), ext);
+    await vfs.flush(); // 화면에 바로 보이도록 기기 저장소에 먼저 쓴다
+    scheduleSyncSoon();
+    return name;
+  },
+  exportNote: unsupported('내보내기'),
+  exportAll: unsupported('내보내기'),
+  pickFolder: call(() => null),
+  openDataDir: call(() => false),
+  sync: {
+    now: call(() => runSync()),
+    test: call(async (cfg) => {
+      try {
+        return await testConnection({ ...cfg, type: 'webdav' });
+      } catch (e) {
+        return { ok: false, error: e.message };
+      }
+    }),
+    detect: call(() => []),
+    onStatus: (cb) => on('sync:status', cb),
+  },
+  quick: { submit: call(() => {}), cancel: call(() => {}), openMain: call(() => {}), onShown: () => {}, onAdd: () => {} },
+  cloud: {
+    status: call(() => (cloud ? cloud.status() : { ...cloudStatus, server: settings.cloud.server, email: settings.cloud.email })),
+    register: call(cloudCall(async ({ server, email, password }) => {
+      const r = await cloudAuth.register({ server, email, password, device: deviceName() });
+      return { ...useCloudAccount(r), recoveryCode: r.recoveryCode };
+    })),
+    login: call(cloudCall(async ({ server, email, password }) => useCloudAccount(await cloudAuth.login({ server, email, password, device: deviceName() })))),
+    recover: call(cloudCall(async ({ server, email, code, password }) =>
+      useCloudAccount(await cloudAuth.recover({ server, email, code, password, device: deviceName() })))),
+    logout: call(cloudCall(async () => {
+      if (cloud) await cloud.flush(2000);
+      if (settings.cloud.token) await cloudAuth.logout(cloudAccount());
+      return { settings: cloudSignedOut() };
+    })),
+    me: call(cloudCall(async () => {
+      const r = await cloudAuth.me(cloudAccount());
+      if (cloud) cloud.user = r.user;
+      return r;
+    })),
+    password: call(cloudCall(async ({ current, password }) => {
+      await cloudAuth.changePassword({ ...cloudAccount(), current, password });
+      return {};
+    })),
+    sessions: call(cloudCall(() => cloudAuth.sessions(cloudAccount()))),
+    revoke: call(cloudCall(async (id) => (await cloudAuth.revoke(cloudAccount(), id), {}))),
+    remove: call(cloudCall(async ({ password }) => {
+      await cloudAuth.deleteAccount({ ...cloudAccount(), password });
+      return { settings: cloudSignedOut() };
+    })),
+    reconnect: call(() => (cloud && cloud.reconnectNow(), true)),
+    // 복구 코드: 파일 저장 대신 클립보드로
+    saveCode: call(async ({ code, email }) => {
+      try {
+        await navigator.clipboard.writeText(`Daily Memo 클라우드 복구 코드\n계정: ${email}\n복구 코드: ${code}`);
+        toast('복구 코드를 복사했어요. 메모 앱이나 비밀번호 관리자에 붙여넣어 보관하세요');
+        return true;
+      } catch {
+        return false;
+      }
+    }),
+    onStatus: (cb) => on('cloud:status', cb),
+  },
+  onSettingsChanged: (cb) => on('settings:changed', cb),
+  onDataChanged: (cb) => on('data:changed', cb),
+  onFlushRequest: (cb) => flushers.push(cb),
+  onOpenToday: (cb) => on('app:open-today', cb),
+  onToast: (cb) => on('app:toast', cb),
+};
+
+// 시험용 (브라우저에서만)
+export const debug = { vfs, ready, get store() { return store; }, get settings() { return settings; }, runSync, requestFlush };

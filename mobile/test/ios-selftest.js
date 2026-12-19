@@ -18,15 +18,22 @@
   // 어디서 오래 걸리는지 알 수 있게 단계마다 Mac 쪽에 알린다
   const step = (m) => fetch(HOST + '/log', { method: 'POST', body: `[${((Date.now() - T0) / 1000).toFixed(1)}s] ${m}` }).catch(() => {});
   window.addEventListener('error', (e) => { results.push('pageerror: ' + e.message); step('pageerror: ' + e.message); });
-  const send = (phase, extra = {}) =>
-    fetch(HOST + '/report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phase, results, ...extra }) }).catch(() => {});
+  // 결과 보내기: 받았다는 답이 올 때까지 몇 번 더
+  const send = async (phase, extra = {}) => {
+    for (let i = 0; i < 5; i++) {
+      try {
+        const r = await fetch(HOST + '/report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phase, results, ...extra }) });
+        if (r.status < 300) return;
+      } catch {}
+      await sleep(2000);
+    }
+  };
 
-  let phase = '1';
-  try {
-    phase = (await (await fetch(HOST + '/phase')).text()).trim() || '1';
-  } catch (e) {
-    results.push('✗ 시험 서버에 연결 못 함: ' + (e && e.message));
+  let phase = '';
+  for (let i = 0; i < 5 && !phase; i++) {
+    try { phase = (await (await fetch(HOST + '/phase')).text()).trim(); } catch (e) { await sleep(2000); }
   }
+  if (!phase) { phase = '1'; results.push('✗ 시험 서버에 연결 못 함'); }
   step('phase ' + phase + ' 시작');
   try {
     await waitFor(() => window.api && /일/.test((document.querySelector('#note-title') || {}).textContent || ''), 60000);

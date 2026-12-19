@@ -58,6 +58,7 @@ if (WEB) {
 
 // ---------------------------------------------------------------- 결과 받는 곳
 let phase = '1';
+let lastLog = 0; // 앱이 마지막으로 소식을 보낸 때
 const waiters = {};
 const reports = {};
 http.createServer((req, res) => {
@@ -67,7 +68,7 @@ http.createServer((req, res) => {
   if (req.url === '/log' && req.method === 'POST') {
     let b = '';
     req.on('data', (d) => (b += d));
-    req.on('end', () => { res.writeHead(204); res.end(); console.log('  앱', b.slice(0, 300)); });
+    req.on('end', () => { res.writeHead(204); res.end(); lastLog = Date.now(); console.log('  앱', b.slice(0, 300)); });
     return;
   }
   if (req.url === '/report' && req.method === 'POST') {
@@ -143,9 +144,24 @@ function pickDevice() {
     simctl('bootstatus', d.udid, '-b');
     note('설치');
     simctl('install', d.udid, TARGET);
-    simctl('launch', d.udid, BUNDLE);
-    note('첫 실행');
-    r1 = await waitReport('1', 6 * 60 * 1000);
+    // 막 켠 시뮬레이터에서는 launch 가 성공해도 앱이 실제로 뜨지 않는 일이 있다:
+    // 90초 동안 앱 소식이 없으면 다시 띄운다 (두 번까지)
+    for (let i = 1; i <= 3 && !r1; i++) {
+      lastLog = 0;
+      if (i > 1) { try { simctl('terminate', d.udid, BUNDLE); } catch {} await new Promise((r) => setTimeout(r, 2000)); }
+      simctl('launch', d.udid, BUNDLE);
+      note('첫 실행' + (i > 1 ? ` (다시 ${i - 1})` : ''));
+      const quiet = await new Promise((res) => {
+        const t0 = Date.now();
+        const iv = setInterval(() => {
+          if (reports['1']) { clearInterval(iv); res(false); }
+          else if (!lastLog && Date.now() - t0 > 90000) { clearInterval(iv); res(true); }
+          else if (lastLog && Date.now() - t0 > 6 * 60 * 1000) { clearInterval(iv); res(false); }
+        }, 500);
+      });
+      if (!quiet) r1 = reports['1'] || null;
+      if (!quiet) break;
+    }
     phase = '2';
     await new Promise((r) => setTimeout(r, 1000));
     try { simctl('terminate', d.udid, BUNDLE); } catch {}

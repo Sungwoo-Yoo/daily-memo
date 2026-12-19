@@ -1,4 +1,5 @@
-# 안드로이드 APK 를 릴리스 페이지에 올린다: android-v* 태그(예: android-v0.1.0)를 푸시하면
+# 안드로이드 APK 를 릴리스 페이지에 올린다: 릴리스 페이지에서 android-v* 태그(예: android-v0.1.0)로
+# 릴리스를 발행하거나 그 태그를 푸시하면
 # 정식 키(GitHub Secrets: DM_KEYSTORE_B64 · DM_KEYSTORE_PASSWORD · DM_KEY_ALIAS · DM_KEY_PASSWORD)로 서명해서 올린다.
 # 데스크톱 자동 업데이트가 이 릴리스를 최신으로 착각하지 않도록 "Latest" 로 표시하지 않는다.
 name: android-release
@@ -80,6 +81,18 @@ jobs:
           [ -f "$NOTES" ] || NOTES=/dev/null
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" out/* --clobber
+            # 웹에서 내용 없이 발행했으면 제목·노트를 채운다
+            if [ -z "$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)" ]; then gh release edit "$GITHUB_REF_NAME" --notes-file "$NOTES"; fi
+            if [ -z "$(gh release view "$GITHUB_REF_NAME" --json name --jq .name)" ]; then gh release edit "$GITHUB_REF_NAME" --title "Daily Memo 안드로이드 $V"; fi
           else
             gh release create "$GITHUB_REF_NAME" out/* --title "Daily Memo 안드로이드 $V" --notes-file "$NOTES" --latest=false
           fi
+      # 데스크톱 자동 업데이트는 "Latest" 릴리스의 latest.yml 을 본다: 가장 최근 데스크톱(v*) 릴리스를 다시 Latest 로
+      - name: Keep desktop release as Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          T=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" --jq '[.[] | select(.draft|not) | select(.prerelease|not) | select(.tag_name|startswith("v"))][0].tag_name')
+          echo "desktop latest: $T"
+          [ -n "$T" ] && gh release edit "$T" --latest
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name

@@ -448,13 +448,26 @@ async function verifyPin(pin) {
 // ---------------------------------------------------------------- 자동 업데이트
 // GitHub 릴리스에서 새 버전을 확인한다.
 //  - Windows 설치형, Linux AppImage: 내려받아 두었다가 다시 시작할 때 설치
-//  - Mac (서명 안 된 앱은 자동 설치 불가), Windows 휴대용, .deb: 새 버전 알림 + 다운로드 페이지
+//  - Linux .deb: 내려받아 두었다가 "다시 시작해서 업데이트" 를 누르면 관리자 비밀번호를 한 번 묻고 설치
+//    (종료할 때마다 비밀번호 창이 뜨면 안 되니, 종료 시 자동 설치는 하지 않는다)
+//  - Mac (서명 안 된 앱은 자동 설치 불가), Windows 휴대용: 새 버전 알림 + 다운로드 페이지
 const RELEASES_URL = 'https://github.com/Sungwoo-Yoo/daily-memo/releases/latest';
 let updater = null;
 let updateState = { state: 'idle' };
+// electron-builder 가 deb/rpm 패키지에 resources/package-type 을 넣어 준다
+function linuxPackageType() {
+  try {
+    return fs.readFileSync(path.join(process.resourcesPath, 'package-type'), 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
+function isDebInstall() {
+  return process.platform === 'linux' && !process.env.APPIMAGE && linuxPackageType() === 'deb';
+}
 function canAutoInstall() {
   if (process.platform === 'win32') return !process.env.PORTABLE_EXECUTABLE_DIR;
-  if (process.platform === 'linux') return !!process.env.APPIMAGE;
+  if (process.platform === 'linux') return !!process.env.APPIMAGE || isDebInstall();
   return false;
 }
 function sendUpdate(st) {
@@ -469,11 +482,16 @@ function setupUpdater() {
     return;
   }
   updater.autoDownload = canAutoInstall();
-  updater.autoInstallOnAppQuit = canAutoInstall();
+  updater.autoInstallOnAppQuit = canAutoInstall() && !isDebInstall();
+  if (isDebInstall() && updater.constructor && updater.constructor.installWithCommandRunner) {
+    // 기본 동작은 dpkg 가 실패하면 apt-get -f 로 한 번 더 비밀번호를 묻는다.
+    // 비밀번호 창을 취소했을 때 또 뜨지 않게 dpkg -i 한 번만 한다.
+    updater.constructor.installWithCommandRunner = (_pm, file, run) => run(['dpkg', '-i', file]);
+  }
   updater.on('update-available', (i) => sendUpdate({ state: canAutoInstall() ? 'downloading' : 'available', version: i.version }));
   updater.on('update-not-available', () => sendUpdate({ state: 'latest' }));
   updater.on('download-progress', (p) => sendUpdate({ state: 'downloading', percent: Math.round(p.percent || 0) }));
-  updater.on('update-downloaded', (i) => sendUpdate({ state: 'ready', version: i.version }));
+  updater.on('update-downloaded', (i) => sendUpdate({ state: 'ready', version: i.version, admin: isDebInstall(), installError: null }));
   updater.on('error', (e) => sendUpdate({ state: 'error', error: String((e && e.message) || e).split('\n')[0] }));
   const auto = () => settings.autoUpdate && updater.checkForUpdates().catch(() => {});
   setTimeout(auto, 15 * 1000);
@@ -492,11 +510,21 @@ async function checkForUpdates() {
 let finalDone = false;
 async function installUpdate() {
   if (!updater || updateState.state !== 'ready') return false;
+  const ready = { ...updateState };
   await requestFlush();
   if (settings.sync.enabled) await Promise.race([runSync(), new Promise((r) => setTimeout(r, 6000))]);
   finalDone = true; // before-quit 에서 다시 기다리지 않게
   quitting = true;
   updater.quitAndInstall(false, true);
+  if (!updater.quitAndInstallCalled) {
+    // 설치를 못 함 (예: .deb 관리자 비밀번호 창 취소) — 앱은 그대로 두고 다시 시도할 수 있게
+    finalDone = false;
+    quitting = false;
+    const err = String(updateState.error || '');
+    const msg = /pkexec|sudo|code 12[67]/i.test(err) ? '관리자 비밀번호 입력이 취소됐어요' : err || '알 수 없는 오류';
+    sendUpdate({ ...ready, state: 'ready', installError: msg });
+    return false;
+  }
   return true;
 }
 

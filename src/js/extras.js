@@ -593,7 +593,9 @@ function showUpdateStatus(st) {
     latest: '최신 버전이에요',
     available: `새 버전 ${st.version} 이 있어요 — 위쪽 알림에서 다운로드 페이지를 열 수 있어요`,
     downloading: `새 버전 ${st.version || ''} 내려받는 중${st.percent ? ` (${st.percent}%)` : ''}`,
-    ready: `새 버전 ${st.version} 준비됨 — 다시 시작하면 설치돼요`,
+    ready: st.admin
+      ? `새 버전 ${st.version} 준비됨 — 위쪽 알림의 "다시 시작해서 업데이트" 를 누르면 설치돼요`
+      : `새 버전 ${st.version} 준비됨 — 다시 시작하면 설치돼요`,
     error: `확인 실패: ${st.error || ''}`,
   }[st.state];
   if (out && msg) out.textContent = msg;
@@ -607,10 +609,15 @@ function showUpdateStatus(st) {
       $('#update-text').textContent = `새 버전 ${st.version || ''} 받는 중${st.percent ? ` (${st.percent}%)` : '…'} — 다 받으면 알려 드려요.`;
       btn.hidden = true;
     } else {
-      $('#update-text').textContent = st.state === 'ready'
-        ? `새 버전 ${st.version} 을 내려받았어요. 지금 다시 시작하거나, 앱을 완전히 종료(트레이 아이콘 → 종료)하면 설치돼요.`
-        : `새 버전 ${st.version} 이 나왔어요.`;
+      $('#update-text').textContent = st.state !== 'ready'
+        ? `새 버전 ${st.version} 이 나왔어요.`
+        : st.installError
+          ? `설치하지 못했어요 (${st.installError}). 다시 시도하려면 버튼을 누르세요.`
+          : st.admin
+            ? `새 버전 ${st.version} 을 내려받았어요. 버튼을 누르면 관리자 비밀번호를 한 번 묻고 설치한 뒤 다시 시작해요.`
+            : `새 버전 ${st.version} 을 내려받았어요. 지금 다시 시작하거나, 앱을 완전히 종료(트레이 아이콘 → 종료)하면 설치돼요.`;
       btn.hidden = false;
+      btn.disabled = false;
       btn.textContent = st.state === 'ready' ? '다시 시작해서 업데이트' : '다운로드 페이지 열기';
       btn.dataset.action = st.state;
     }
@@ -624,8 +631,10 @@ function initUpdate() {
   $('#update-go').addEventListener('click', async () => {
     if ($('#update-go').dataset.action === 'ready') {
       $('#update-go').disabled = true;
-      $('#update-text').textContent = '저장하고 다시 시작하는 중…';
-      await api.update.install();
+      $('#update-text').textContent = '저장하고 설치하는 중…';
+      const ok = await api.update.install();
+      $('#update-go').disabled = false;
+      if (!ok) api.update.state().then((st) => st.supported && showUpdateStatus(st));
     } else api.update.open();
   });
   $('#update-close').addEventListener('click', () => {

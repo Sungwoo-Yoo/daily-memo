@@ -11,6 +11,7 @@ concurrency:
 jobs:
   android:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -64,6 +65,7 @@ jobs:
           node /tmp/dt/node_modules/.bin/playwright --version
           (cd /tmp/dt && NODE_PATH=/tmp/dt/node_modules nohup node $GITHUB_WORKSPACE/mobile/test/dav-server.cjs > dav.log 2>&1 &)
       - name: Device test
+        timeout-minutes: 20
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -72,6 +74,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
+            adb wait-for-device && adb shell getprop sys.boot_completed && echo '::notice title=device::에뮬레이터 부팅됨'
             adb install -r out/*.apk
             adb shell am start -n com.dailymemo.app/.MainActivity
             NODE_PATH=/tmp/dt/node_modules node mobile/test/device.cjs

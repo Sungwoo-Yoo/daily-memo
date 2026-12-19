@@ -7,6 +7,13 @@ const fs = require('fs');
 const DAV = process.env.DAV_URL || 'http://10.0.2.2:18080/';
 let pass = 0, fail = 0;
 const results = [];
+// 어디서 멈췄는지 알 수 있게: 8분이 넘으면 지금까지 결과를 남기고 끝낸다
+const step = (m) => { results.push('… ' + m); console.log('…', m); };
+setTimeout(() => {
+  for (const line of results) console.log((line.startsWith('✗') ? '::error title=device::' : '::notice title=device::') + line);
+  console.log('::error title=device::시간 초과 (8분)');
+  process.exit(1);
+}, 8 * 60 * 1000).unref();
 const ok = (c, m) => {
   results.push((c ? '✓ ' : '✗ ') + m);
   if (c) pass++; else fail++;
@@ -14,9 +21,11 @@ const ok = (c, m) => {
 };
 
 (async () => {
+  step('기기 찾기');
   const [device] = await android.devices();
   if (!device) throw new Error('기기 없음');
   console.log('기기', device.model(), device.serial());
+  step('WebView 연결');
   const page = await (await device.webView({ pkg: 'com.dailymemo.app' }, { timeout: 120000 })).page();
   page.on('pageerror', (e) => results.push('pageerror: ' + e.message));
   await page.waitForSelector('#note-title', { timeout: 60000 });
@@ -53,9 +62,11 @@ const ok = (c, m) => {
   // 다시 켜기: 메모·설정(보안 저장소의 비밀번호) 유지
   await page.evaluate(() => window.api.sync.now());
   await page.waitForTimeout(1500);
+  step('앱 다시 켜기');
   await device.shell('am force-stop com.dailymemo.app');
   await new Promise((r) => setTimeout(r, 2000));
   await device.shell('am start -n com.dailymemo.app/.MainActivity');
+  step('WebView 다시 연결');
   const page2 = await (await device.webView({ pkg: 'com.dailymemo.app' }, { timeout: 60000 })).page();
   await page2.waitForFunction(() => document.querySelector('#editor') && /에뮬레이터에서 쓴 메모/.test(document.querySelector('#editor').textContent), null, { timeout: 60000 }).catch(() => {});
   ok((await page2.textContent('#editor')).includes('에뮬레이터에서 쓴 메모'), '앱을 다시 켜도 메모 유지');
@@ -70,9 +81,10 @@ const ok = (c, m) => {
   const r2 = await page2.evaluate(() => window.__dm.syncHistory[0]);
   ok(r2 && !r2.error && r2.pushed === 0 && r2.pulled === 0, '다시 켠 뒤 동기화: 바뀐 것 없음 ' + JSON.stringify(r2 && { pushed: r2.pushed, pulled: r2.pulled, error: r2.error }));
 
+  step('마무리');
   fs.writeFileSync('device-screenshot.png', await device.screenshot());
   await device.close();
-  for (const line of results) console.log((line.startsWith('✓') ? '::notice title=device::' : '::error title=device::') + line);
+  for (const line of results) console.log((line.startsWith('✗') ? '::error title=device::' : '::notice title=device::') + line);
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => {

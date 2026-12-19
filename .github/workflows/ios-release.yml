@@ -1,0 +1,98 @@
+# 아이폰·아이패드 IPA 를 릴리스 페이지에 올린다: 릴리스 페이지에서 ios-v* 태그(예: ios-v0.1.1)로
+# 릴리스를 발행하거나 그 태그를 푸시하면 실제 기기용으로 빌드해서 올린다.
+# 애플 개발자 계정이 아직 없어서 "서명 안 된" IPA 다: Sideloadly / AltStore 가 내 애플 ID 로 서명해서 설치한다.
+# 데스크톱 자동 업데이트가 이 릴리스를 최신으로 착각하지 않도록 "Latest" 로 표시하지 않는다.
+# 이 파일을 mobile 브랜치에 고쳐 올리면 릴리스 없이 빌드·검사만 한다 (Artifacts 에 IPA).
+name: ios-release
+on:
+  push:
+    tags: ['ios-v*']
+    branches: [mobile]
+    paths: ['.github/workflows/ios-release.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - working-directory: mobile
+        run: |
+          npm ci
+          node build.mjs
+          npx cap sync ios
+      - name: Version
+        run: |
+          P=$(node -p "require('./mobile/package.json').version")
+          if [[ "$GITHUB_REF" == refs/tags/ios-v* ]]; then V=${GITHUB_REF_NAME#ios-v}; else V=$P; fi
+          X=$(grep -m1 -oE 'MARKETING_VERSION = [^;]+' mobile/ios/App/App.xcodeproj/project.pbxproj | awk '{print $3}')
+          echo "tag $V / package.json $P / Xcode MARKETING_VERSION $X"
+          [ "$V" = "$P" ] && [ "$V" = "$X" ] || { echo "::error::태그($V), mobile/package.json($P), Xcode MARKETING_VERSION($X) 이 같아야 해요"; exit 1; }
+          echo "V=$V" >> "$GITHUB_ENV"
+      - name: Build (device, unsigned)
+        working-directory: mobile/ios/App
+        run: |
+          xcodebuild -version
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= \
+            build > "$RUNNER_TEMP/xcodebuild.log" 2>&1 || { grep -E 'error:' "$RUNNER_TEMP/xcodebuild.log" | head -40; tail -60 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
+          tail -3 "$RUNNER_TEMP/xcodebuild.log"
+      - name: Package IPA + check
+        run: |
+          A="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/App.app"
+          ls "$A"
+          # 실제 아이폰용(arm64, iOS) 인지
+          lipo -archs "$A/App" | tee /dev/stderr | grep -qx arm64
+          vtool -show-build "$A/App" | tee /dev/stderr | grep -q 'platform IOS$'
+          # 버전 · 번들 ID
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' "$A/Info.plist"
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$A/Info.plist")" = "$V" ]
+          # 화면 파일이 들어 있고 시험 코드는 빠졌는지
+          grep -q 'src="mobile.js"' "$A/public/index.html"
+          ! grep -q selftest "$A/public/index.html"
+          [ ! -e "$A/public/selftest.js" ]
+          grep -rlaq DailyMemoNative "$A/App"
+          mkdir -p out ipa/Payload
+          cp -R "$A" ipa/Payload/
+          (cd ipa && zip -qry "../out/DailyMemo-$V-ios-unsigned.ipa" Payload)
+          ls -l out
+          (cd out && shasum -a 256 *.ipa | tee SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: out/
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES=.github/release-notes/${GITHUB_REF_NAME}.md
+          [ -f "$NOTES" ] || NOTES=/dev/null
+          T="Daily Memo 아이폰·아이패드 $V"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" out/* --clobber
+            # 웹에서 내용 없이 발행했으면 제목·노트를 채운다
+            if [ -z "$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)" ]; then gh release edit "$GITHUB_REF_NAME" --notes-file "$NOTES"; fi
+            if [ -z "$(gh release view "$GITHUB_REF_NAME" --json name --jq .name)" ]; then gh release edit "$GITHUB_REF_NAME" --title "$T"; fi
+          else
+            gh release create "$GITHUB_REF_NAME" out/* --title "$T" --notes-file "$NOTES" --latest=false
+          fi
+      # 데스크톱 자동 업데이트는 "Latest" 릴리스의 latest.yml 을 본다: 가장 최근 데스크톱(v*) 릴리스를 다시 Latest 로
+      - name: Keep desktop release as Latest
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          T=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" --jq '[.[] | select(.draft|not) | select(.prerelease|not) | select(.tag_name|startswith("v"))][0].tag_name')
+          echo "desktop latest: $T"
+          [ -n "$T" ] && gh release edit "$T" --latest
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name

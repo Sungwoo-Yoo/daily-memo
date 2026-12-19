@@ -65,7 +65,7 @@ jobs:
           node /tmp/dt/node_modules/.bin/playwright --version
           (cd /tmp/dt && NODE_PATH=/tmp/dt/node_modules nohup node $GITHUB_WORKSPACE/mobile/test/dav-server.cjs > dav.log 2>&1 &)
       - name: Device test
-        timeout-minutes: 20
+        timeout-minutes: 25
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -89,7 +89,7 @@ jobs:
   # (실제 기기 설치·App Store 용 빌드는 Apple 개발자 계정의 서명이 있어야 한다)
   ios:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -98,6 +98,11 @@ jobs:
       - run: npm ci --ignore-scripts
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      # 빌드하는 동안 시뮬레이터를 미리 켜 둔다 (처음 켜는 데 몇 분 걸린다)
+      - name: Test tools + boot simulators
+        run: |
+          mkdir -p /tmp/dt && cd /tmp/dt && npm init -y >/dev/null && npm i --no-audit --no-fund webdav-server@2
+          cd "$GITHUB_WORKSPACE" && NODE_PATH=/tmp/dt/node_modules node mobile/test/ios-run.cjs --boot iphone ipad
       - working-directory: mobile
         run: |
           npm ci
@@ -126,14 +131,12 @@ jobs:
           grep -rlaq DailyMemoNative "$A" && echo 'plugin OK'
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleShortVersionString' "$A/Info.plist"
           codesign -d --entitlements - "$A" 2>&1 | head -20 || true
-      - name: Test tools
-        run: mkdir -p /tmp/dt && cd /tmp/dt && npm init -y >/dev/null && npm i --no-audit --no-fund webdav-server@2
       - name: iPhone test
-        timeout-minutes: 15
+        timeout-minutes: 16
         run: NODE_PATH=/tmp/dt/node_modules node mobile/test/ios-run.cjs "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app" iphone
       - name: iPad test
         if: always()
-        timeout-minutes: 15
+        timeout-minutes: 16
         run: NODE_PATH=/tmp/dt/node_modules node mobile/test/ios-run.cjs "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app" ipad
       # 캡처를 작게 줄여 로그에도 남긴다 (Artifacts 를 받기 어려울 때 로그에서 꺼내 볼 수 있게)
       - name: Screenshots

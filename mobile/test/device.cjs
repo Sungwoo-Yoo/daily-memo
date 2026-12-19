@@ -11,9 +11,9 @@ const results = [];
 const step = (m) => { results.push('… ' + m); console.log('…', m); };
 setTimeout(() => {
   for (const line of results) console.log((line.startsWith('✗') ? '::error title=device::' : '::notice title=device::') + line);
-  console.log('::error title=device::시간 초과 (8분)');
+  console.log('::error title=device::시간 초과 (12분)');
   process.exit(1);
-}, 8 * 60 * 1000).unref();
+}, 12 * 60 * 1000).unref();
 const ok = (c, m) => {
   results.push((c ? '✓ ' : '✗ ') + m);
   if (c) pass++; else fail++;
@@ -25,8 +25,25 @@ const ok = (c, m) => {
   const [device] = await android.devices();
   if (!device) throw new Error('기기 없음');
   console.log('기기', device.model(), device.serial());
-  step('WebView 연결');
-  const page = await (await device.webView({ pkg: 'com.dailymemo.app' }, { timeout: 120000 })).page();
+  // 에뮬레이터가 막 켜졌을 때 WebView 를 못 찾고 멈추는 일이 있어, 앱을 다시 띄우며 세 번까지
+  const connect = async (label) => {
+    for (let i = 1; i <= 3; i++) {
+      step(`${label} (${i})`);
+      const pid = (await device.shell('pidof com.dailymemo.app').catch(() => '')).toString().trim();
+      console.log('  앱 pid', pid || '없음');
+      const wv = await Promise.race([
+        device.webView({ pkg: 'com.dailymemo.app' }, { timeout: 60000 }).catch(() => null),
+        new Promise((r) => setTimeout(() => r(null), 70000)),
+      ]);
+      if (wv) return wv.page();
+      await device.shell('am force-stop com.dailymemo.app');
+      await new Promise((r) => setTimeout(r, 2000));
+      await device.shell('am start -n com.dailymemo.app/.MainActivity');
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+    throw new Error(label + ': WebView 를 찾지 못함');
+  };
+  const page = await connect('WebView 연결');
   page.on('pageerror', (e) => results.push('pageerror: ' + e.message));
   await page.waitForSelector('#note-title', { timeout: 60000 });
   await page.waitForFunction(() => /일/.test(document.querySelector('#note-title').textContent), null, { timeout: 60000 });
@@ -66,8 +83,7 @@ const ok = (c, m) => {
   await device.shell('am force-stop com.dailymemo.app');
   await new Promise((r) => setTimeout(r, 2000));
   await device.shell('am start -n com.dailymemo.app/.MainActivity');
-  step('WebView 다시 연결');
-  const page2 = await (await device.webView({ pkg: 'com.dailymemo.app' }, { timeout: 60000 })).page();
+  const page2 = await connect('WebView 다시 연결');
   await page2.waitForFunction(() => document.querySelector('#editor') && /에뮬레이터에서 쓴 메모/.test(document.querySelector('#editor').textContent), null, { timeout: 60000 }).catch(() => {});
   ok((await page2.textContent('#editor')).includes('에뮬레이터에서 쓴 메모'), '앱을 다시 켜도 메모 유지');
   const s = await page2.evaluate(() => window.api.settings.get());

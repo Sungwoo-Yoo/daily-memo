@@ -14,7 +14,10 @@
     }
     return false;
   };
-  window.addEventListener('error', (e) => results.push('pageerror: ' + e.message));
+  const T0 = Date.now();
+  // 어디서 오래 걸리는지 알 수 있게 단계마다 Mac 쪽에 알린다
+  const step = (m) => fetch(HOST + '/log', { method: 'POST', body: `[${((Date.now() - T0) / 1000).toFixed(1)}s] ${m}` }).catch(() => {});
+  window.addEventListener('error', (e) => { results.push('pageerror: ' + e.message); step('pageerror: ' + e.message); });
   const send = (phase, extra = {}) =>
     fetch(HOST + '/report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phase, results, ...extra }) }).catch(() => {});
 
@@ -24,9 +27,11 @@
   } catch (e) {
     results.push('✗ 시험 서버에 연결 못 함: ' + (e && e.message));
   }
+  step('phase ' + phase + ' 시작');
   try {
     await waitFor(() => window.api && /일/.test((document.querySelector('#note-title') || {}).textContent || ''), 60000);
     if (phase === '1') {
+      step('화면 준비됨');
       ok(window.api.platform === 'ios' && document.body.classList.contains('is-mobile'), '앱 시작 (ios)');
       ok(!!window.MEMO_ASSET_BASE && window.MEMO_ASSET_BASE.includes('_capacitor_file_'), '이미지 주소: ' + window.MEMO_ASSET_BASE);
       // 화면 배치: 761px 이상(아이패드)은 사이드바와 편집기가 나란히, 그보다 좁으면 서랍 메뉴
@@ -48,6 +53,7 @@
       document.execCommand('insertText', false, '시뮬레이터에서 쓴 메모');
       ok(await waitFor(() => /저장됨/.test(document.querySelector('#save-state').textContent), 8000), '자동 저장');
 
+      step('자동 저장 확인');
       const c = document.createElement('canvas');
       c.width = 40; c.height = 30;
       const g = c.getContext('2d');
@@ -58,6 +64,7 @@
       const w = await new Promise((res) => { const i = new Image(); i.onload = () => res(i.naturalWidth); i.onerror = () => res(-1); i.src = window.MEMO_ASSET_BASE + name; });
       ok(w === 40, '첨부 이미지 표시 (' + w + ')');
 
+      step('이미지 확인');
       const cfg = { enabled: true, type: 'webdav', webdav: { url: DAV, username: 'me', password: 'pw-secret' }, encryption: { enabled: true, passphrase: '같은비번' }, intervalMin: 5 };
       const r = await new Promise((res) => {
         window.api.sync.onStatus((s) => s.state !== 'syncing' && res(s));
@@ -65,17 +72,21 @@
         setTimeout(() => res({ error: 'timeout' }), 60000);
       });
       ok(r && !r.error && r.pushed >= 2, 'WebDAV 동기화 (기기 HTTP) ' + JSON.stringify(r && { pushed: r.pushed, pulled: r.pulled, error: r.error }));
+      step('동기화 끝 ' + JSON.stringify(r));
       const t = await window.api.sync.test({ type: 'webdav', webdav: { url: DAV, username: 'me', password: 'wrong' } });
       ok(t && !t.ok && /인증|401/.test(t.error || ''), '틀린 비밀번호는 거절: ' + (t && t.error));
+      step('틀린 비밀번호 확인');
       await window.api.sync.now();
       await sleep(1500);
       await send('1', { next: 'restart' });
     } else {
       await waitFor(() => /시뮬레이터에서 쓴 메모/.test(document.querySelector('#editor').textContent), 20000);
       ok(document.querySelector('#editor').textContent.includes('시뮬레이터에서 쓴 메모'), '앱을 다시 켜도 메모 유지');
+      step('메모 확인');
       const s = await window.api.settings.get();
       ok(s.sync.enabled && s.sync.webdav.password === 'pw-secret' && s.sync.encryption.passphrase === '같은비번', '키체인의 비밀번호 유지');
       await waitFor(() => window.__dm && window.__dm.syncHistory.length > 0, 60000);
+      step('다시 켠 뒤 동기화 기록 ' + (window.__dm && window.__dm.syncHistory.length));
       const r2 = window.__dm.syncHistory[0];
       ok(r2 && !r2.error && r2.pushed === 0 && r2.pulled === 0, '다시 켠 뒤 동기화: 바뀐 것 없음 ' + JSON.stringify(r2 && { pushed: r2.pushed, pulled: r2.pulled, error: r2.error }));
       await send('2', { done: true });

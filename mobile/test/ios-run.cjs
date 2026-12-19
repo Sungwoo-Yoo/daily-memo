@@ -1,5 +1,6 @@
 // iOS 시뮬레이터에서 앱 시험 (CI: .github/workflows/mobile.yml 의 ios 작업, Mac 에서 실행)
 //   node test/ios-run.cjs <App.app 경로> [iphone|ipad]   시뮬레이터에 설치 → 켜기 → 끄고 다시 켜기
+//   node test/ios-run.cjs --boot iphone ipad              (빌드하는 동안) 시뮬레이터를 미리 켜 둔다
 //   node test/ios-run.cjs --web <www 주소>   (개발용) 같은 시험을 브라우저로
 // 앱 안의 test/ios-selftest.js 가 시험하고 결과를 여기(:18081)로 보낸다. WebDAV 서버는 :18080
 const http = require('http');
@@ -8,11 +9,12 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const WEB = process.argv[2] === '--web';
+const BOOT = process.argv[2] === '--boot';
 const TARGET = WEB ? process.argv[3] : process.argv[2];
-const KIND = (WEB ? process.argv[4] : process.argv[3]) || 'iphone';
+let KIND = (WEB ? process.argv[4] : process.argv[3]) || 'iphone';
 const BUNDLE = 'com.dailymemo.app';
 const SHOT = `ios-${KIND}.png`;
-if (!TARGET) throw new Error('App.app 경로 (또는 --web 주소) 가 필요해요');
+if (!TARGET && !BOOT) throw new Error('App.app 경로 (또는 --web 주소) 가 필요해요');
 
 const lines = [];
 const note = (m) => { lines.push('… ' + m); console.log('…', m); };
@@ -24,7 +26,7 @@ const finish = (code, extra = []) => {
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 };
-setTimeout(() => { lines.push('✗ 시간 초과 (10분)'); finish(1); }, 10 * 60 * 1000).unref();
+setTimeout(() => { lines.push('✗ 시간 초과 (14분)'); finish(1); }, 14 * 60 * 1000).unref();
 
 // ---------------------------------------------------------------- WebDAV (+ 브라우저 시험이면 CORS 를 붙이는 앞단)
 const { v2: webdav } = require('webdav-server');
@@ -62,6 +64,12 @@ http.createServer((req, res) => {
   cors(res);
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   if (req.url === '/phase') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end(phase); }
+  if (req.url === '/log' && req.method === 'POST') {
+    let b = '';
+    req.on('data', (d) => (b += d));
+    req.on('end', () => { res.writeHead(204); res.end(); console.log('  앱', b.slice(0, 300)); });
+    return;
+  }
   if (req.url === '/report' && req.method === 'POST') {
     let b = '';
     req.on('data', (d) => (b += d));
@@ -103,6 +111,15 @@ function pickDevice() {
 }
 
 (async () => {
+  if (BOOT) {
+    for (const k of process.argv.slice(3)) {
+      KIND = k;
+      const d = pickDevice();
+      console.log('켜기', d.name, d.udid);
+      if (d.state !== 'Booted') simctl('boot', d.udid);
+    }
+    process.exit(0);
+  }
   let r1, r2;
   if (WEB) {
     const { chromium, devices } = require('playwright');
@@ -128,14 +145,14 @@ function pickDevice() {
     simctl('install', d.udid, TARGET);
     simctl('launch', d.udid, BUNDLE);
     note('첫 실행');
-    r1 = await waitReport('1', 4 * 60 * 1000);
+    r1 = await waitReport('1', 6 * 60 * 1000);
     phase = '2';
     await new Promise((r) => setTimeout(r, 1000));
     try { simctl('terminate', d.udid, BUNDLE); } catch {}
     await new Promise((r) => setTimeout(r, 2000));
     note('다시 켜기');
     simctl('launch', d.udid, BUNDLE);
-    r2 = await waitReport('2', 3 * 60 * 1000);
+    r2 = await waitReport('2', 4 * 60 * 1000);
     // 앱 폴더: 설정 파일은 있고, 비밀번호는 어디에도 평문으로 남지 않아야 한다 (키체인은 앱 폴더 밖)
     const box = simctl('get_app_container', d.udid, BUNDLE, 'data').trim();
     const settingsFile = ['Documents', 'Library'].map((p) => path.join(box, p, 'settings.json')).find((f) => fs.existsSync(f));

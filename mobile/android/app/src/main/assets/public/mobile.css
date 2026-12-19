@@ -1,0 +1,70 @@
+/* 휴대폰 · 태블릿 (Capacitor). 데스크톱 styles.css 위에 덧씌운다 */
+html, body { height: 100%; overscroll-behavior: none; }
+body.is-mobile { -webkit-tap-highlight-color: transparent; }
+#app { height: 100dvh; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); box-sizing: border-box; }
+#btn-drawer { display: none; font-size: 18px; align-self: center; }
+#drawer-scrim { display: none; }
+
+/* 컴퓨터에서만 쓰는 기능은 숨긴다 */
+body.is-mobile .menu-wrap:has(#btn-export),
+body.is-mobile .field:has(#set-shortcut),
+body.is-mobile .field:has(#set-tray),
+body.is-mobile .field:has(#set-alarms),
+body.is-mobile .field:has(#set-datadir),
+body.is-mobile .row:has(#set-export-all),
+body.is-mobile .field:has(#set-sync-type),
+body.is-mobile #sync-folder-opts,
+body.is-mobile fieldset:has(#set-bk-on),
+body.is-mobile fieldset:has(#set-update-auto) .field:first-of-type,
+body.is-mobile #set-update-check,
+body.is-mobile #update-bar { display: none !important; }
+body.is-mobile .day-nav .icon-btn,
+body.is-mobile .icon-btn { min-width: 36px; min-height: 36px; }
+
+/* ---------------------------------------------------------------- 휴대폰 */
+@media (max-width: 760px) {
+  #sidebar {
+    position: fixed; z-index: 50; left: 0; top: 0; bottom: 0; width: min(86vw, 320px);
+    padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);
+    transform: translateX(-105%); transition: transform .2s ease; box-shadow: var(--shadow);
+  }
+  body.drawer-open #sidebar { transform: none; }
+  #drawer-scrim { display: block; position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .35); opacity: 0; pointer-events: none; transition: opacity .2s; }
+  body.drawer-open #drawer-scrim { opacity: 1; pointer-events: auto; }
+  #btn-drawer { display: inline-flex; align-items: center; justify-content: center; }
+
+  #todo-bar { padding: 8px 12px; }
+  #todo-bar .ghost-btn { padding: 4px 6px; }
+  #todo-input { min-width: 0; }
+  .todo .x { visibility: visible; }
+
+  #note-head { flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px 6px; }
+  #note-title, .title-input { font-size: 19px; }
+  .note-actions { flex-wrap: wrap; width: 100%; justify-content: flex-end; }
+
+  #toolbar { margin: 0 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  #toolbar::-webkit-scrollbar { display: none; }
+  #toolbar > * { flex: none; }
+  #toolbar > button { min-width: 34px; min-height: 32px; }
+
+  #editor-wrap { padding: 12px 14px 40vh; }
+  #md-wrap[data-view="split"] { grid-template-columns: 1fr; grid-auto-rows: minmax(40vh, auto); }
+  #md-wrap[data-view="split"] #md-src { border-right: 0; border-bottom: 1px solid var(--line); }
+
+  #status-bar { padding-left: 12px; padding-right: 12px; }
+
+  dialog, dialog.wide { width: 100vw; max-width: 100vw; height: auto; max-height: 100dvh; margin: auto 0 0; border-radius: 14px 14px 0 0; }
+  #settings-form { max-height: 88dvh; padding: 16px; }
+  .field { flex-direction: column; align-items: stretch; }
+  .split-pane { grid-template-columns: 1fr; height: auto; }
+  .split-pane .nav-list { max-height: 30vh; }
+  .split-pane .preview-pane { max-height: 40vh; }
+}
+
+/* ---------------------------------------------------------------- 태블릿 (아이패드 세로 등) */
+@media (min-width: 761px) and (max-width: 1100px) {
+  :root { --side-w: 250px; }
+  #note-head, #todo-bar { padding-left: 18px; padding-right: 18px; }
+  #toolbar { margin: 0 18px; }
+  #editor-wrap { padding: 14px 18px 30vh; }
+}

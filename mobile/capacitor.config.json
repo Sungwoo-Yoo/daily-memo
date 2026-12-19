@@ -12,6 +12,9 @@
     },
     "SplashScreen": {
       "launchShowDuration": 0
+    },
+    "SystemBars": {
+      "insetsHandling": "css"
     }
   }
 }

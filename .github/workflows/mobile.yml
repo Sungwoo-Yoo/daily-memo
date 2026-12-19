@@ -78,6 +78,14 @@ jobs:
             adb install -r out/*.apk
             adb shell am start -n com.dailymemo.app/.MainActivity
             NODE_PATH=/tmp/dt/node_modules node mobile/test/device.cjs
+      - name: Device screenshot
+        if: always()
+        run: |
+          [ -f device-screenshot.png ] || exit 0
+          convert device-screenshot.png -resize 50% -quality 70 device-screenshot.jpg
+          echo "=== IMG android.jpg $(wc -c < device-screenshot.jpg) ==="
+          base64 -w 120 device-screenshot.jpg | sed 's/^/IMG64 /'
+          echo "=== END ==="
       - uses: actions/upload-artifact@v4
         if: always()
         with:

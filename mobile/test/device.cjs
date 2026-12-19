@@ -49,6 +49,12 @@ const ok = (c, m) => {
   await page.waitForFunction(() => /일/.test(document.querySelector('#note-title').textContent), null, { timeout: 60000 });
 
   ok(await page.evaluate(() => window.api.platform === 'android' && document.body.classList.contains('is-mobile')), '앱 시작 (android)');
+  // 상태 표시줄 · 하단 버튼 영역과 겹치지 않는지 (앱이 여백을 주거나, 기기가 WebView 를 줄여 주거나)
+  const sa = await page.evaluate(() => {
+    const cs = getComputedStyle(document.querySelector('#app'));
+    return { top: parseFloat(cs.paddingTop), bottom: parseFloat(cs.paddingBottom), varTop: getComputedStyle(document.documentElement).getPropertyValue('--safe-area-inset-top'), screenH: screen.height, innerH: innerHeight };
+  });
+  ok(sa.top >= 20 || sa.screenH - sa.innerH >= 40, '상태 표시줄과 겹치지 않음 ' + JSON.stringify(sa));
   ok(await page.evaluate(() => !!window.MEMO_ASSET_BASE && window.MEMO_ASSET_BASE.includes('_capacitor_file_')), '이미지 주소: ' + (await page.evaluate(() => window.MEMO_ASSET_BASE)));
 
   // 메모 저장 → 앱 껐다 켜기
@@ -98,6 +104,11 @@ const ok = (c, m) => {
   ok(r2 && !r2.error && r2.pushed === 0 && r2.pulled === 0, '다시 켠 뒤 동기화: 바뀐 것 없음 ' + JSON.stringify(r2 && { pushed: r2.pushed, pulled: r2.pulled, error: r2.error }));
 
   step('마무리');
+  // 서랍 메뉴를 연 화면: 위(로고)·아래(동기화 상태·설정 버튼)가 시스템 막대에 가리지 않는지 눈으로 확인용
+  await page2.evaluate(() => document.querySelector('#btn-drawer') && document.querySelector('#btn-drawer').click()).catch(() => {});
+  await page2.waitForTimeout(600);
+  const sb = await page2.evaluate(() => { const r = document.querySelector('#sidebar').getBoundingClientRect(); const f = document.querySelector('#sidebar').lastElementChild.getBoundingClientRect(); return { top: r.top, footBottom: f.bottom, innerH: innerHeight, pad: getComputedStyle(document.querySelector('#sidebar')).paddingBottom }; }).catch(() => null);
+  console.log('  서랍', JSON.stringify(sb));
   fs.writeFileSync('device-screenshot.png', await device.screenshot());
   await device.close();
   // GitHub 주석은 단계마다 10개까지라 한 줄로 모은다

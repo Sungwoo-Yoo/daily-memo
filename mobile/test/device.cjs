@@ -84,7 +84,8 @@ const ok = (c, m) => {
   step('마무리');
   fs.writeFileSync('device-screenshot.png', await device.screenshot());
   await device.close();
-  for (const line of results) console.log((line.startsWith('✗') ? '::error title=device::' : '::notice title=device::') + line);
+  // GitHub 주석은 단계마다 10개까지라 한 줄로 모은다
+  console.log(`::${fail ? 'error' : 'notice'} title=device ${pass} passed ${fail} failed::` + results.filter((l) => !l.startsWith('…')).join(' / '));
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => {

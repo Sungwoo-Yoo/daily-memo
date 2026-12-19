@@ -185,6 +185,7 @@ async function runSync() {
       log: (m) => errors.push(m),
       hooks: {
         beforeOverwrite: (rel) => store.snapshotFile(rel),
+        keepVersion: (rel, text) => store.keepVersion(rel, text),
         beforeDelete: (rel) => store.trashFile(rel),
       },
     });

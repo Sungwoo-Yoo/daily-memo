@@ -96,6 +96,9 @@
       step('다시 켠 뒤 동기화 기록 ' + (window.__dm && window.__dm.syncHistory.length));
       const r2 = window.__dm.syncHistory[0];
       ok(r2 && !r2.error && r2.pushed === 0 && r2.pulled === 0, '다시 켠 뒤 동기화: 바뀐 것 없음 ' + JSON.stringify(r2 && { pushed: r2.pushed, pulled: r2.pulled, error: r2.error }));
+      // 캡처에 키보드가 덮이지 않게
+      if (document.activeElement) document.activeElement.blur();
+      await sleep(800);
       await send('2', { done: true });
     }
   } catch (e) {

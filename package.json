@@ -63,7 +63,7 @@
         }
       ],
       "category": "public.app-category.productivity",
-      "icon": "build/icon-mac.png",
+      "icon": "build/icon.png",
       "artifactName": "DailyMemo-${version}-mac-${arch}.${ext}",
       "identity": "-",
       "hardenedRuntime": false

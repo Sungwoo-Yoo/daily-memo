@@ -17,8 +17,6 @@ const centered = (s) => `<g transform="translate(32 32) scale(${s}) translate(-3
 const svg = (body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${body}</svg>`;
 
 const square = svg(`<rect width="64" height="64" rx="15" fill="${BRAND}"/>${centered(1)}`);
-// macOS: 1024 칸에 824 크기 둥근 사각형 (Apple 아이콘 격자)
-const mac = svg(`<rect x="6.25" y="6.25" width="51.5" height="51.5" rx="11.6" fill="${BRAND}"/>${centered(0.8)}`);
 const round = svg(`<circle cx="32" cy="32" r="32" fill="${BRAND}"/>${centered(0.82)}`);
 // 적응형 아이콘 앞면: 108dp 중 가운데 66dp 안전 영역에 들어가게
 const fg = svg(centered(0.72));
@@ -39,7 +37,6 @@ const splash = (w, h) => {
 const jobs = [
   ['build/logo.svg', square],
   ['build/icon.png', square, 1024],
-  ['build/icon-mac.png', mac, 1024],
   ['assets/icon.png', square, 256],
   ['assets/tray.png', square, 32],
   ['assets/trayTemplate.png', template, 16],

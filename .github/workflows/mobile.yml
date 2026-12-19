@@ -144,7 +144,10 @@ jobs:
       - name: iPad test
         if: always()
         timeout-minutes: 16
-        run: NODE_PATH=/tmp/dt/node_modules node mobile/test/ios-run.cjs "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app" ipad
+        run: |
+          # iPhone 시뮬레이터를 꺼서 자원을 비운다 (둘 다 켜 두면 iPad 쪽 launch 가 멈추거나 화면이 이상해지는 일이 있었다)
+          for u in $(xcrun simctl list devices booted | grep iPhone | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}'); do xcrun simctl shutdown "$u" || true; done
+          NODE_PATH=/tmp/dt/node_modules node mobile/test/ios-run.cjs "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app" ipad
       # 캡처를 작게 줄여 로그에도 남긴다 (Artifacts 를 받기 어려울 때 로그에서 꺼내 볼 수 있게)
       - name: Screenshots
         if: always()

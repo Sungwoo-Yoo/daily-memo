@@ -1497,7 +1497,35 @@ function liveApply(content) {
 // =====================================================================
 // 이벤트 연결
 // =====================================================================
+
+// 한글을 치다가(마지막 글자가 아직 조합 중) 다른 곳을 클릭해 커서를 옮기면, 화면에서는 글자가 확정되지만
+// macOS 입력기는 아직 조합 중인 줄로 알고 있어서 새 위치의 첫 글자가 겹치거나("오키" → "오오키")
+// 자모가 흩어진다("안녕" → "아ㅕㅇ"). 클릭이 커서를 옮기기 직전에 입력칸에서 포커스를 잠깐 빼서
+// 조합을 확실히 끝낸다 (포커스는 클릭이 새 위치에 다시 준다). 다른 운영체제에서도 해가 없어 똑같이 한다.
+function bindImeClickReset() {
+  let imeUsed = false;
+  const editable = (n) => n && (n.isContentEditable || n.tagName === 'TEXTAREA' || (n.tagName === 'INPUT' && /^(text|search|)$/.test(n.type)));
+  document.addEventListener('compositionstart', () => (imeUsed = true), true);
+  document.addEventListener('compositionupdate', () => (imeUsed = true), true);
+  document.addEventListener(
+    'mousedown',
+    (e) => {
+      if (!imeUsed || e.button !== 0) return;
+      const a = document.activeElement;
+      if (!editable(a)) return;
+      // 서식 단추처럼 커서를 옮기지 않는 곳은 그대로 (선택 영역을 유지해야 함)
+      const t = e.target.closest && e.target.closest('[contenteditable="true"], textarea, input');
+      if (!t || !editable(t)) return;
+      imeUsed = false;
+      a.blur();
+    },
+    true
+  );
+}
+
 function bindEvents() {
+  bindImeClickReset();
+
   // ----- 서식 편집기
   editor.addEventListener('compositionstart', () => (composing = true));
   editor.addEventListener('compositionend', () => {

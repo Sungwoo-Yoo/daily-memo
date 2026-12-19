@@ -144,31 +144,38 @@ function pickDevice() {
     simctl('bootstatus', d.udid, '-b');
     note('설치');
     simctl('install', d.udid, TARGET);
-    // 막 켠 시뮬레이터에서는 launch 가 성공해도 앱이 실제로 뜨지 않는 일이 있다:
-    // 90초 동안 앱 소식이 없으면 다시 띄운다 (두 번까지)
-    for (let i = 1; i <= 3 && !r1; i++) {
-      lastLog = 0;
-      if (i > 1) { try { simctl('terminate', d.udid, BUNDLE); } catch {} await new Promise((r) => setTimeout(r, 2000)); }
-      simctl('launch', d.udid, BUNDLE);
-      note('첫 실행' + (i > 1 ? ` (다시 ${i - 1})` : ''));
-      const quiet = await new Promise((res) => {
-        const t0 = Date.now();
-        const iv = setInterval(() => {
-          if (reports['1']) { clearInterval(iv); res(false); }
-          else if (!lastLog && Date.now() - t0 > 90000) { clearInterval(iv); res(true); }
-          else if (lastLog && Date.now() - t0 > 6 * 60 * 1000) { clearInterval(iv); res(false); }
-        }, 500);
-      });
-      if (!quiet) r1 = reports['1'] || null;
-      if (!quiet) break;
-    }
+    // 시뮬레이터에서는 launch 가 성공해도 앱이 실제로 뜨지 않거나, launch 자체가 멈추는 일이 있다:
+    // launch 는 60초 안에 끝나야 하고, 90초 동안 앱 소식이 없으면 다시 띄운다 (두 번까지).
+    // 첫 실행과 다시 켜기 모두 같은 방법으로.
+    const launchUntil = async (key, label, maxMs) => {
+      for (let i = 1; i <= 3; i++) {
+        lastLog = 0;
+        if (i > 1) { try { simctl('terminate', d.udid, BUNDLE); } catch {} await new Promise((r) => setTimeout(r, 2000)); }
+        note(label + (i > 1 ? ` (다시 ${i - 1})` : ''));
+        try {
+          execFileSync('xcrun', ['simctl', 'launch', d.udid, BUNDLE], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 });
+        } catch (e) {
+          note('launch 실패/멈춤: ' + String(e.message).split('\n')[0]);
+          continue;
+        }
+        const quiet = await new Promise((res) => {
+          const t0 = Date.now();
+          const iv = setInterval(() => {
+            if (reports[key]) { clearInterval(iv); res(false); }
+            else if (!lastLog && Date.now() - t0 > 90000) { clearInterval(iv); res(true); }
+            else if (lastLog && Date.now() - t0 > maxMs) { clearInterval(iv); res(false); }
+          }, 500);
+        });
+        if (!quiet) return reports[key] || null;
+      }
+      return null;
+    };
+    r1 = await launchUntil('1', '첫 실행', 6 * 60 * 1000);
     phase = '2';
     await new Promise((r) => setTimeout(r, 1000));
     try { simctl('terminate', d.udid, BUNDLE); } catch {}
     await new Promise((r) => setTimeout(r, 2000));
-    note('다시 켜기');
-    simctl('launch', d.udid, BUNDLE);
-    r2 = await waitReport('2', 4 * 60 * 1000);
+    r2 = await launchUntil('2', '다시 켜기', 4 * 60 * 1000);
     // 앱 폴더: 설정 파일은 있고, 비밀번호는 어디에도 평문으로 남지 않아야 한다 (키체인은 앱 폴더 밖)
     const box = simctl('get_app_container', d.udid, BUNDLE, 'data').trim();
     const settingsFile = ['Documents', 'Library'].map((p) => path.join(box, p, 'settings.json')).find((f) => fs.existsSync(f));

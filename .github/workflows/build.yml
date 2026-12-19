@@ -13,6 +13,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
+    # 안드로이드 릴리스(android-v*)가 발행될 때는 데스크톱을 빌드하지 않는다
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
     strategy:
       fail-fast: false
       matrix:

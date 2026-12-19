@@ -82,9 +82,8 @@ jobs:
         if: always()
         run: |
           [ -f device-screenshot.png ] || exit 0
-          convert device-screenshot.png -resize 50% -quality 70 device-screenshot.jpg
-          echo "=== IMG android.jpg $(wc -c < device-screenshot.jpg) ==="
-          base64 -w 120 device-screenshot.jpg | sed 's/^/IMG64 /'
+          echo "=== IMG android.png $(wc -c < device-screenshot.png) ==="
+          base64 -w 120 device-screenshot.png | sed 's/^/IMG64 /'
           echo "=== END ==="
       - uses: actions/upload-artifact@v4
         if: always()

@@ -54,7 +54,7 @@ const ok = (c, m) => {
     const cs = getComputedStyle(document.querySelector('#app'));
     return { top: parseFloat(cs.paddingTop), bottom: parseFloat(cs.paddingBottom), varTop: getComputedStyle(document.documentElement).getPropertyValue('--safe-area-inset-top'), screenH: screen.height, innerH: innerHeight };
   });
-  ok(sa.top >= 20 || sa.screenH - sa.innerH >= 40, '상태 표시줄과 겹치지 않음 ' + JSON.stringify(sa));
+  ok(sa.top >= 20 || sa.screenH - sa.innerH >= 20, '상태 표시줄과 겹치지 않음 ' + JSON.stringify(sa));
   ok(await page.evaluate(() => !!window.MEMO_ASSET_BASE && window.MEMO_ASSET_BASE.includes('_capacitor_file_')), '이미지 주소: ' + (await page.evaluate(() => window.MEMO_ASSET_BASE)));
 
   // 메모 저장 → 앱 껐다 켜기

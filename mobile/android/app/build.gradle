@@ -46,7 +46,8 @@ android {
         }
         release {
             signingConfig System.getenv('DM_KEYSTORE') ? signingConfigs.release : signingConfigs.shared
-            minifyEnabled true
+            // 코드 줄이기는 끈다: CI 에뮬레이터 시험을 통과한 것과 같은 코드가 나가도록
+            minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }

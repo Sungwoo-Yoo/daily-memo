@@ -1,0 +1,85 @@
+# 안드로이드 APK 를 릴리스 페이지에 올린다: android-v* 태그(예: android-v0.1.0)를 푸시하면
+# 정식 키(GitHub Secrets: DM_KEYSTORE_B64 · DM_KEYSTORE_PASSWORD · DM_KEY_ALIAS · DM_KEY_PASSWORD)로 서명해서 올린다.
+# 데스크톱 자동 업데이트가 이 릴리스를 최신으로 착각하지 않도록 "Latest" 로 표시하지 않는다.
+name: android-release
+on:
+  push:
+    tags: ['android-v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check secrets
+        env:
+          B64: ${{ secrets.DM_KEYSTORE_B64 }}
+          SP: ${{ secrets.DM_KEYSTORE_PASSWORD }}
+          KA: ${{ secrets.DM_KEY_ALIAS }}
+          KP: ${{ secrets.DM_KEY_PASSWORD }}
+        run: |
+          for v in B64 SP KA KP; do [ -n "${!v}" ] || { echo "::error::GitHub Secrets 에 서명 키가 없어요 ($v)"; exit 1; }; done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci --ignore-scripts
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - working-directory: mobile
+        run: |
+          npm ci
+          node build.mjs
+          npx cap sync android
+      - name: Version
+        run: |
+          V=${GITHUB_REF_NAME#android-v}
+          P=$(node -p "require('./mobile/package.json').version")
+          G=$(grep -oP 'versionName "\K[^"]+' mobile/android/app/build.gradle)
+          echo "tag $V / package.json $P / build.gradle $G"
+          [ "$V" = "$P" ] && [ "$V" = "$G" ] || { echo "::error::태그($V), mobile/package.json($P), build.gradle versionName($G) 이 같아야 해요"; exit 1; }
+          echo "V=$V" >> "$GITHUB_ENV"
+      - name: Build signed APK
+        working-directory: mobile/android
+        env:
+          B64: ${{ secrets.DM_KEYSTORE_B64 }}
+          DM_KEYSTORE_PASSWORD: ${{ secrets.DM_KEYSTORE_PASSWORD }}
+          DM_KEY_ALIAS: ${{ secrets.DM_KEY_ALIAS }}
+          DM_KEY_PASSWORD: ${{ secrets.DM_KEY_PASSWORD }}
+        run: |
+          export DM_KEYSTORE="$RUNNER_TEMP/release.p12"
+          echo "$B64" | base64 -d > "$DM_KEYSTORE"
+          ./gradlew --no-daemon assembleRelease
+          rm -f "$DM_KEYSTORE"
+      - name: Check APK
+        run: |
+          mkdir -p out
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk "out/DailyMemo-$V-android.apk"
+          A="out/DailyMemo-$V-android.apk"
+          BT=$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)
+          $BT/apksigner verify --print-certs "$A" | tee certs.txt
+          # 저장소에 공개된 시험용 키로 서명된 것이면 멈춘다
+          DBG=$(keytool -list -v -keystore mobile/android/app/debug.keystore -storepass android | grep -m1 'SHA256:' | awk '{print $2}' | tr -d ':' | tr 'A-F' 'a-f')
+          REL=$(grep -m1 'certificate SHA-256 digest' certs.txt | awk '{print $NF}')
+          echo "release cert $REL"
+          [ -n "$REL" ] && [ "$REL" != "$DBG" ] || { echo "::error::시험용 키로 서명됐어요"; exit 1; }
+          unzip -p "$A" assets/public/index.html | grep -q 'src="mobile.js"'
+          ! unzip -p "$A" assets/public/index.html | grep -q selftest
+          $BT/aapt2 dump badging "$A" | head -3
+          sha256sum "$A" | tee out/SHA256SUMS.txt
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES=.github/release-notes/${GITHUB_REF_NAME}.md
+          [ -f "$NOTES" ] || NOTES=/dev/null
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" out/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" out/* --title "Daily Memo 안드로이드 $V" --notes-file "$NOTES" --latest=false
+          fi

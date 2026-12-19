@@ -1,5 +1,5 @@
 // iOS 시뮬레이터에서 앱 시험 (CI: .github/workflows/mobile.yml 의 ios 작업, Mac 에서 실행)
-//   node test/ios-run.cjs <App.app 경로>     시뮬레이터에 설치 → 켜기 → 끄고 다시 켜기
+//   node test/ios-run.cjs <App.app 경로> [iphone|ipad]   시뮬레이터에 설치 → 켜기 → 끄고 다시 켜기
 //   node test/ios-run.cjs --web <www 주소>   (개발용) 같은 시험을 브라우저로
 // 앱 안의 test/ios-selftest.js 가 시험하고 결과를 여기(:18081)로 보낸다. WebDAV 서버는 :18080
 const http = require('http');
@@ -9,7 +9,9 @@ const { execFileSync } = require('child_process');
 
 const WEB = process.argv[2] === '--web';
 const TARGET = WEB ? process.argv[3] : process.argv[2];
+const KIND = (WEB ? process.argv[4] : process.argv[3]) || 'iphone';
 const BUNDLE = 'com.dailymemo.app';
+const SHOT = `ios-${KIND}.png`;
 if (!TARGET) throw new Error('App.app 경로 (또는 --web 주소) 가 필요해요');
 
 const lines = [];
@@ -18,7 +20,7 @@ const finish = (code, extra = []) => {
   const all = [...lines.filter((l) => !l.startsWith('…')), ...extra];
   const pass = all.filter((l) => l.startsWith('✓')).length;
   const fail = all.filter((l) => !l.startsWith('✓')).length + (code && !all.some((l) => !l.startsWith('✓')) ? 1 : 0);
-  console.log(`::${fail ? 'error' : 'notice'} title=ios ${pass} passed ${fail} failed::` + (all.join(' / ') || lines.join(' / ')));
+  console.log(`::${fail ? 'error' : 'notice'} title=ios-${KIND} ${pass} passed ${fail} failed::` + (all.join(' / ') || lines.join(' / ')));
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 };
@@ -90,8 +92,13 @@ function pickDevice() {
     .filter(([rt]) => /iOS/.test(rt))
     .sort(([a], [b]) => b.localeCompare(a, undefined, { numeric: true }))
     .flatMap(([rt, ds]) => ds.map((d) => ({ ...d, rt })));
-  const d = list.find((d) => d.state === 'Booted' && /iPhone/.test(d.name)) || list.find((d) => /^iPhone \d+( Pro)?$/.test(d.name)) || list.find((d) => /iPhone/.test(d.name));
-  if (!d) throw new Error('iPhone 시뮬레이터가 없어요');
+  // 아이패드는 mini 를 빼고 (세로 744pt 라 휴대폰 화면이 된다) Air → 기본 → Pro 순
+  const prefs = KIND === 'ipad'
+    ? [/^iPad Air/, /^iPad( \(|$)/, /^iPad Pro/]
+    : [/^iPhone \d+$/, /^iPhone \d+ Pro$/, /^iPhone/];
+  let d;
+  for (const re of prefs) if ((d = list.find((x) => re.test(x.name)))) break;
+  if (!d) throw new Error(KIND + ' 시뮬레이터가 없어요');
   return d;
 }
 
@@ -100,7 +107,7 @@ function pickDevice() {
   if (WEB) {
     const { chromium, devices } = require('playwright');
     const browser = await chromium.launch();
-    const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+    const ctx = await browser.newContext({ ...devices[KIND === 'ipad' ? 'iPad (gen 7)' : 'iPhone 13'] });
     let page = await ctx.newPage();
     page.on('console', (m) => m.type() === 'error' && console.log('  console', m.text()));
     await page.goto(TARGET);
@@ -110,7 +117,7 @@ function pickDevice() {
     page = await ctx.newPage();
     await page.goto(TARGET);
     r2 = await waitReport('2', 120000);
-    await page.screenshot({ path: 'ios-screenshot.png' });
+    await page.screenshot({ path: SHOT });
     await browser.close();
   } else {
     const d = pickDevice();
@@ -137,7 +144,9 @@ function pickDevice() {
     let leaked = '';
     try { leaked = execFileSync('grep', ['-rl', '-e', 'pw-secret', '-e', '같은비번', box], { encoding: 'utf8' }).trim(); } catch {}
     lines.push((leaked ? '✗ ' : '✓ ') + '앱 폴더에 비밀번호 평문 없음' + (leaked ? ': ' + leaked : ''));
-    try { simctl('io', d.udid, 'screenshot', 'ios-screenshot.png'); } catch {}
+    // 화면 캡처 (화면이 다 그려지도록 잠깐 기다린 뒤)
+    await new Promise((r) => setTimeout(r, 1500));
+    try { simctl('io', d.udid, 'screenshot', SHOT); note('캡처 ' + SHOT); } catch (e) { lines.push('✗ 캡처 실패: ' + e.message); }
     if (!r1 || !r2) {
       try {
         const log = execFileSync('xcrun', ['simctl', 'spawn', d.udid, 'log', 'show', '--last', '10m', '--style', 'compact', '--predicate', 'process == "App"'], { encoding: 'utf8', maxBuffer: 64 << 20 });

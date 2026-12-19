@@ -128,12 +128,28 @@ jobs:
           codesign -d --entitlements - "$A" 2>&1 | head -20 || true
       - name: Test tools
         run: mkdir -p /tmp/dt && cd /tmp/dt && npm init -y >/dev/null && npm i --no-audit --no-fund webdav-server@2
-      - name: Simulator test
+      - name: iPhone test
         timeout-minutes: 15
-        run: NODE_PATH=/tmp/dt/node_modules node mobile/test/ios-run.cjs "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
+        run: NODE_PATH=/tmp/dt/node_modules node mobile/test/ios-run.cjs "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app" iphone
+      - name: iPad test
+        if: always()
+        timeout-minutes: 15
+        run: NODE_PATH=/tmp/dt/node_modules node mobile/test/ios-run.cjs "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app" ipad
+      # 캡처를 작게 줄여 로그에도 남긴다 (Artifacts 를 받기 어려울 때 로그에서 꺼내 볼 수 있게)
+      - name: Screenshots
+        if: always()
+        shell: bash
+        run: |
+          for f in ios-*.png; do
+            [ -f "$f" ] || continue
+            sips -Z 1400 -s format jpeg -s formatOptions 70 "$f" --out "${f%.png}.jpg" >/dev/null
+            echo "=== IMG ${f%.png}.jpg $(wc -c < "${f%.png}.jpg") ==="
+            base64 -i "${f%.png}.jpg" | fold -w 120 | sed 's/^/IMG64 /'
+            echo "=== END ==="
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ios-test
-          path: ios-screenshot.png
+          path: ios-*.png
           if-no-files-found: ignore

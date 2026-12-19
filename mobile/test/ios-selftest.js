@@ -29,6 +29,14 @@
     if (phase === '1') {
       ok(window.api.platform === 'ios' && document.body.classList.contains('is-mobile'), '앱 시작 (ios)');
       ok(!!window.MEMO_ASSET_BASE && window.MEMO_ASSET_BASE.includes('_capacitor_file_'), '이미지 주소: ' + window.MEMO_ASSET_BASE);
+      // 화면 배치: 761px 이상(아이패드)은 사이드바와 편집기가 나란히, 그보다 좁으면 서랍 메뉴
+      const wide = innerWidth > 760;
+      const sb = document.querySelector('#sidebar').getBoundingClientRect();
+      const edr = document.querySelector('#editor').getBoundingClientRect();
+      const drawerBtn = getComputedStyle(document.querySelector('#btn-drawer')).display !== 'none';
+      ok(wide ? !drawerBtn && sb.width > 150 && sb.left >= 0 && edr.left >= sb.right - 1 : drawerBtn && sb.right <= 1,
+        `화면 배치 ${innerWidth}×${innerHeight}: ${wide ? '사이드바 나란히' : '서랍 메뉴'}`);
+      ok(document.documentElement.scrollWidth <= innerWidth + 1, '가로로 넘치는 화면 없음 (' + document.documentElement.scrollWidth + ')');
 
       const ed = document.querySelector('#editor');
       ed.focus();

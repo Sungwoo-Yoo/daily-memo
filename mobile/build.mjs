@@ -33,6 +33,12 @@ html = html.replace('<link rel="stylesheet" href="styles.css" />', '<link rel="s
 const firstScript = html.indexOf('<script');
 if (firstScript < 0) throw new Error('index.html 에 script 가 없어요');
 html = html.slice(0, firstScript) + '<script src="mobile.js"></script>\n' + html.slice(firstScript);
+// CI 의 iOS 시뮬레이터 시험용 묶음에만 (test/ios-selftest.js)
+if (process.env.DM_SELFTEST) {
+  fs.copyFileSync(path.join(here, 'test', 'ios-selftest.js'), path.join(OUT, 'selftest.js'));
+  html = html.replace('</body>', '<script src="selftest.js"></script>\n</body>');
+  if (!html.includes('selftest.js')) throw new Error('index.html 에 </body> 가 없어요');
+}
 fs.writeFileSync(path.join(OUT, 'index.html'), html);
 
 // 3) mobile.js: lib/*.js(데스크톱과 같은 저장·동기화 코드)를 Node 대신 휴대폰 기능으로 돌린다

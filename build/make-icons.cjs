@@ -16,6 +16,8 @@ const ART = `
 const centered = (s) => `<g transform="translate(32 32) scale(${s}) translate(-33.5 -34)">${ART}</g>`;
 const svg = (body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${body}</svg>`;
 
+// iOS 앱 아이콘: 모서리는 iOS 가 깎으므로 꽉 찬 사각형, 투명 채널 없이
+const iosIcon = svg(`<rect width="64" height="64" fill="${BRAND}"/>${centered(1)}`);
 const square = svg(`<rect width="64" height="64" rx="15" fill="${BRAND}"/>${centered(1)}`);
 const round = svg(`<circle cx="32" cy="32" r="32" fill="${BRAND}"/>${centered(0.82)}`);
 // 적응형 아이콘 앞면: 108dp 중 가운데 66dp 안전 영역에 들어가게
@@ -48,6 +50,10 @@ for (const [d, k] of Object.entries({ mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, x
   jobs.push([`${RES}/mipmap-${d}/ic_launcher_round.png`, round, 48 * k]);
   jobs.push([`${RES}/mipmap-${d}/ic_launcher_foreground.png`, fg, 108 * k]);
 }
+const IOS = 'mobile/ios/App/App/Assets.xcassets';
+jobs.push([`${IOS}/AppIcon.appiconset/AppIcon-512@2x.png`, iosIcon, 1024, 'opaque']);
+for (const f of ['splash-2732x2732.png', 'splash-2732x2732-1.png', 'splash-2732x2732-2.png'])
+  jobs.push([`${IOS}/Splash.imageset/${f}`, null, [2732, 2732], 'opaque']);
 const splashDir = path.join(ROOT, RES);
 if (fs.existsSync(splashDir)) {
   for (const dir of fs.readdirSync(splashDir).filter((d) => d.startsWith('drawable'))) {
@@ -58,15 +64,52 @@ if (fs.existsSync(splashDir)) {
   }
 }
 
+// 투명 채널 없는 RGB PNG (App Store 는 아이콘에 투명 채널이 있으면 받지 않는다)
+function rgbPng(w, h, rgba) {
+  const zlib = require('zlib');
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    raw[y * (w * 3 + 1)] = 0;
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 3, o = y * (w * 3 + 1) + 1 + x * 3;
+      raw[o] = rgba[i]; raw[o + 1] = rgba[i + 1]; raw[o + 2] = rgba[i + 2];
+    }
+  }
+  const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (b) => { let c = 0xffffffff; for (const v of b) c = crcT[(c ^ v) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
+}
+
 (async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage();
-  for (const [out, src, size] of jobs) {
+  for (const [out, src, size, mode] of jobs) {
     const file = path.join(ROOT, out);
     if (!fs.existsSync(path.dirname(file))) continue;
     if (!size) { fs.writeFileSync(file, src + '\n'); continue; }
     const [w, h] = Array.isArray(size) ? size : [size, size];
     const body = src ? src.replace('<svg ', `<svg width="${w}" height="${h}" `) : splash(w, h);
+    if (mode === 'opaque') {
+      const rgba = await page.evaluate(async ({ body, w, h }) => {
+        const img = new Image();
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(body);
+        await img.decode();
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h);
+        // 큰 그림(2732²)도 넘길 수 있게 RGB 만 골라 base64 로
+        const d = g.getImageData(0, 0, w, h).data;
+        const rgb = new Uint8Array(w * h * 3);
+        for (let i = 0, o = 0; i < d.length; i += 4) { rgb[o++] = d[i]; rgb[o++] = d[i + 1]; rgb[o++] = d[i + 2]; }
+        let bin = '';
+        for (let i = 0; i < rgb.length; i += 0x8000) bin += String.fromCharCode.apply(null, rgb.subarray(i, i + 0x8000));
+        return btoa(bin);
+      }, { body: body.includes('xmlns') ? body : body.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), w, h });
+      fs.writeFileSync(file, rgbPng(w, h, Buffer.from(rgba, 'base64')));
+      console.log(out, `${w}x${h} (RGB)`);
+      continue;
+    }
     await page.setViewportSize({ width: w, height: h });
     await page.setContent(`<html><body style="margin:0;background:transparent">${body}</body></html>`);
     fs.writeFileSync(file, await page.screenshot({ omitBackground: true, clip: { x: 0, y: 0, width: w, height: h } }));

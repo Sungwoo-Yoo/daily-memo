@@ -1,0 +1,151 @@
+// iOS 시뮬레이터에서 앱 시험 (CI: .github/workflows/mobile.yml 의 ios 작업, Mac 에서 실행)
+//   node test/ios-run.cjs <App.app 경로>     시뮬레이터에 설치 → 켜기 → 끄고 다시 켜기
+//   node test/ios-run.cjs --web <www 주소>   (개발용) 같은 시험을 브라우저로
+// 앱 안의 test/ios-selftest.js 가 시험하고 결과를 여기(:18081)로 보낸다. WebDAV 서버는 :18080
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { execFileSync } = require('child_process');
+
+const WEB = process.argv[2] === '--web';
+const TARGET = WEB ? process.argv[3] : process.argv[2];
+const BUNDLE = 'com.dailymemo.app';
+if (!TARGET) throw new Error('App.app 경로 (또는 --web 주소) 가 필요해요');
+
+const lines = [];
+const note = (m) => { lines.push('… ' + m); console.log('…', m); };
+const finish = (code, extra = []) => {
+  const all = [...lines.filter((l) => !l.startsWith('…')), ...extra];
+  const pass = all.filter((l) => l.startsWith('✓')).length;
+  const fail = all.filter((l) => !l.startsWith('✓')).length + (code && !all.some((l) => !l.startsWith('✓')) ? 1 : 0);
+  console.log(`::${fail ? 'error' : 'notice'} title=ios ${pass} passed ${fail} failed::` + (all.join(' / ') || lines.join(' / ')));
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+};
+setTimeout(() => { lines.push('✗ 시간 초과 (10분)'); finish(1); }, 10 * 60 * 1000).unref();
+
+// ---------------------------------------------------------------- WebDAV (+ 브라우저 시험이면 CORS 를 붙이는 앞단)
+const { v2: webdav } = require('webdav-server');
+const um = new webdav.SimpleUserManager();
+const user = um.addUser('me', 'pw-secret', false);
+const pm = new webdav.SimplePathPrivilegeManager();
+pm.setRights(user, '/', ['all']);
+const DAV_PORT = WEB ? 18079 : 18080;
+const dav = new webdav.WebDAVServer({ port: DAV_PORT, hostname: '127.0.0.1', httpAuthentication: new webdav.HTTPBasicAuthentication(um, 'r'), privilegeManager: pm });
+dav.start(() => {});
+const cors = (res) => {
+  res.setHeader('access-control-allow-origin', '*');
+  res.setHeader('access-control-allow-headers', '*');
+  res.setHeader('access-control-allow-methods', 'GET,PUT,POST,DELETE,PROPFIND,MKCOL,MOVE,COPY,OPTIONS,HEAD');
+  res.setHeader('access-control-expose-headers', '*');
+};
+if (WEB) {
+  http.createServer((req, res) => {
+    if (req.method === 'OPTIONS') { cors(res); res.writeHead(204); return res.end(); }
+    const up = http.request({ host: '127.0.0.1', port: DAV_PORT, path: req.url, method: req.method, headers: req.headers }, (u) => {
+      const h = Object.fromEntries(Object.entries(u.headers).filter(([k]) => !k.startsWith('access-control-') && k !== 'www-authenticate'));
+      cors(res);
+      res.writeHead(u.statusCode, h);
+      u.pipe(res);
+    });
+    req.pipe(up);
+  }).listen(18080, '127.0.0.1');
+}
+
+// ---------------------------------------------------------------- 결과 받는 곳
+let phase = '1';
+const waiters = {};
+const reports = {};
+http.createServer((req, res) => {
+  cors(res);
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+  if (req.url === '/phase') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end(phase); }
+  if (req.url === '/report' && req.method === 'POST') {
+    let b = '';
+    req.on('data', (d) => (b += d));
+    req.on('end', () => {
+      res.writeHead(204); res.end();
+      try {
+        const r = JSON.parse(b);
+        reports[r.phase] = r;
+        console.log('  보고', r.phase, r.results.join(' | '));
+        if (waiters[r.phase]) waiters[r.phase](r);
+      } catch (e) { console.log('  잘못된 보고', b.slice(0, 200)); }
+    });
+    return;
+  }
+  res.writeHead(404); res.end();
+}).listen(18081, '127.0.0.1');
+const waitReport = (p, ms) => new Promise((res) => {
+  if (reports[p]) return res(reports[p]);
+  waiters[p] = res;
+  setTimeout(() => res(null), ms);
+});
+
+// ---------------------------------------------------------------- 시뮬레이터
+const simctl = (...a) => execFileSync('xcrun', ['simctl', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+function pickDevice() {
+  const all = JSON.parse(simctl('list', 'devices', 'available', '-j')).devices;
+  const list = Object.entries(all)
+    .filter(([rt]) => /iOS/.test(rt))
+    .sort(([a], [b]) => b.localeCompare(a, undefined, { numeric: true }))
+    .flatMap(([rt, ds]) => ds.map((d) => ({ ...d, rt })));
+  const d = list.find((d) => d.state === 'Booted' && /iPhone/.test(d.name)) || list.find((d) => /^iPhone \d+( Pro)?$/.test(d.name)) || list.find((d) => /iPhone/.test(d.name));
+  if (!d) throw new Error('iPhone 시뮬레이터가 없어요');
+  return d;
+}
+
+(async () => {
+  let r1, r2;
+  if (WEB) {
+    const { chromium, devices } = require('playwright');
+    const browser = await chromium.launch();
+    const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+    let page = await ctx.newPage();
+    page.on('console', (m) => m.type() === 'error' && console.log('  console', m.text()));
+    await page.goto(TARGET);
+    r1 = await waitReport('1', 120000);
+    phase = '2';
+    await page.close();
+    page = await ctx.newPage();
+    await page.goto(TARGET);
+    r2 = await waitReport('2', 120000);
+    await page.screenshot({ path: 'ios-screenshot.png' });
+    await browser.close();
+  } else {
+    const d = pickDevice();
+    note(`시뮬레이터 ${d.name} (${d.rt.split('.').pop()})`);
+    if (d.state !== 'Booted') simctl('boot', d.udid);
+    simctl('bootstatus', d.udid, '-b');
+    note('설치');
+    simctl('install', d.udid, TARGET);
+    simctl('launch', d.udid, BUNDLE);
+    note('첫 실행');
+    r1 = await waitReport('1', 4 * 60 * 1000);
+    phase = '2';
+    await new Promise((r) => setTimeout(r, 1000));
+    try { simctl('terminate', d.udid, BUNDLE); } catch {}
+    await new Promise((r) => setTimeout(r, 2000));
+    note('다시 켜기');
+    simctl('launch', d.udid, BUNDLE);
+    r2 = await waitReport('2', 3 * 60 * 1000);
+    // 앱 폴더: 설정 파일은 있고, 비밀번호는 어디에도 평문으로 남지 않아야 한다 (키체인은 앱 폴더 밖)
+    const box = simctl('get_app_container', d.udid, BUNDLE, 'data').trim();
+    const settingsFile = ['Documents', 'Library'].map((p) => path.join(box, p, 'settings.json')).find((f) => fs.existsSync(f));
+    const raw = settingsFile ? fs.readFileSync(settingsFile, 'utf8') : '';
+    lines.push((raw.includes('"webdav"') && !raw.includes('pw-secret') && !raw.includes('같은비번') ? '✓ ' : '✗ ') + 'settings.json 에 비밀번호 없음 (' + (settingsFile ? path.relative(box, settingsFile) : '파일 없음') + ')');
+    let leaked = '';
+    try { leaked = execFileSync('grep', ['-rl', '-e', 'pw-secret', '-e', '같은비번', box], { encoding: 'utf8' }).trim(); } catch {}
+    lines.push((leaked ? '✗ ' : '✓ ') + '앱 폴더에 비밀번호 평문 없음' + (leaked ? ': ' + leaked : ''));
+    try { simctl('io', d.udid, 'screenshot', 'ios-screenshot.png'); } catch {}
+    if (!r1 || !r2) {
+      try {
+        const log = execFileSync('xcrun', ['simctl', 'spawn', d.udid, 'log', 'show', '--last', '10m', '--style', 'compact', '--predicate', 'process == "App"'], { encoding: 'utf8', maxBuffer: 64 << 20 });
+        console.log(log.split('\n').slice(-80).join('\n'));
+      } catch {}
+    }
+  }
+  lines.unshift(...(r1 ? r1.results : ['✗ 첫 실행 보고가 오지 않음']));
+  lines.splice(r1 ? r1.results.length : 1, 0, ...(r2 ? r2.results : ['✗ 다시 켠 뒤 보고가 오지 않음']));
+  finish(0);
+})().catch((e) => { lines.push('✗ ' + (e.stack || e.message).split('\n').slice(0, 3).join(' | ')); finish(1); });

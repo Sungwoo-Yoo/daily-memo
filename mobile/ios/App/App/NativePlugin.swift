@@ -1,0 +1,138 @@
+// 휴대폰 기본 기능 (Android 의 NativePlugin.java 와 같은 API, JS 쪽: mobile/src/native.js)
+//  - request: WKWebView 의 fetch 는 CORS 에 막히고 WebDAV 의 PROPFIND/MKCOL 도 못 보낸다 → 기기에서 직접 HTTP
+//  - secure*: 비밀번호·로그인 토큰은 iOS 키체인(이 기기에서만, 잠금 해제 후 읽기)에 둔다
+import Foundation
+import Capacitor
+import Security
+
+@objc(DailyMemoNativePlugin)
+public class DailyMemoNativePlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "DailyMemoNativePlugin"
+    public let jsName = "DailyMemoNative"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "request", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "secureGet", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "secureSet", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "secureRemove", returnType: CAPPluginReturnPromise),
+    ]
+
+    // 쿠키·캐시를 남기지 않는 세션 (WebDAV 응답이 캐시되면 동기화가 어긋난다)
+    private lazy var session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.httpCookieStorage = nil
+        c.httpShouldSetCookies = false
+        c.urlCache = nil
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        c.timeoutIntervalForRequest = 60
+        c.timeoutIntervalForResource = 300
+        return URLSession(configuration: c)
+    }()
+
+    @objc func request(_ call: CAPPluginCall) {
+        guard let s = call.getString("url"), let url = URL(string: s) else {
+            call.reject("url 이 없습니다")
+            return
+        }
+        let method = (call.getString("method") ?? "GET").uppercased()
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.timeoutInterval = Double(call.getInt("timeoutMs") ?? 60000) / 1000
+        for (k, v) in call.getObject("headers") ?? [:] {
+            if let v = v as? String { req.setValue(v, forHTTPHeaderField: k) }
+        }
+        if method != "GET" && method != "HEAD" {
+            if let b = call.getString("body") {
+                guard let d = Data(base64Encoded: b) else {
+                    call.reject("body 가 base64 가 아닙니다")
+                    return
+                }
+                req.httpBody = d
+            } else if ["POST", "PUT", "PATCH", "PROPPATCH", "REPORT"].contains(method) {
+                req.httpBody = Data()
+            }
+        }
+        session.dataTask(with: req) { data, resp, err in
+            if let err = err {
+                call.reject(err.localizedDescription, "NETWORK")
+                return
+            }
+            guard let h = resp as? HTTPURLResponse else {
+                call.reject("응답이 없습니다", "NETWORK")
+                return
+            }
+            var headers = JSObject()
+            for (k, v) in h.allHeaderFields {
+                headers[String(describing: k).lowercased()] = String(describing: v)
+            }
+            call.resolve([
+                "status": h.statusCode,
+                "headers": headers,
+                "body": (data ?? Data()).base64EncodedString(),
+            ])
+        }.resume()
+    }
+
+    // ---------------------------------------------------------------- 보안 저장소 (키체인)
+    private let service = "com.dailymemo.app.secure"
+
+    private func query(_ key: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key,
+        ]
+    }
+
+    @objc func secureSet(_ call: CAPPluginCall) {
+        guard let key = call.getString("key"), !key.isEmpty else {
+            call.reject("key 가 없습니다")
+            return
+        }
+        let value = call.getString("value") ?? ""
+        SecItemDelete(query(key) as CFDictionary)
+        if value.isEmpty {
+            call.resolve()
+            return
+        }
+        var add = query(key)
+        add[kSecValueData as String] = Data(value.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let status = SecItemAdd(add as CFDictionary, nil)
+        if status == errSecSuccess {
+            call.resolve()
+        } else {
+            call.reject("키체인에 저장하지 못했어요 (\(status))")
+        }
+    }
+
+    @objc func secureGet(_ call: CAPPluginCall) {
+        guard let key = call.getString("key"), !key.isEmpty else {
+            call.reject("key 가 없습니다")
+            return
+        }
+        var q = query(key)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(q as CFDictionary, &item)
+        if status == errSecSuccess, let d = item as? Data, let s = String(data: d, encoding: .utf8) {
+            call.resolve(["value": s])
+        } else {
+            call.resolve(["value": ""])
+        }
+    }
+
+    @objc func secureRemove(_ call: CAPPluginCall) {
+        if let key = call.getString("key"), !key.isEmpty {
+            SecItemDelete(query(key) as CFDictionary)
+        }
+        call.resolve()
+    }
+}
+
+// 앱 화면: Capacitor 화면에 위 플러그인을 붙인다 (CapacitorView.swift 가 이걸 띄운다)
+class MainViewController: CAPBridgeViewController {
+    override open func capacitorDidLoad() {
+        bridge?.registerPluginInstance(DailyMemoNativePlugin())
+    }
+}

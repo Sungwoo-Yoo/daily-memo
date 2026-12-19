@@ -1,7 +1,7 @@
-// 휴대폰 기본 기능 연결 (Android: android/app/src/main/java/.../NativePlugin.java)
+// 휴대폰 기본 기능 연결 (Android: android/app/src/main/java/.../NativePlugin.java, iOS: ios/App/App/NativePlugin.swift)
 //  - request: WebView 의 fetch 는 다른 서버로 보낼 때 CORS 에 막히고, WebDAV 의 PROPFIND/MKCOL 도 못 보낸다
 //            → 기기에서 직접 HTTP 요청을 보낸다
-//  - secure*: 비밀번호·로그인 토큰은 기기의 보안 저장소(Android Keystore 로 암호화)에 둔다
+//  - secure*: 비밀번호·로그인 토큰은 기기의 보안 저장소(Android Keystore 로 암호화 / iOS 키체인)에 둔다
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Buffer } from 'buffer';
 

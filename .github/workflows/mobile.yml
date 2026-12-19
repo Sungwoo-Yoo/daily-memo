@@ -1,4 +1,4 @@
-# 휴대폰 앱 빌드 (Capacitor). Actions → 실행 결과 → Artifacts 에서 APK 를 받는다.
+# 휴대폰 앱 빌드 (Capacitor). Android: Actions → 실행 결과 → Artifacts 에서 APK. iOS: 시뮬레이터 빌드·시험.
 name: mobile
 on:
   workflow_dispatch:
@@ -83,4 +83,57 @@ jobs:
         with:
           name: device-test
           path: device-screenshot.png
+          if-no-files-found: ignore
+
+  # iPhone · iPad: 시뮬레이터용으로 빌드하고, 앱 안의 시험(test/ios-selftest.js)을 돌린다
+  # (실제 기기 설치·App Store 용 빌드는 Apple 개발자 계정의 서명이 있어야 한다)
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - working-directory: mobile
+        run: |
+          npm ci
+          DM_SELFTEST=1 node build.mjs
+          npx cap sync ios
+      - name: Xcode
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes | grep -i ios
+      - name: Build (simulator)
+        shell: bash
+        working-directory: mobile/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            build > "$RUNNER_TEMP/xcodebuild.log" 2>&1 || { grep -E 'error:|warning: .*Swift' "$RUNNER_TEMP/xcodebuild.log" | head -40; tail -60 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
+          tail -3 "$RUNNER_TEMP/xcodebuild.log"
+      - name: Check app
+        shell: bash
+        run: |
+          A="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
+          ls "$A"
+          test -f "$A/public/index.html" && grep -q 'src="mobile.js"' "$A/public/index.html"
+          grep -rlaq DailyMemoNative "$A" && echo 'plugin OK'
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleShortVersionString' "$A/Info.plist"
+          codesign -d --entitlements - "$A" 2>&1 | head -20 || true
+      - name: Test tools
+        run: mkdir -p /tmp/dt && cd /tmp/dt && npm init -y >/dev/null && npm i --no-audit --no-fund webdav-server@2
+      - name: Simulator test
+        timeout-minutes: 15
+        run: NODE_PATH=/tmp/dt/node_modules node mobile/test/ios-run.cjs "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-test
+          path: ios-screenshot.png
           if-no-files-found: ignore

@@ -1,0 +1,79 @@
+// iOS 시뮬레이터 시험 (CI 전용 묶음에만 들어간다: DM_SELFTEST=1 node build.mjs)
+// 앱 안에서 직접 시험하고, 결과는 Mac 쪽 test/ios-run.cjs 로 보낸다 (시뮬레이터는 Mac 의 localhost 를 같이 쓴다)
+(async () => {
+  const HOST = 'http://localhost:18081';
+  const DAV = 'http://localhost:18080/';
+  const results = [];
+  const ok = (c, m) => results.push((c ? '✓ ' : '✗ ') + m);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const waitFor = async (fn, ms) => {
+    const t = Date.now();
+    while (Date.now() - t < ms) {
+      try { if (await fn()) return true; } catch {}
+      await sleep(250);
+    }
+    return false;
+  };
+  window.addEventListener('error', (e) => results.push('pageerror: ' + e.message));
+  const send = (phase, extra = {}) =>
+    fetch(HOST + '/report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phase, results, ...extra }) }).catch(() => {});
+
+  let phase = '1';
+  try {
+    phase = (await (await fetch(HOST + '/phase')).text()).trim() || '1';
+  } catch (e) {
+    results.push('✗ 시험 서버에 연결 못 함: ' + (e && e.message));
+  }
+  try {
+    await waitFor(() => window.api && /일/.test((document.querySelector('#note-title') || {}).textContent || ''), 60000);
+    if (phase === '1') {
+      ok(window.api.platform === 'ios' && document.body.classList.contains('is-mobile'), '앱 시작 (ios)');
+      ok(!!window.MEMO_ASSET_BASE && window.MEMO_ASSET_BASE.includes('_capacitor_file_'), '이미지 주소: ' + window.MEMO_ASSET_BASE);
+
+      const ed = document.querySelector('#editor');
+      ed.focus();
+      const range = document.createRange();
+      range.selectNodeContents(ed);
+      range.collapse(false);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      document.execCommand('insertText', false, '시뮬레이터에서 쓴 메모');
+      ok(await waitFor(() => /저장됨/.test(document.querySelector('#save-state').textContent), 8000), '자동 저장');
+
+      const c = document.createElement('canvas');
+      c.width = 40; c.height = 30;
+      const g = c.getContext('2d');
+      g.fillStyle = '#d0542a';
+      g.fillRect(0, 0, 40, 30);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+      const name = await window.api.saveAsset(new Uint8Array(await blob.arrayBuffer()), 'png');
+      const w = await new Promise((res) => { const i = new Image(); i.onload = () => res(i.naturalWidth); i.onerror = () => res(-1); i.src = window.MEMO_ASSET_BASE + name; });
+      ok(w === 40, '첨부 이미지 표시 (' + w + ')');
+
+      const cfg = { enabled: true, type: 'webdav', webdav: { url: DAV, username: 'me', password: 'pw-secret' }, encryption: { enabled: true, passphrase: '같은비번' }, intervalMin: 5 };
+      const r = await new Promise((res) => {
+        window.api.sync.onStatus((s) => s.state !== 'syncing' && res(s));
+        window.api.settings.set({ sync: cfg });
+        setTimeout(() => res({ error: 'timeout' }), 60000);
+      });
+      ok(r && !r.error && r.pushed >= 2, 'WebDAV 동기화 (기기 HTTP) ' + JSON.stringify(r && { pushed: r.pushed, pulled: r.pulled, error: r.error }));
+      const t = await window.api.sync.test({ type: 'webdav', webdav: { url: DAV, username: 'me', password: 'wrong' } });
+      ok(t && !t.ok && /인증|401/.test(t.error || ''), '틀린 비밀번호는 거절: ' + (t && t.error));
+      await window.api.sync.now();
+      await sleep(1500);
+      await send('1', { next: 'restart' });
+    } else {
+      await waitFor(() => /시뮬레이터에서 쓴 메모/.test(document.querySelector('#editor').textContent), 20000);
+      ok(document.querySelector('#editor').textContent.includes('시뮬레이터에서 쓴 메모'), '앱을 다시 켜도 메모 유지');
+      const s = await window.api.settings.get();
+      ok(s.sync.enabled && s.sync.webdav.password === 'pw-secret' && s.sync.encryption.passphrase === '같은비번', '키체인의 비밀번호 유지');
+      await waitFor(() => window.__dm && window.__dm.syncHistory.length > 0, 60000);
+      const r2 = window.__dm.syncHistory[0];
+      ok(r2 && !r2.error && r2.pushed === 0 && r2.pulled === 0, '다시 켠 뒤 동기화: 바뀐 것 없음 ' + JSON.stringify(r2 && { pushed: r2.pushed, pulled: r2.pulled, error: r2.error }));
+      await send('2', { done: true });
+    }
+  } catch (e) {
+    results.push('✗ 시험 중 오류: ' + ((e && e.stack) || e));
+    await send(phase, { crashed: true });
+  }
+})();

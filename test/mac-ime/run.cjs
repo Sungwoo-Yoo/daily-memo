@@ -92,11 +92,23 @@ const davPut = (rel, body) => fetch(DAV + rel, { method: 'PUT', headers: { autho
         for (const ty of ['keydown', 'keyup', 'compositionstart', 'compositionupdate', 'compositionend', 'beforeinput', 'input']) document.addEventListener(ty, rec, true);
       });
     }
+    await page.evaluate(() => (window.__before = 1));
     await click(0);
     ime('type', 'dkssud');
     ime('key', 'space');
     await sleep(800);
-    console.log('  첫 입력:', JSON.stringify((await lines())[0]));
+    // 앱이 깨진 입력기를 알아채면 화면을 새로 불러온다 → 다시 준비될 때까지 기다린다
+    let reloaded = false;
+    for (let k = 0; k < 20; k++) {
+      try {
+        await page.waitForSelector('#editor', { timeout: 5000 });
+        reloaded = await page.evaluate(() => !window.__before);
+        break;
+      } catch { await sleep(500); }
+    }
+    if (reloaded) await sleep(2500);
+    console.log('  첫 입력:', JSON.stringify((await lines())[0]), reloaded ? '(앱이 입력기 어긋남을 알아채고 화면을 새로 불러옴)' : '(새로 고침 없음)');
+    if (reloaded) console.log('  새로 고침 뒤 커서:', await page.evaluate(() => { const s = getSelection(); return document.activeElement.id + ' ' + JSON.stringify((s.anchorNode || {}).textContent || '') + ' @' + s.anchorOffset; }));
     if (process.env.EVLOG === '1') for (const e of await page.evaluate(() => window.__ev)) console.log('    ev', JSON.stringify(e));
     await setLines(['하나', '둘', '셋']);
     await sleep(500);

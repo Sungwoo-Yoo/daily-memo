@@ -1,4 +1,4 @@
-# 맥 한글 입력 재현 시험: 깨진 상태(켠 뒤 첫 한글을 받은 앱)와 정상 상태의 입력 이벤트 비교
+# 맥 한글 입력 재현 시험: 컴퓨터를 켠 뒤 처음 한글을 받은 앱(깨진 상태)에서도 앱이 스스로 회복하는지
 name: mac-ime
 on:
   push:
@@ -7,7 +7,7 @@ on:
 jobs:
   ime:
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,11 +20,16 @@ jobs:
       - run: npm ci
       - name: Test
         run: |
-          export NODE_PATH=/tmp/pw/node_modules WARMUP=1 EVLOG=1
+          export NODE_PATH=/tmp/pw/node_modules WARMUP=1
           /tmp/ime korean >/dev/null
           for i in 1 2; do
-            echo "--- 실행 $i"
-            npx electron test/mac-ime/plain.cjs --remote-debugging-port=9333 > /tmp/plain.log 2>&1 &
-            CASES='^없음$' node test/mac-ime/run.cjs "ev$i" 1 | grep -v '^입력기'
+            echo "--- 앱 실행 $i ($([ $i = 1 ] && echo '켠 뒤 첫 한글: 깨진 상태' || echo '두 번째: 정상 상태'))"
+            npx electron . --remote-debugging-port=9333 > /tmp/app$i.log 2>&1 &
+            node test/mac-ime/run.cjs "app$i" 3 | grep -v '^입력기'
             pkill -f Electron || true; sleep 3
           done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ime
+          path: /tmp/ime-*

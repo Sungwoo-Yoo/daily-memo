@@ -1,6 +1,6 @@
 # 맥 한글 입력 재현 시험 (실제 두벌식 입력기 + 실제 키 입력/클릭)
-#  - plain: 앱 코드 없는 contenteditable (크롬과 같은 기본 동작) — 비교 기준
-#  - app:   Daily Memo 편집기
+#  variant: old = 지금 배포된 우회 코드(1.1.8), A/B = 고친 방식 후보
+#  mode:    plain-ui = 앱 그대로, reload = 화면 새로 불러오기, sync = 실제 WebDAV 동기화 켬, fresh = 앱을 새로 켜자마자 첫 클릭 (5번)
 name: mac-ime
 on:
   push:
@@ -9,43 +9,50 @@ on:
 jobs:
   ime:
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { variant: old, mode: reload }
+          - { variant: old, mode: sync }
+          - { variant: old, mode: fresh }
+          - { variant: A, mode: plain-ui }
+          - { variant: A, mode: sync }
+          - { variant: A, mode: fresh }
+          - { variant: B, mode: sync }
+          - { variant: B, mode: fresh }
+    name: ${{ matrix.variant }}-${{ matrix.mode }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - name: Tools
         run: |
-          sw_vers
           swiftc -O test/mac-ime/ime.swift -o /tmp/ime
           /tmp/ime trusted
           mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core@1 webdav-server@2
       - run: npm ci
-      - name: probe (입력기 적용 방법 찾기)
-        if: false
-        run: |
-          /tmp/ime korean; sleep 2; /tmp/ime current
-          npx electron test/mac-ime/plain.cjs --remote-debugging-port=9333 > /tmp/plain.log 2>&1 &
-          sleep 5
-          NODE_PATH=/tmp/pw/node_modules node test/mac-ime/probe.cjs
-          pkill -f "Electron" || true; sleep 2
-      - name: plain (기준)
-        if: false
+      - run: python3 test/mac-ime/variant.py ${{ matrix.variant }}
+      - name: Test
+        env:
+          MODE: ${{ matrix.mode }}
         run: |
           /tmp/ime korean >/dev/null; sleep 1
-          npx electron test/mac-ime/plain.cjs --remote-debugging-port=9333 > /tmp/plain.log 2>&1 &
-          NODE_PATH=/tmp/pw/node_modules node test/mac-ime/run.cjs plain 4
-          pkill -f "Electron" || true; sleep 2
-      - name: app (Daily Memo)
-        if: always()
-        run: |
-          /tmp/ime korean >/dev/null; sleep 1
-          npx electron . --remote-debugging-port=9333 > /tmp/app.log 2>&1 &
-          SYNC=1 NODE_PATH=/tmp/pw/node_modules node test/mac-ime/run.cjs app 8
-          pkill -f "Electron" || true; sleep 2
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ime
-          path: /tmp/ime-*
+          export NODE_PATH=/tmp/pw/node_modules
+          if [ "$MODE" = fresh ]; then
+            for i in 1 2 3 4 5; do
+              npx electron . --remote-debugging-port=9333 > /tmp/app.log 2>&1 &
+              CASES='^조합 끝난 뒤 클릭$' node test/mac-ime/run.cjs "fresh$i" 1
+              pkill -f "Electron" || true; sleep 3
+            done
+          else
+            npx electron . --remote-debugging-port=9333 > /tmp/app.log 2>&1 &
+            if [ "$MODE" = sync ]; then export SYNC=1; fi
+            if [ "$MODE" = reload ]; then export RELOAD=1; fi
+            node test/mac-ime/run.cjs "${{ matrix.variant }}-$MODE" 5
+            pkill -f "Electron" || true
+          fi

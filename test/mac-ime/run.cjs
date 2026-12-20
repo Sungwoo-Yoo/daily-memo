@@ -68,6 +68,11 @@ const davPut = (rel, body) => fetch(DAV + rel, { method: 'PUT', headers: { autho
     await sleep(2000);
     console.log('동기화 상태:', await page.evaluate(() => document.querySelector('#sync-text').textContent));
   }
+  if (!SYNC && process.env.RELOAD === '1') {
+    await page.reload();
+    await page.waitForSelector('#editor');
+    await sleep(2000);
+  }
   const today = SYNC ? await page.evaluate(() => todayStr()) : '';
   // 창을 앞으로: 편집기를 한 번 클릭
   await setLines(['하나', '둘', '셋']);

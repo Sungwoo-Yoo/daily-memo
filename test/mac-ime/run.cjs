@@ -84,11 +84,20 @@ const davPut = (rel, body) => fetch(DAV + rel, { method: 'PUT', headers: { autho
   if (process.env.WARMUP === '1') {
     await setLines(['하나', '둘', '셋']);
     await sleep(300);
+    if (process.env.EVLOG === '1') {
+      await page.evaluate(() => {
+        window.__ev = [];
+        const t0 = performance.now();
+        const rec = (e) => window.__ev.push([Math.round(performance.now() - t0), e.type, e.data ?? e.key ?? '', e.inputType || '', e.isComposing ? 'C' : '', (window.getSelection().anchorNode || {}).textContent?.slice(0, 12) || '']);
+        for (const ty of ['keydown', 'keyup', 'compositionstart', 'compositionupdate', 'compositionend', 'beforeinput', 'input']) document.addEventListener(ty, rec, true);
+      });
+    }
     await click(0);
     ime('type', 'dkssud');
     ime('key', 'space');
     await sleep(800);
     console.log('  첫 입력:', JSON.stringify((await lines())[0]));
+    if (process.env.EVLOG === '1') for (const e of await page.evaluate(() => window.__ev)) console.log('    ev', JSON.stringify(e));
     await setLines(['하나', '둘', '셋']);
     await sleep(500);
   }

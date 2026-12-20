@@ -336,6 +336,16 @@ function registerCloudIpc() {
     return {};
   }));
   ipcMain.handle('cloud:sessions', cloudCall(() => cloudAuth.sessions(cloudAccount())));
+  ipcMain.handle('cloud:billing', cloudCall(() => cloudAuth.billing(cloudAccount())));
+  // 결제 페이지는 브라우저에서 연다 (같은 서버 주소일 때만)
+  ipcMain.handle('cloud:subscribe', cloudCall(async () => {
+    const acc = cloudAccount();
+    const { url } = await cloudAuth.billingLink(acc);
+    const u = new URL(url);
+    if (!/^https?:$/.test(u.protocol) || u.hostname !== new URL(acc.server).hostname) throw new Error('결제 주소가 서버 주소와 달라요.');
+    await shell.openExternal(u.href);
+    return {};
+  }));
   ipcMain.handle('cloud:revoke', cloudCall(async (id) => (await cloudAuth.revoke(cloudAccount(), id), {})));
   ipcMain.handle('cloud:delete', cloudCall(async ({ password }) => {
     await cloudAuth.deleteAccount({ ...cloudAccount(), password });

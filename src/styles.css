@@ -530,6 +530,9 @@ body.locked #app { visibility: hidden; }
 .cl-info { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 4px 0 14px; font-size: 13px; }
 .cl-info dt { color: var(--ink-3); }
 .cl-info dd { margin: 0; overflow-wrap: anywhere; }
+.cl-pay { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 14px; }
+.cl-pay[hidden] { display: none; }
+.cl-pay .hint { margin: 0; }
 .cl-usage { height: 5px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 4px; max-width: 220px; }
 .cl-usage > i { display: block; height: 100%; background: var(--accent); }
 .cl-sub { margin-top: 12px; }

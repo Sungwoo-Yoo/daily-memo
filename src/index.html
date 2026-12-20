@@ -243,15 +243,16 @@
         메모는 이 기기에서 암호화된 뒤 올라가서 <b>서버(운영자 포함)도 내용을 볼 수 없어요.</b></p>
       <div class="seg" id="cl-mode"><button type="button" data-v="login" class="on">로그인</button><button type="button" data-v="register">가입</button><button type="button" data-v="recover">비밀번호 찾기</button></div>
       <div class="cl-fields">
-        <label>서버 주소<input id="cl-server" placeholder="https://memo.example.com" autocomplete="url" spellcheck="false" /></label>
-        <label>이메일<input id="cl-email" type="email" autocomplete="username" spellcheck="false" /></label>
-        <label id="cl-code-row">복구 코드<input id="cl-code" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" /></label>
+        <label id="cl-server-row" hidden>서버 주소<input id="cl-server" placeholder="https://dailymemo.org" autocomplete="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
+        <label>이메일<input id="cl-email" type="email" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
+        <label id="cl-code-row">복구 코드<input id="cl-code" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" /></label>
         <label><span id="cl-pw-label">비밀번호</span><input id="cl-pw" type="password" autocomplete="current-password" /></label>
         <label id="cl-pw2-row">비밀번호 확인<input id="cl-pw2" type="password" autocomplete="new-password" /></label>
       </div>
       <label class="check cl-agree" id="cl-agree-row"><input type="checkbox" id="cl-agree" />
         <span>비밀번호와 가입 후 받는 <b>복구 코드를 모두 잃으면 아무도(운영자 포함) 메모를 되찾을 수 없다</b>는 걸 이해했어요.</span></label>
       <p class="hint" id="cl-mode-hint"></p>
+      <p class="hint cl-server-note"><button type="button" class="link-btn" id="cl-server-toggle">직접 운영하는 서버 쓰기</button></p>
     </div>
 
     <div id="cl-code-view" hidden>
@@ -392,8 +393,8 @@
 
         <div id="sync-webdav-opts">
           <p class="hint">Synology: 패키지 센터 → <b>WebDAV Server</b> 설치 후 HTTPS(5006) 활성화.<br />예) <code>https://내NAS주소:5006/home</code></p>
-          <div class="field"><label for="set-dav-url">주소</label><input id="set-dav-url" placeholder="https://nas.example.com:5006/home" /></div>
-          <div class="field"><label for="set-dav-user">아이디</label><input id="set-dav-user" autocomplete="off" /></div>
+          <div class="field"><label for="set-dav-url">주소</label><input id="set-dav-url" placeholder="https://nas.example.com:5006/home" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" /></div>
+          <div class="field"><label for="set-dav-user">아이디</label><input id="set-dav-user" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" /></div>
           <div class="field"><label for="set-dav-pass">비밀번호</label><input id="set-dav-pass" type="password" autocomplete="off" /></div>
         </div>
 

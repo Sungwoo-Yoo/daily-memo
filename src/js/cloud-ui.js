@@ -90,6 +90,14 @@ function clShow(view) {
   }
 }
 
+// 기본 서버 (직접 운영하는 서버를 쓰려면 "직접 운영하는 서버 쓰기")
+const CLOUD_SERVER = 'https://dailymemo.org';
+function clShowServer(on) {
+  $('#cl-server-row').hidden = !on;
+  $('#cl-server-toggle').textContent = on ? '기본 서버(dailymemo.org) 쓰기' : '직접 운영하는 서버 쓰기';
+  if (!on) $('#cl-server').value = CLOUD_SERVER;
+}
+
 function clSetMode(m) {
   clMode = m;
   for (const b of $$('#cl-mode button')) b.classList.toggle('on', b.dataset.v === m);
@@ -101,7 +109,7 @@ function clSetMode(m) {
   $('#cl-go').textContent = { login: '로그인', register: '가입하기', recover: '메모 되찾기' }[m];
   $('#cl-go').disabled = false;
   $('#cl-mode-hint').textContent = {
-    login: '이미 가입했다면 같은 서버 주소 · 이메일 · 비밀번호로 로그인하세요. 이 컴퓨터의 메모와 클라우드의 메모가 합쳐져요.',
+    login: '이미 가입했다면 같은 이메일 · 비밀번호로 로그인하세요. 이 컴퓨터의 메모와 클라우드의 메모가 합쳐져요.',
     register: '가입하면 무료 체험이 바로 시작되고, 이 컴퓨터의 메모가 암호화되어 올라가요.',
     recover: '가입할 때 받은 복구 코드로 새 비밀번호를 정해요. 다른 기기는 모두 로그아웃돼요.',
   }[m];
@@ -110,7 +118,9 @@ function clSetMode(m) {
 
 function openCloud() {
   const d = $('#cloud-dlg');
-  $('#cl-server').value = $('#cl-server').value || settings.cloud.server || '';
+  $('#cl-server').value = $('#cl-server').value || settings.cloud.server || CLOUD_SERVER;
+  // 기본 서버가 아닌 주소를 쓰던 사람에게만 주소 칸을 보여 준다
+  clShowServer($('#cl-server').value.replace(/\/+$/, '') !== CLOUD_SERVER);
   $('#cl-email').value = $('#cl-email').value || settings.cloud.email || '';
   for (const id of ['cl-pw', 'cl-pw2', 'cl-code']) $('#' + id).value = '';
   $('#cl-agree').checked = false;
@@ -345,6 +355,12 @@ function bindCloud() {
   $('#cl-logout').addEventListener('click', clLogout);
   $('#cl-delete').addEventListener('click', clDeleteForm);
   $('#set-cloud-open').addEventListener('click', openCloud);
+  $('#cl-server-toggle').addEventListener('click', () => {
+    const on = $('#cl-server-row').hidden;
+    if (on) $('#cl-server').value = '';
+    clShowServer(on);
+    if (on) $('#cl-server').focus();
+  });
 
   api.cloud.onStatus((s) => {
     const was = cloudState.state;

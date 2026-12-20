@@ -407,7 +407,7 @@ function createWindow() {
     icon: path.join(ASSETS, 'icon.png'),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1d22' : '#fbfaf7',
     // 맥: 회색 제목 막대를 없애고 신호등 단추(닫기·최소화·확대)를 사이드바 윗줄에 얹는다
-    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 16, y: 16 } } : {}),
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 16, y: 19 } } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

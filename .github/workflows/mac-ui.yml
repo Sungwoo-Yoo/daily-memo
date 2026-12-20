@@ -1,0 +1,28 @@
+# 맥 창 윗부분(제목 막대) 모양 확인
+name: mac-ui
+on:
+  push:
+    branches: [mac-ui-test]
+jobs:
+  ui:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Tools
+        run: |
+          swiftc -O test/mac-ui/ime.swift -o /tmp/ime
+          mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core@1
+      - run: npm ci
+      - name: Test
+        run: |
+          npx electron . --remote-debugging-port=9333 > /tmp/app.log 2>&1 &
+          NODE_PATH=/tmp/pw/node_modules node test/mac-ui/shot.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui
+          path: /tmp/ui-*.png

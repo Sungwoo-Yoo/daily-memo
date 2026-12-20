@@ -513,3 +513,14 @@ body.locked #app { visibility: hidden; }
 #lock-go { width: 100%; padding: 8px; }
 .lock-box.shake { animation: shake .35s; }
 @keyframes shake { 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
+
+/* ------------------------------------------------ 맥: 제목 막대 없이 창 맨 위까지 앱 화면 */
+/* 신호등 단추는 사이드바 윗줄 왼쪽에 놓이고, 맨 윗줄(사이드바 로고 줄 · 할 일 줄)을 끌어서 창을 옮긴다 */
+body.platform-darwin .brand { padding: 12px 14px 8px 86px; min-height: 46px; -webkit-app-region: drag; }
+body.platform-darwin.mac-fullscreen .brand { padding-left: 14px; }
+body.platform-darwin #todo-bar { padding-top: 8px; }
+body.platform-darwin .todo-row,
+body.platform-darwin #update-bar { -webkit-app-region: drag; }
+body.platform-darwin .brand button,
+body.platform-darwin .todo-row :is(button, input, form, label),
+body.platform-darwin #update-bar button { -webkit-app-region: no-drag; }

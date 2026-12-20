@@ -406,6 +406,8 @@ function createWindow() {
     title: 'Daily Memo',
     icon: path.join(ASSETS, 'icon.png'),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1d22' : '#fbfaf7',
+    // 맥: 회색 제목 막대를 없애고 신호등 단추(닫기·최소화·확대)를 사이드바 윗줄에 얹는다
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 16, y: 16 } } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -415,6 +417,13 @@ function createWindow() {
     },
   });
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
+  if (process.platform === 'darwin') {
+    // 전체 화면에서는 신호등 단추가 사라지므로 비워 둔 자리도 없앤다
+    const fs = (on) => win.webContents.executeJavaScript(`document.body.classList.toggle('mac-fullscreen', ${on})`).catch(() => {});
+    win.on('enter-full-screen', () => fs(true));
+    win.on('leave-full-screen', () => fs(false));
+    win.webContents.on('did-finish-load', () => fs(win.isFullScreen()));
+  }
   win.webContents.once('did-finish-load', restartSyncTimer);
   bindZoom(win);
   // 메모 안의 링크는 기본 브라우저로 연다

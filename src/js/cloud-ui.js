@@ -87,6 +87,7 @@ function clShow(view) {
     $('#cl-sub').replaceChildren();
     clRenderAccount();
     clRefreshMe();
+    clRefreshBilling();
   }
 }
 
@@ -218,7 +219,50 @@ function clRenderAccount() {
     const bar = el('div', { class: 'cl-usage' }, el('i', { style: `width:${pct.toFixed(1)}%` }));
     dl.append(el('dt', { text: '사용량' }), el('dd', {}, `${clFmtBytes(u.usage)} / ${clFmtBytes(u.quota)}`, bar));
   }
+  const b = clBilling;
+  if (b && b.subscription) {
+    const sub = b.subscription;
+    const st = { active: '자동 결제 중', past_due: '결제 실패 · 다시 시도 중', canceled: '자동 결제 멈춤' }[sub.status] || sub.status;
+    const per = sub.period === 'year' ? '1년' : '1개월';
+    let v = `${st} · ${per} ${sub.amount.toLocaleString('ko-KR')}원`;
+    if (sub.status !== 'canceled' && sub.nextCharge) v += ` · 다음 결제 ${clFmtDate(sub.nextCharge)}`;
+    dl.append(el('dt', { text: '결제' }), el('dd', { text: v }));
+  }
   if (s.error && s.state !== 'online') dl.append(el('dt', { text: '알림' }), el('dd', { text: s.error }));
+  clRenderPay();
+}
+
+// ---------------------------------------------------------------- 구독 결제
+// 서버가 결제를 받으면 (enabled) "구독하기" 버튼 → 결제 페이지를 브라우저로 연다.
+// 돌아오면 (창에 다시 포커스) 구독 상태를 새로 가져온다.
+let clBilling = null;
+function clRenderPay() {
+  const b = clBilling;
+  const box = $('#cl-pay');
+  box.hidden = !(b && b.enabled);
+  if (box.hidden) return;
+  const sub = b.subscription;
+  const has = sub && sub.status !== 'canceled';
+  const manage = has || (sub && sub.canResume);
+  $('#cl-subscribe').textContent = manage ? '결제 관리' : '구독하기';
+  $('#cl-subscribe').className = manage ? 'ghost-btn' : 'primary-btn';
+  const m = b.prices ? `월 ${b.prices.month.toLocaleString('ko-KR')}원 · 연 ${b.prices.year.toLocaleString('ko-KR')}원` : '';
+  $('#cl-pay-note').textContent = has ? '카드 바꾸기 · 자동 결제 멈추기는 결제 페이지에서 해요.' : `${m} · 브라우저에서 카드를 등록해요.`;
+}
+async function clRefreshBilling() {
+  if (!api.cloud.billing) return;
+  const r = await api.cloud.billing();
+  clBilling = r.ok ? r : null; // 결제를 받지 않는 서버(직접 운영 등)는 404 → 버튼 숨김
+  if (clView === 'account' && $('#cloud-dlg').open) clRenderAccount();
+}
+async function clSubscribe() {
+  const btn = $('#cl-subscribe');
+  btn.disabled = true;
+  clMsg('결제 페이지를 여는 중…');
+  const r = await api.cloud.subscribe();
+  btn.disabled = false;
+  if (!r.ok) return clMsg(r.error, true);
+  clMsg('브라우저에서 결제 페이지를 열었어요. 결제를 마치고 돌아오면 바로 반영돼요.');
 }
 
 async function clRefreshMe() {
@@ -351,6 +395,15 @@ function bindCloud() {
     if (await api.cloud.saveCode({ code: clRecovery, email: settings.cloud.email })) clMsg('파일로 저장했어요. 이 컴퓨터가 아닌 곳에도 한 부 보관하세요.');
   });
   $('#cl-devices').addEventListener('click', clDevices);
+  $('#cl-subscribe').addEventListener('click', clSubscribe);
+  // 결제 페이지에서 돌아오면 구독 기간 · 결제 상태 새로고침
+  window.addEventListener('focus', () => {
+    if (clView === 'account' && $('#cloud-dlg').open) {
+      if (/^브라우저에서 결제/.test($('#cl-msg').textContent)) clMsg('');
+      clRefreshMe();
+      clRefreshBilling();
+    }
+  });
   $('#cl-pwchange').addEventListener('click', clPwForm);
   $('#cl-logout').addEventListener('click', clLogout);
   $('#cl-delete').addEventListener('click', clDeleteForm);

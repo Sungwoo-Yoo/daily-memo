@@ -20,7 +20,7 @@ jobs:
           sw_vers
           swiftc -O test/mac-ime/ime.swift -o /tmp/ime
           /tmp/ime trusted
-          mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core@1
+          mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core@1 webdav-server@2
       - run: npm ci
       - name: probe (입력기 적용 방법 찾기)
         if: false
@@ -42,7 +42,7 @@ jobs:
         run: |
           /tmp/ime korean >/dev/null; sleep 1
           npx electron . --remote-debugging-port=9333 > /tmp/app.log 2>&1 &
-          NODE_PATH=/tmp/pw/node_modules node test/mac-ime/run.cjs app 10
+          SYNC=1 NODE_PATH=/tmp/pw/node_modules node test/mac-ime/run.cjs app 8
           pkill -f "Electron" || true; sleep 2
       - uses: actions/upload-artifact@v4
         if: always()

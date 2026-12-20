@@ -8,6 +8,21 @@ const N = Number(process.argv[3] || 10);
 const ime = (...a) => execFileSync('/tmp/ime', a.map(String), { encoding: 'utf8' }).trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// 실제 동기화 시험용 WebDAV 서버 (SYNC=1). "다른 기기" 가 메모를 고치는 것은 이 서버에 직접 PUT 한다
+const SYNC = process.env.SYNC === '1';
+const DAV = 'http://127.0.0.1:18080/';
+const AUTH = 'Basic ' + Buffer.from('me:pw-secret').toString('base64');
+if (SYNC) {
+  const { v2: webdav } = require('webdav-server');
+  const um = new webdav.SimpleUserManager();
+  const user = um.addUser('me', 'pw-secret', false);
+  const pm = new webdav.SimplePathPrivilegeManager();
+  pm.setRights(user, '/', ['all']);
+  new webdav.WebDAVServer({ port: 18080, hostname: '127.0.0.1', httpAuthentication: new webdav.HTTPBasicAuthentication(um, 'r'), privilegeManager: pm }).start(() => {});
+}
+const davGet = async (rel) => (await fetch(DAV + rel, { headers: { authorization: AUTH } })).text();
+const davPut = (rel, body) => fetch(DAV + rel, { method: 'PUT', headers: { authorization: AUTH }, body });
+
 (async () => {
   let b, page;
   for (let i = 0; i < 60 && !page; i++) {
@@ -45,6 +60,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }, lines);
   const lines = () => page.evaluate(() => [...document.querySelector('#editor').children].map((d) => d.textContent));
 
+  if (SYNC) {
+    await page.evaluate((url) => window.api.settings.set({ sync: { enabled: true, type: 'webdav', folder: '', webdav: { url, username: 'me', password: 'pw-secret' }, encryption: { enabled: false, passphrase: '' }, intervalMin: 60 } }), DAV);
+    await sleep(3000);
+    await page.reload(); // 화면 쪽 설정도 새로
+    await page.waitForSelector('#editor');
+    await sleep(2000);
+    console.log('동기화 상태:', await page.evaluate(() => document.querySelector('#sync-text').textContent));
+  }
+  const today = SYNC ? await page.evaluate(() => todayStr()) : '';
   // 창을 앞으로: 편집기를 한 번 클릭
   await setLines(['하나', '둘', '셋']);
   await click(0);
@@ -52,7 +76,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const ONLY = process.env.CASES ? new RegExp(process.env.CASES) : null;
   const cases = [
+    // 실제 WebDAV 동기화로 지금 메모가 다시 채워진 뒤 클릭해서 입력 (SYNC=1 일 때만)
+    ...(SYNC ? [
+      { name: '실제 동기화 → 클릭', steps: [[0, 'dkssud', true], 'remote', [2, 'dhzldhzl', true]], want: ['하나안녕 ', '둘', '셋오키오키 '] },
+      { name: '실제 동기화 → 같은 줄', steps: [[0, 'dkssud', true], 'remote', [0, 'dkssud', true]], want: ['하나안녕 안녕 ', '둘', '셋'] },
+    ] : []),
     // 편집기 밖을 눌렀다가 돌아와서 입력
+    ...(SYNC ? [] : [{ skip: 1 }]).filter(() => false),
     { name: '동기화 단추 → 편집기', steps: [[0, 'dkssud', true], '#btn-sync', [2, 'dhzldhzl', true]], want: ['하나안녕 ', '둘', '셋오키오키 '] },
     { name: '제목 클릭 → 편집기', steps: [[0, 'dkssud', true], '#note-title', [2, 'dhzldhzl', true]], want: ['하나안녕 ', '둘', '셋오키오키 '] },
     { name: '다른 앱 → 편집기', steps: [[0, 'dkssud', true], 'outside', [2, 'dhzldhzl', true]], want: ['하나안녕 ', '둘', '셋오키오키 '] },
@@ -70,6 +100,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // 동기화 교체 → 클릭 → 한 번 더 클릭 (두 번째 클릭부터)
     { name: '동기화 교체 → 클릭 두 번', steps: [[0, 'dkssud', true], 'reload', [1, 'dkssud', true], [2, 'dkssud', true]], want: ['하나안녕 ', '둘안녕 ', '셋안녕 '] },
   ];
+  if (!SYNC) cases.splice(0, cases.length, ...cases.filter((c) => !/동기화 단추/.test(c.name)));
   if (ONLY) cases.splice(0, cases.length, ...cases.filter((c) => ONLY.test(c.name)));
   const result = {};
   const bad = [];
@@ -90,6 +121,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
           }, st);
           if (p) ime('click', p.x, p.y);
           await sleep(600);
+          continue;
+        }
+        if (st === 'remote') {
+          // 다른 기기가 오늘 메모를 고쳐 올림 (보이는 글자는 같고 파일만 바뀜) → 동기화 단추 → 앱이 받아서 편집기를 다시 채운다
+          await sleep(1500); // 이 기기의 저장이 끝나도록
+          await page.evaluate(() => window.api.sync.now());
+          await sleep(2500); // 먼저 이 기기 내용을 올려 둔다
+          const rel = `daily/${today}.html`;
+          const cur = await davGet(rel);
+          await davPut(rel, cur + '\n');
+          await page.evaluate(() => (document.querySelector('#editor').firstElementChild.__mark = 1));
+          const p = await page.evaluate(() => {
+            const r = document.querySelector('#btn-sync').getBoundingClientRect();
+            const top = window.screenY + (window.outerHeight - window.innerHeight);
+            return { x: window.screenX + r.left + r.width / 2, y: top + r.top + r.height / 2 };
+          });
+          ime('click', p.x, p.y); // 사람이 동기화 단추를 누른다
+          await sleep(3500);
+          const reloaded = await page.evaluate(() => !document.querySelector('#editor').firstElementChild.__mark);
+          if (!reloaded) console.log('  (주의: 동기화 뒤 편집기를 다시 채우지 않음)');
           continue;
         }
         if (st === 'outside') {

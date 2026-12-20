@@ -20,7 +20,7 @@ jobs:
           /tmp/ime korean
           sleep 2
           /tmp/ime current
-      - name: TextEdit (기준: 맥 기본 앱에서 한글이 제대로 조합되는지)
+      - name: "TextEdit - 맥 기본 앱에서 한글이 제대로 조합되는지 (기준)"
         run: |
           open -a TextEdit
           sleep 3

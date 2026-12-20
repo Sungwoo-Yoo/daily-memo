@@ -80,7 +80,7 @@ const ok = (c, m) => {
   }), cfg);
   ok(r && !r.error && r.pushed >= 2, 'WebDAV 동기화 (기기 HTTP) ' + JSON.stringify(r && { pushed: r.pushed, pulled: r.pulled, error: r.error }));
   const t = await page.evaluate(() => window.api.sync.test({ type: 'webdav', webdav: { url: 'http://10.0.2.2:18080/', username: 'me', password: 'wrong' } }));
-  ok(t && !t.ok && /인증|401/.test(t.error || ''), '틀린 비밀번호는 거절: ' + (t && t.error));
+  ok(t && !t.ok && /인증|401|비밀번호가 맞지/.test(t.error || ''), '틀린 비밀번호는 거절: ' + (t && t.error));
 
   // 다시 켜기: 메모·설정(보안 저장소의 비밀번호) 유지
   await page.evaluate(() => window.api.sync.now());

@@ -81,7 +81,7 @@
       ok(r && !r.error && r.pushed >= 2, 'WebDAV 동기화 (기기 HTTP) ' + JSON.stringify(r && { pushed: r.pushed, pulled: r.pulled, error: r.error }));
       step('동기화 끝 ' + JSON.stringify(r));
       const t = await window.api.sync.test({ type: 'webdav', webdav: { url: DAV, username: 'me', password: 'wrong' } });
-      ok(t && !t.ok && /인증|401/.test(t.error || ''), '틀린 비밀번호는 거절: ' + (t && t.error));
+      ok(t && !t.ok && /인증|401|비밀번호가 맞지/.test(t.error || ''), '틀린 비밀번호는 거절: ' + (t && t.error));
       step('틀린 비밀번호 확인');
       await window.api.sync.now();
       await sleep(1500);

@@ -1,6 +1,6 @@
 {
   "name": "daily-memo-mobile",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "Daily Memo 모바일 (Android · iPhone · iPad) — Capacitor",
   "scripts": {

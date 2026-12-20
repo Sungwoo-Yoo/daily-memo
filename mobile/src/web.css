@@ -14,3 +14,7 @@ body.is-web #cloud-sec .row:has(#set-cloud-open) + * { display: none !important;
 #cloud-dlg.web-gate::backdrop { background: var(--bg); }
 body.web-signed-out #app { visibility: hidden; }
 #cl-remember-row { margin-top: 10px; }
+
+/* 웹 버전은 접속한 서버로 고정: 서버 주소 칸과 "직접 운영하는 서버 쓰기" 숨김 */
+body.is-web #cl-server-row,
+body.is-web .cl-server-note { display: none !important; }

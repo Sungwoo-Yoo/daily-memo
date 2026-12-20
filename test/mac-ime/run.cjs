@@ -187,6 +187,33 @@ const davPut = (rel, body) => fetch(DAV + rel, { method: 'PUT', headers: { autho
       if (!ok) bad.push(`${c.name} #${i + 1}: ${JSON.stringify(got)}`);
     }
   }
+  // 깨진 상태에서 무엇을 하면 돌아오는지 (RECOVER=outside,blurfocus,hanyeong,wait,reload)
+  const probeOnce = async () => {
+    await setLines(['하나', '둘', '셋']);
+    await sleep(300);
+    await click(0); ime('type', 'dkssud'); ime('key', 'space'); await sleep(200);
+    await click(1); ime('type', 'dkssud'); ime('key', 'space'); await sleep(700);
+    const got = (await lines()).map((x) => x.replace(/\u00a0/g, ' '));
+    return JSON.stringify(got) === JSON.stringify(['하나안녕 ', '둘안녕 ', '셋']) ? 'OK' : 'BROKEN ' + JSON.stringify(got);
+  };
+  for (const act of (process.env.RECOVER || '').split(',').filter(Boolean)) {
+    if (act === 'outside') {
+      const p = await page.evaluate(() => ({ x: window.screenX + window.outerWidth + 60, y: window.screenY + 60 }));
+      ime('click', p.x, p.y); await sleep(1000);
+    } else if (act === 'blurfocus') {
+      await page.evaluate(() => { const e = document.querySelector('#editor'); e.blur(); e.focus(); });
+      await sleep(300);
+    } else if (act === 'hanyeong') {
+      ime('abc'); await sleep(800); ime('korean'); await sleep(800);
+    } else if (act === 'wait') {
+      await sleep(60000);
+    } else if (act === 'reload') {
+      await page.reload(); await page.waitForSelector('#editor'); await sleep(2000);
+    }
+    const a = await probeOnce();
+    const b2 = await probeOnce();
+    console.log(`  회복 시험 [${act}] → ${a} / ${b2}`);
+  }
   console.log(`=== ${NAME} (${N}회) ===`);
   for (const [k, v] of Object.entries(result)) console.log(`  ${k}: 성공 ${v.ok} / 실패 ${v.fail}`);
   for (const l of bad.slice(0, 15)) console.log('  ✗', l);

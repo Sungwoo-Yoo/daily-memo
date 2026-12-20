@@ -1,6 +1,4 @@
-# 맥 한글 입력 재현 시험 (실제 두벌식 입력기 + 실제 키 입력/클릭)
-#  경우마다 앱을 새로 켜서 따로 시험한다 (한 경우가 다음 경우에 영향을 주지 않게).
-#  앱을 켠 뒤 첫 한글 입력은 "첫 입력" 으로 따로 기록한다.
+# 맥 한글 입력 재현 시험: "컴퓨터를 켠 뒤 첫 실행" 에서 깨지는 원인과 회복 방법 찾기
 name: mac-ime
 on:
   push:
@@ -9,13 +7,12 @@ on:
 jobs:
   ime:
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        variant: [old, A]
-        sync: ['0', '1']
-    name: ${{ matrix.variant }}-sync${{ matrix.sync }}
+        exp: [delay, prewarm, recover]
+    name: ${{ matrix.exp }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,17 +25,23 @@ jobs:
           swiftc -O test/mac-ime/ime.swift -o /tmp/ime
           mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core@1 webdav-server@2
       - run: npm ci
-      - run: python3 test/mac-ime/variant.py ${{ matrix.variant }}
-      - name: Test (경우마다 앱 새로)
+      - name: Test
         env:
-          SYNC: ${{ matrix.sync }}
+          EXP: ${{ matrix.exp }}
         run: |
-          /tmp/ime korean >/dev/null; sleep 1
           export NODE_PATH=/tmp/pw/node_modules WARMUP=1
-          C=('^조합 중 클릭$' '^조합 끝난 뒤 클릭$' '^다른 줄 → 다시 첫 줄$' '^동기화 교체 → 클릭$' '^제목 클릭 → 편집기$' '^다른 앱 → 편집기$')
-          if [ "$SYNC" = 1 ]; then C+=('^실제 동기화 → 클릭$' '^실제 동기화 → 같은 줄$' '^동기화 단추 → 편집기$'); fi
-          for c in "${C[@]}"; do
-            npx electron . --remote-debugging-port=9333 > /tmp/app.log 2>&1 &
-            CASES="$c" node test/mac-ime/run.cjs case 4 | grep -v '^입력기'
-            pkill -f "Electron" || true; sleep 3
-          done
+          /tmp/ime korean >/dev/null
+          if [ "$EXP" = delay ]; then echo "입력기를 켜고 2분 기다린 뒤 첫 실행"; sleep 120; fi
+          if [ "$EXP" = prewarm ]; then
+            echo "다른 Electron 을 먼저 한 번 켰다 끈 뒤 앱 실행"
+            npx electron test/mac-ime/plain.cjs > /dev/null 2>&1 & sleep 8; pkill -f Electron; sleep 3
+          fi
+          sleep 1
+          npx electron . --remote-debugging-port=9333 > /tmp/app.log 2>&1 &
+          if [ "$EXP" = recover ]; then export RECOVER=outside,blurfocus,hanyeong,reload,wait; fi
+          CASES='^조합 끝난 뒤 클릭$' node test/mac-ime/run.cjs "$EXP" 3 | grep -v '^입력기'
+          pkill -f Electron || true; sleep 3
+          echo "--- 두 번째 실행"
+          npx electron . --remote-debugging-port=9333 > /tmp/app.log 2>&1 &
+          CASES='^조합 끝난 뒤 클릭$' RECOVER= node test/mac-ime/run.cjs "$EXP-2nd" 3 | grep -v '^입력기'
+          pkill -f Electron || true

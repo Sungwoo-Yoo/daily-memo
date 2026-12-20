@@ -4,7 +4,7 @@
 
 let cloudState = { state: 'off' };
 let clMode = 'login';
-let clView = 'auth'; // auth | code | account
+let clView = 'auth'; // auth | social | code | account
 let clRecovery = '';
 let clBusy = false;
 
@@ -73,10 +73,12 @@ function clMsg(text, err = false) {
 function clShow(view) {
   clView = view;
   $('#cl-auth').hidden = view !== 'auth';
+  $('#cl-social-view').hidden = view !== 'social';
   $('#cl-code-view').hidden = view !== 'code';
   $('#cl-account').hidden = view !== 'account';
   const go = $('#cl-go');
   if (view === 'auth') clSetMode(clMode);
+  if (view === 'social') clRenderSocial();
   if (view === 'code') {
     go.textContent = '완료';
     go.disabled = !$('#cl-code-ok').checked;
@@ -105,6 +107,7 @@ function clSetMode(m) {
   $('#cl-code-row').hidden = m !== 'recover';
   $('#cl-pw2-row').hidden = m === 'login';
   $('#cl-agree-row').hidden = m !== 'register';
+  clRenderProviders();
   $('#cl-pw-label').textContent = m === 'login' ? '비밀번호' : m === 'register' ? '비밀번호 (8자 이상)' : '새 비밀번호 (8자 이상)';
   $('#cl-pw').autocomplete = m === 'login' ? 'current-password' : 'new-password';
   $('#cl-go').textContent = { login: '로그인', register: '가입하기', recover: '메모 되찾기' }[m];
@@ -117,6 +120,165 @@ function clSetMode(m) {
   clMsg('');
 }
 
+// ---------------------------------------------------------------- 로그인 방법 (서버가 켠 것만)
+// 각 회사가 안내하는 로그인 버튼 모양: 로고 + "…로 계속하기"
+const CL_LOGOS = {
+  google: '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>',
+  microsoft: '<svg viewBox="0 0 21 21" aria-hidden="true"><path fill="#f25022" d="M1 1h9v9H1z"/><path fill="#7fba00" d="M11 1h9v9h-9z"/><path fill="#00a4ef" d="M1 11h9v9H1z"/><path fill="#ffb900" d="M11 11h9v9h-9z"/></svg>',
+  apple: '<svg viewBox="0 0 17 20" aria-hidden="true"><path fill="currentColor" d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.7-1-2.7-4.1zM11.6 3c.7-.9 1.2-2 1.1-3.2-1 0-2.3.7-3 1.6-.7.8-1.3 2-1.1 3.1 1.1.1 2.3-.6 3-1.5z"/></svg>',
+};
+let clProv = null; // { server, providers, verifyEmail }
+async function clLoadProviders() {
+  const server = $('#cl-server').value.trim();
+  if (!server || !api.cloud.providers) return;
+  if (clProv && clProv.server === server) return clRenderProviders();
+  clProv = { server, providers: [], verifyEmail: false };
+  clRenderProviders();
+  const r = await api.cloud.providers({ server });
+  if ($('#cl-server').value.trim() !== server) return;
+  if (r.ok) clProv = { server, providers: r.providers || [], verifyEmail: !!r.verifyEmail };
+  clRenderProviders();
+}
+function clRenderProviders() {
+  const p = clProv || { providers: [], verifyEmail: false };
+  const social = $('#cl-social');
+  const show = p.providers.length > 0 && clMode !== 'recover';
+  social.hidden = !show;
+  $('#cl-or').hidden = !show;
+  if (show && social.dataset.for !== p.providers.map((x) => x.id).join()) {
+    social.dataset.for = p.providers.map((x) => x.id).join();
+    social.replaceChildren(
+      ...p.providers.map((x) => {
+        const b = el('button', { type: 'button', class: 'cl-social-btn ' + x.id, 'data-provider': x.id });
+        b.innerHTML = CL_LOGOS[x.id] || '';
+        b.append(`${x.name}로 계속하기`);
+        b.addEventListener('click', () => clOauthStart(x));
+        return b;
+      })
+    );
+  }
+  $('#cl-ecode-row').hidden = !(clMode === 'register' && p.verifyEmail);
+}
+
+// 가입 인증 코드 받기 (30초에 한 번)
+let clCodeWait = 0;
+async function clSendCode() {
+  const server = $('#cl-server').value.trim();
+  const email = $('#cl-email').value.trim();
+  if (!/^\S+@\S+\.\S+$/.test(email)) return clMsg('이메일을 먼저 입력하세요.', true);
+  const btn = $('#cl-ecode-send');
+  btn.disabled = true;
+  clMsg('인증 메일을 보내는 중…');
+  const r = await api.cloud.emailCode({ server, email });
+  if (!r.ok) {
+    btn.disabled = false;
+    return clMsg(r.error, true);
+  }
+  clMsg(`${email} 로 인증 코드를 보냈어요. 메일이 안 보이면 스팸함도 확인해 주세요.`);
+  $('#cl-ecode').focus();
+  clCodeWait = 30;
+  const tick = () => {
+    btn.textContent = clCodeWait > 0 ? `다시 받기 (${clCodeWait})` : '다시 받기';
+    btn.disabled = clCodeWait > 0;
+    if (clCodeWait-- > 0) setTimeout(tick, 1000);
+  };
+  tick();
+}
+
+// ---------------------------------------------------------------- 소셜 로그인
+// 브라우저에서 로그인 → 앱은 몇 초마다 결과를 묻는다 → 메모 잠금 비밀번호로 마무리
+let clSocial = null; // { id, name, step: 'wait' | 'unlock' | 'new', email }
+function clOauthStart(p) {
+  const server = $('#cl-server').value.trim();
+  const started = api.cloud.oauthStart({ server, provider: p.id }); // 웹: 클릭하는 순간 새 탭을 연다
+  clSocial = { name: p.name, step: 'wait' };
+  const me = clSocial;
+  clShow('social');
+  clMsg('');
+  started.then(async (r) => {
+    if (clSocial !== me) return;
+    if (!r.ok) return clOauthFail(r.error);
+    me.id = r.id;
+    const until = Date.now() + 14 * 60_000;
+    while (clSocial === me && me.step === 'wait') {
+      await new Promise((res) => setTimeout(res, 2000));
+      if (clSocial !== me) return;
+      if (Date.now() > until) return clOauthFail('로그인 시간이 지났어요. 다시 시도해 주세요.');
+      const q = await api.cloud.oauthPoll({ id: me.id });
+      if (clSocial !== me) return;
+      if (!q.ok) return clOauthFail(q.error);
+      if (q.status === 'expired') return clOauthFail('로그인 시간이 지났어요. 다시 시도해 주세요.');
+      if (q.status === 'done') {
+        Object.assign(me, { step: q.account === 'new' ? 'new' : 'unlock', email: q.email });
+        clRenderSocial();
+        setTimeout(() => $('#cl-lock').focus(), 30);
+      }
+    }
+  });
+}
+function clOauthFail(text) {
+  clSocial = null;
+  if (api.cloud.oauthCancel) api.cloud.oauthCancel();
+  clShow('auth');
+  clMsg(text, true);
+}
+function clOauthBack() {
+  clSocial = null;
+  if (api.cloud.oauthCancel) api.cloud.oauthCancel();
+  clShow('auth');
+}
+function clRenderSocial() {
+  const x = clSocial;
+  if (!x) return;
+  const t = $('#cl-sv-text');
+  const go = $('#cl-go');
+  const isNew = x.step === 'new';
+  $('#cl-sv-fields').hidden = x.step === 'wait';
+  $('#cl-lock2-row').hidden = !isNew;
+  $('#cl-lock-agree-row').hidden = !isNew;
+  $('#cl-lock').autocomplete = isNew ? 'new-password' : 'current-password';
+  $('#cl-lock-label').textContent = isNew ? '메모 잠금 비밀번호 (8자 이상)' : '메모 잠금 비밀번호';
+  if (x.step === 'wait') {
+    t.replaceChildren(`브라우저에서 ${x.name} 로그인을 마쳐 주세요.`, el('br'), el('small', { class: 'hint', text: '로그인이 끝나면 여기로 자동으로 이어져요.' }));
+    $('#cl-sv-hint').textContent = '';
+    go.textContent = '기다리는 중…';
+    go.disabled = true;
+    return;
+  }
+  t.replaceChildren(el('b', { text: x.email }), ` (${x.name})`, isNew ? '로 가입해요.' : ' 계정이에요.');
+  $('#cl-sv-hint').textContent = isNew
+    ? '메모는 이 비밀번호로 만든 열쇠로 암호화돼요. 그래서 서버(운영자 포함)도 메모를 볼 수 없어요. 새 기기에서 처음 로그인할 때 한 번 입력해요.'
+    : '이 계정을 만들 때 정한 메모 잠금 비밀번호예요. 이메일로 가입했다면 그때의 비밀번호예요. 잊었다면 "다른 방법으로 로그인" → 비밀번호 찾기에서 복구 코드로 바꿀 수 있어요.';
+  go.textContent = isNew ? '가입하기' : '잠금 풀기';
+  go.disabled = false;
+}
+function clOauthFinish() {
+  const x = clSocial;
+  if (!x || x.step === 'wait') return;
+  const password = $('#cl-lock').value;
+  if (!password) return clMsg('메모 잠금 비밀번호를 입력하세요.', true);
+  if (x.step === 'new') {
+    if (password.length < 8) return clMsg('잠금 비밀번호는 8자 이상으로 해 주세요.', true);
+    if (password !== $('#cl-lock2').value) return clMsg('잠금 비밀번호 확인이 맞지 않아요.', true);
+    if (!$('#cl-lock-agree').checked) return clMsg('안내를 읽고 확인란을 체크해 주세요.', true);
+  }
+  clBusyRun((x.step === 'new' ? '계정을 만드는 중…' : '잠금을 푸는 중…') + ' (암호 키를 만드느라 몇 초 걸릴 수 있어요)', async () => {
+    const r = await api.cloud.oauthFinish({ id: x.id, password });
+    if (!r.ok) {
+      if (r.code === 'oauth_ticket') {
+        clOauthFail(r.error);
+        return;
+      }
+      throw new Error(r.error);
+    }
+    const isNew = x.step === 'new';
+    clSocial = null;
+    $('#cl-lock').value = $('#cl-lock2').value = '';
+    $('#cl-lock-agree').checked = false;
+    clSignedIn(r, isNew, isNew ? '' : '로그인했어요. 메모를 맞추는 중이에요.');
+  });
+}
+
 function openCloud() {
   const d = $('#cloud-dlg');
   $('#cl-server').value = $('#cl-server').value || settings.cloud.server || CLOUD_SERVER;
@@ -125,11 +287,14 @@ function openCloud() {
   $('#cl-email').value = $('#cl-email').value || settings.cloud.email || '';
   for (const id of ['cl-pw', 'cl-pw2', 'cl-code']) $('#' + id).value = '';
   $('#cl-agree').checked = false;
+  for (const id of ['cl-lock', 'cl-lock2', 'cl-ecode']) $('#' + id).value = '';
+  if (clSocial) clOauthBack();
   clMsg('');
   // 이미 계정이 있는 상태(다시 로그인)면 로그인 화면부터
   if (cloudActive()) clMode = 'login';
   clShow(cloudActive() && cloudState.state !== 'loggedout' ? 'account' : 'auth');
   if (!d.open) d.showModal();
+  clLoadProviders();
   setTimeout(() => {
     if (clView !== 'auth') return;
     const first = ['cl-server', 'cl-email', 'cl-pw'].map((id) => $('#' + id)).find((i) => !i.value);
@@ -141,6 +306,7 @@ function closeCloud() {
   if (clView === 'code' && !$('#cl-code-ok').checked) {
     if (!confirm('복구 코드를 보관하지 않고 닫을까요?\n비밀번호를 잊으면 메모를 되찾을 수 없게 돼요.')) return;
   }
+  if (clSocial) clOauthBack();
   clRecovery = '';
   $('#cl-code-text').textContent = '';
   $('#cloud-dlg').close();
@@ -175,20 +341,31 @@ function clSubmit() {
     if (password.length < 8) return clMsg('비밀번호는 8자 이상으로 해 주세요.', true);
     if (password !== $('#cl-pw2').value) return clMsg('비밀번호 확인이 맞지 않아요.', true);
   }
+  if (clMode === 'register' && clProv && clProv.verifyEmail && $('#cl-ecode').value.replace(/\D/g, '').length !== 6) {
+    return clMsg('메일로 받은 인증 코드 6자리를 넣어 주세요. 아직 안 받았다면 "코드 받기" 를 누르세요.', true);
+  }
   if (clMode === 'register' && !$('#cl-agree').checked) return clMsg('안내를 읽고 확인란을 체크해 주세요.', true);
   const code = $('#cl-code').value.trim();
   if (clMode === 'recover' && code.replace(/[^0-9a-z]/gi, '').length !== 24) return clMsg('복구 코드 24자를 입력하세요.', true);
 
   const label = { login: '로그인하는 중…', register: '계정을 만드는 중…', recover: '메모를 되찾는 중…' }[clMode];
   clBusyRun(label + ' (암호 키를 만드느라 몇 초 걸릴 수 있어요)', async () => {
-    const r = await api.cloud[clMode]({ server, email, password, code });
+    const r = await api.cloud[clMode]({ server, email, password, code, emailCode: $('#cl-ecode').value.replace(/\D/g, '') });
     if (!r.ok) throw new Error(r.error);
+    $('#cl-ecode').value = '';
+    clSignedIn(r, clMode === 'register', clMode === 'recover' ? '새 비밀번호로 바꿨어요. 메모를 맞추는 중이에요.' : '로그인했어요. 메모를 맞추는 중이에요.');
+  });
+}
+
+// 로그인 · 가입이 끝난 뒤 (이메일 · 소셜 공통)
+function clSignedIn(r, isNew, text) {
+  {
     settings = r.settings;
     $('#cl-pw').value = $('#cl-pw2').value = $('#cl-code').value = '';
     if (typeof draft !== 'undefined' && draft) draft.sync.enabled = false;
     renderSync();
     renderCloudSummary();
-    if (clMode === 'register') {
+    if (isNew) {
       clRecovery = r.recoveryCode;
       $('#cl-code-text').textContent = clRecovery;
       $('#cl-code-ok').checked = false;
@@ -196,9 +373,9 @@ function clSubmit() {
       clMsg('');
     } else {
       clShow('account');
-      clMsg(clMode === 'recover' ? '새 비밀번호로 바꿨어요. 메모를 맞추는 중이에요.' : '로그인했어요. 메모를 맞추는 중이에요.');
+      clMsg(text);
     }
-  });
+  }
 }
 
 // ---------------------------------------------------------------- 계정 화면
@@ -366,6 +543,7 @@ function bindCloud() {
   for (const b of $$('#cl-mode button')) b.addEventListener('click', () => clSetMode(b.dataset.v));
   $('#cl-go').addEventListener('click', () => {
     if (clView === 'auth') clSubmit();
+    else if (clView === 'social') clOauthFinish();
     else if (clView === 'code') clShow('account');
     else closeCloud();
   });
@@ -374,7 +552,7 @@ function bindCloud() {
     e.preventDefault();
     closeCloud();
   });
-  for (const id of ['cl-server', 'cl-email', 'cl-pw', 'cl-pw2', 'cl-code']) {
+  for (const id of ['cl-server', 'cl-email', 'cl-ecode', 'cl-pw', 'cl-pw2', 'cl-code']) {
     $('#' + id).addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !isImeKey(e)) {
         e.preventDefault();
@@ -383,6 +561,17 @@ function bindCloud() {
     });
   }
   $('#cl-code-ok').addEventListener('change', (e) => ($('#cl-go').disabled = !e.target.checked));
+  $('#cl-ecode-send').addEventListener('click', clSendCode);
+  $('#cl-sv-back').addEventListener('click', clOauthBack);
+  $('#cl-server').addEventListener('change', clLoadProviders);
+  for (const id of ['cl-lock', 'cl-lock2']) {
+    $('#' + id).addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !isImeKey(e)) {
+        e.preventDefault();
+        clOauthFinish();
+      }
+    });
+  }
   $('#cl-code-copy').addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(clRecovery);
@@ -413,6 +602,7 @@ function bindCloud() {
     if (on) $('#cl-server').value = '';
     clShowServer(on);
     if (on) $('#cl-server').focus();
+    else clLoadProviders();
   });
 
   api.cloud.onStatus((s) => {

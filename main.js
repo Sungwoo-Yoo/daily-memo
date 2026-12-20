@@ -311,12 +311,45 @@ const cloudCall = (fn) => async (_e, ...a) => {
   }
 };
 
+const oauthPending = new Map(); // id -> { server, secret, ticket, kdf, account }
 function registerCloudIpc() {
   ipcMain.handle('cloud:status', () => (cloud ? cloud.status() : { ...cloudStatus, server: settings.cloud.server, email: settings.cloud.email }));
-  ipcMain.handle('cloud:register', cloudCall(async ({ server, email, password }) => {
-    const r = await cloudAuth.register({ server, email, password, device: deviceName() });
+  ipcMain.handle('cloud:register', cloudCall(async ({ server, email, password, emailCode }) => {
+    const r = await cloudAuth.register({ server, email, password, emailCode, device: deviceName() });
     return { ...useCloudAccount(r), recoveryCode: r.recoveryCode };
   }));
+  ipcMain.handle('cloud:providers', cloudCall(({ server }) => cloudAuth.providers({ server })));
+  ipcMain.handle('cloud:emailCode', cloudCall(({ server, email }) => cloudAuth.emailCode({ server, email })));
+  // 소셜 로그인: 브라우저에서 로그인 → 앱은 결과를 기다린다 → 메모 잠금 비밀번호로 마무리
+  ipcMain.handle('cloud:oauthStart', cloudCall(async ({ server, provider }) => {
+    const b = cloudAuth.oauthBegin({ server, provider, device: deviceName() });
+    const id = crypto.randomBytes(8).toString('hex');
+    oauthPending.clear(); // 한 번에 하나만
+    oauthPending.set(id, b);
+    await shell.openExternal(b.url);
+    return { id };
+  }));
+  ipcMain.handle('cloud:oauthPoll', cloudCall(async ({ id }) => {
+    const o = oauthPending.get(id);
+    if (!o) return { status: 'expired' };
+    const r = await cloudAuth.oauthPoll(o);
+    if (r.status === 'done') Object.assign(o, { ticket: r.ticket, kdf: r.kdf, account: r.account });
+    if (r.status !== 'pending' && r.status !== 'done') oauthPending.delete(id);
+    return { status: r.status, account: r.account, email: r.email, name: r.name };
+  }));
+  ipcMain.handle('cloud:oauthFinish', cloudCall(async ({ id, password }) => {
+    const o = oauthPending.get(id);
+    if (!o || !o.ticket) throw new Error('로그인 시간이 지났어요. 처음부터 다시 해 주세요.');
+    if (o.account === 'new') {
+      const r = await cloudAuth.oauthRegister({ ...o, password, device: deviceName() });
+      oauthPending.delete(id);
+      return { ...useCloudAccount(r), recoveryCode: r.recoveryCode };
+    }
+    const r = await cloudAuth.oauthLogin({ ...o, password, device: deviceName() });
+    oauthPending.delete(id);
+    return useCloudAccount(r);
+  }));
+  ipcMain.handle('cloud:oauthCancel', () => (oauthPending.clear(), true));
   ipcMain.handle('cloud:login', cloudCall(async ({ server, email, password }) =>
     useCloudAccount(await cloudAuth.login({ server, email, password, device: deviceName() }))));
   ipcMain.handle('cloud:recover', cloudCall(async ({ server, email, code, password }) =>

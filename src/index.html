@@ -241,10 +241,16 @@
     <div id="cl-auth">
       <p class="hint">여러 기기에서 메모와 할 일이 바로바로 맞춰지고, 같은 메모를 동시에 고쳐도 글자 단위로 합쳐져요.
         메모는 이 기기에서 암호화된 뒤 올라가서 <b>서버(운영자 포함)도 내용을 볼 수 없어요.</b></p>
+      <div class="cl-social" id="cl-social" hidden></div>
+      <p class="cl-or" id="cl-or" hidden><span>또는 이메일로</span></p>
       <div class="seg" id="cl-mode"><button type="button" data-v="login" class="on">로그인</button><button type="button" data-v="register">가입</button><button type="button" data-v="recover">비밀번호 찾기</button></div>
       <div class="cl-fields">
         <label id="cl-server-row" hidden>서버 주소<input id="cl-server" placeholder="https://dailymemo.org" autocomplete="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
         <label>이메일<input id="cl-email" type="email" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
+        <div class="cl-ecode-row" id="cl-ecode-row" hidden>
+          <label for="cl-ecode">인증 코드</label>
+          <div class="cl-ecode"><input id="cl-ecode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="메일로 받은 6자리" /><button type="button" class="ghost-btn" id="cl-ecode-send">코드 받기</button></div>
+        </div>
         <label id="cl-code-row">복구 코드<input id="cl-code" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" /></label>
         <label><span id="cl-pw-label">비밀번호</span><input id="cl-pw" type="password" autocomplete="current-password" /></label>
         <label id="cl-pw2-row">비밀번호 확인<input id="cl-pw2" type="password" autocomplete="new-password" /></label>
@@ -253,6 +259,19 @@
         <span>비밀번호와 가입 후 받는 <b>복구 코드를 모두 잃으면 아무도(운영자 포함) 메모를 되찾을 수 없다</b>는 걸 이해했어요.</span></label>
       <p class="hint" id="cl-mode-hint"></p>
       <p class="hint cl-server-note"><button type="button" class="link-btn" id="cl-server-toggle">직접 운영하는 서버 쓰기</button></p>
+    </div>
+
+    <!-- 소셜 로그인: 브라우저 로그인 기다리기 → 메모 잠금 비밀번호 -->
+    <div id="cl-social-view" hidden>
+      <p class="cl-sv-text" id="cl-sv-text"></p>
+      <div class="cl-fields" id="cl-sv-fields" hidden>
+        <label><span id="cl-lock-label">메모 잠금 비밀번호</span><input id="cl-lock" type="password" autocomplete="current-password" /></label>
+        <label id="cl-lock2-row">잠금 비밀번호 확인<input id="cl-lock2" type="password" autocomplete="new-password" /></label>
+      </div>
+      <label class="check cl-agree" id="cl-lock-agree-row"><input type="checkbox" id="cl-lock-agree" />
+        <span>잠금 비밀번호와 가입 후 받는 <b>복구 코드를 모두 잃으면 아무도(운영자 포함) 메모를 되찾을 수 없다</b>는 걸 이해했어요.</span></label>
+      <p class="hint" id="cl-sv-hint"></p>
+      <p class="hint"><button type="button" class="link-btn" id="cl-sv-back">다른 방법으로 로그인</button></p>
     </div>
 
     <div id="cl-code-view" hidden>

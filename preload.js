@@ -55,6 +55,12 @@ contextBridge.exposeInMainWorld('api', {
   cloud: {
     status: inv('cloud:status'),
     register: inv('cloud:register'),
+    providers: inv('cloud:providers'),
+    emailCode: inv('cloud:emailCode'),
+    oauthStart: inv('cloud:oauthStart'),
+    oauthPoll: inv('cloud:oauthPoll'),
+    oauthFinish: inv('cloud:oauthFinish'),
+    oauthCancel: inv('cloud:oauthCancel'),
     login: inv('cloud:login'),
     recover: inv('cloud:recover'),
     logout: inv('cloud:logout'),

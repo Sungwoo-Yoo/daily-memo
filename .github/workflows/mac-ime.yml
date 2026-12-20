@@ -1,4 +1,4 @@
-# 맥 한글 입력 재현 시험: "컴퓨터를 켠 뒤 첫 실행" 에서 깨지는 원인과 회복 방법 찾기
+# 맥 한글 입력 재현 시험: "컴퓨터를 켠 뒤 첫 실행" 에서 깨지는 원인 찾기 (시작할 때 포커스 주는 방식 비교)
 name: mac-ime
 on:
   push:
@@ -7,16 +7,14 @@ on:
 jobs:
   ime:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        exp: [delay, prewarm, recover]
+        exp: [keep, nofocus, onfocus, delay, preapp]
     name: ${{ matrix.exp }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -25,23 +23,17 @@ jobs:
           swiftc -O test/mac-ime/ime.swift -o /tmp/ime
           mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core@1 webdav-server@2
       - run: npm ci
+      - run: python3 test/mac-ime/startup.py ${{ matrix.exp == 'preapp' && 'keep' || matrix.exp }}
       - name: Test
         env:
           EXP: ${{ matrix.exp }}
         run: |
           export NODE_PATH=/tmp/pw/node_modules WARMUP=1
           /tmp/ime korean >/dev/null
-          if [ "$EXP" = delay ]; then echo "입력기를 켜고 2분 기다린 뒤 첫 실행"; sleep 120; fi
-          if [ "$EXP" = prewarm ]; then
-            echo "다른 Electron 을 먼저 한 번 켰다 끈 뒤 앱 실행"
-            npx electron test/mac-ime/plain.cjs > /dev/null 2>&1 & sleep 8; pkill -f Electron; sleep 3
+          if [ "$EXP" = preapp ]; then
+            echo "앱을 한 번 켰다 끈 뒤(아무것도 안 침) 다시 켜서 시험"
+            npx electron . > /dev/null 2>&1 & sleep 10; pkill -f Electron; sleep 3
           fi
-          sleep 1
           npx electron . --remote-debugging-port=9333 > /tmp/app.log 2>&1 &
-          if [ "$EXP" = recover ]; then export RECOVER=outside,blurfocus,hanyeong,reload,wait; fi
           CASES='^조합 끝난 뒤 클릭$' node test/mac-ime/run.cjs "$EXP" 3 | grep -v '^입력기'
-          pkill -f Electron || true; sleep 3
-          echo "--- 두 번째 실행"
-          npx electron . --remote-debugging-port=9333 > /tmp/app.log 2>&1 &
-          CASES='^조합 끝난 뒤 클릭$' RECOVER= node test/mac-ime/run.cjs "$EXP-2nd" 3 | grep -v '^입력기'
           pkill -f Electron || true

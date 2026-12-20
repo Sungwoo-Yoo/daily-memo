@@ -57,6 +57,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     { name: '조합 끝난 뒤 클릭', steps: [[0, 'dkssud', true], [1, 'dkssud', true]], want: ['하나안녕 ', '둘안녕 ', '셋'] },
     // 같은 줄에서 다시 클릭 후 입력
     { name: '다른 줄 → 다시 첫 줄', steps: [[2, 'dhzldhzl', true], [0, 'dhzldhzl', true]], want: ['하나오키오키 ', '둘', '셋오키오키 '] },
+    // 동기화로 내용이 바뀐 뒤 클릭해서 입력
+    { name: '동기화 교체 → 클릭', steps: [[0, 'dkssud', true], 'reload', [2, 'dhzldhzl', true]], want: ['하나안녕 ', '둘', '셋오키오키 '] },
+    // 동기화로 내용이 바뀐 뒤 같은 줄을 클릭해서 입력
+    { name: '동기화 교체 → 같은 줄 클릭', steps: [[0, 'dkssud', true], 'reload', [0, 'dkssud', true]], want: ['하나안녕 안녕 ', '둘', '셋'] },
+    // 동기화 교체 → 클릭 → 한 번 더 클릭 (두 번째 클릭부터)
+    { name: '동기화 교체 → 클릭 두 번', steps: [[0, 'dkssud', true], 'reload', [1, 'dkssud', true], [2, 'dkssud', true]], want: ['하나안녕 ', '둘안녕 ', '셋안녕 '] },
   ];
   const result = {};
   const bad = [];
@@ -65,8 +71,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     for (const c of cases) {
       await setLines(['하나', '둘', '셋']);
       await sleep(300);
-      for (const [line, keys, space] of c.steps) {
-        await click(line);
+      for (const st of c.steps) {
+        if (st === 'reload') {
+          // 동기화가 지금 열린 메모를 바꿨을 때 앱이 하는 일 (setContent: 편집기 내용 통째 교체)
+          await sleep(1200); // 저장이 끝나 dirty=false 가 된 뒤에 동기화가 온다
+          await page.evaluate(() => { const ed = document.querySelector('#editor'); ed.innerHTML = ed.innerHTML; });
+          await sleep(500);
+          continue;
+        }
+        const [line, keys, space] = st;
+        if (line >= 0) await click(line);
         ime('type', keys);
         if (space) ime('key', 'space');
         await sleep(200);

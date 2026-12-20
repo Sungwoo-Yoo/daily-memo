@@ -34,14 +34,14 @@ jobs:
         run: |
           /tmp/ime korean >/dev/null; sleep 1
           npx electron test/mac-ime/plain.cjs --remote-debugging-port=9333 > /tmp/plain.log 2>&1 &
-          NODE_PATH=/tmp/pw/node_modules node test/mac-ime/run.cjs plain ${N:-8}
+          NODE_PATH=/tmp/pw/node_modules node test/mac-ime/run.cjs plain 4
           pkill -f "Electron" || true; sleep 2
       - name: app (Daily Memo)
         if: always()
         run: |
           /tmp/ime korean >/dev/null; sleep 1
           npx electron . --remote-debugging-port=9333 > /tmp/app.log 2>&1 &
-          NODE_PATH=/tmp/pw/node_modules node test/mac-ime/run.cjs app ${N:-8}
+          NODE_PATH=/tmp/pw/node_modules node test/mac-ime/run.cjs app 10
           pkill -f "Electron" || true; sleep 2
       - uses: actions/upload-artifact@v4
         if: always()

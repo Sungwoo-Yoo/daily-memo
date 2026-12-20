@@ -80,6 +80,18 @@ const davPut = (rel, body) => fetch(DAV + rel, { method: 'PUT', headers: { autho
   console.log('입력기', ime('current'));
 
   const ONLY = process.env.CASES ? new RegExp(process.env.CASES) : null;
+  // 첫 입력(앱을 켠 뒤 처음 한글)을 따로 본다: 결과를 기록하고 나머지 시험과 섞지 않는다
+  if (process.env.WARMUP === '1') {
+    await setLines(['하나', '둘', '셋']);
+    await sleep(300);
+    await click(0);
+    ime('type', 'dkssud');
+    ime('key', 'space');
+    await sleep(800);
+    console.log('  첫 입력:', JSON.stringify((await lines())[0]));
+    await setLines(['하나', '둘', '셋']);
+    await sleep(500);
+  }
   const cases = [
     // 실제 WebDAV 동기화로 지금 메모가 다시 채워진 뒤 클릭해서 입력 (SYNC=1 일 때만)
     ...(SYNC ? [

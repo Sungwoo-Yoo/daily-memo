@@ -554,3 +554,7 @@ body.platform-darwin #update-bar { -webkit-app-region: drag; }
 body.platform-darwin .brand button,
 body.platform-darwin .todo-row :is(button, input, form, label),
 body.platform-darwin #update-bar button { -webkit-app-region: no-drag; }
+
+/* 글자처럼 보이는 단추 (클라우드: 직접 운영하는 서버 쓰기) */
+.link-btn { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; opacity: 0.75; }
+.link-btn:hover { opacity: 1; }

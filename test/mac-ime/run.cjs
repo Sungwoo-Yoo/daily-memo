@@ -50,7 +50,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await click(0);
   console.log('입력기', ime('current'));
 
+  const ONLY = process.env.CASES ? new RegExp(process.env.CASES) : null;
   const cases = [
+    // 편집기 밖을 눌렀다가 돌아와서 입력
+    { name: '동기화 단추 → 편집기', steps: [[0, 'dkssud', true], '#btn-sync', [2, 'dhzldhzl', true]], want: ['하나안녕 ', '둘', '셋오키오키 '] },
+    { name: '제목 클릭 → 편집기', steps: [[0, 'dkssud', true], '#note-title', [2, 'dhzldhzl', true]], want: ['하나안녕 ', '둘', '셋오키오키 '] },
+    { name: '다른 앱 → 편집기', steps: [[0, 'dkssud', true], 'outside', [2, 'dhzldhzl', true]], want: ['하나안녕 ', '둘', '셋오키오키 '] },
+    { name: '동기화 단추 → 교체 → 편집기', steps: [[0, 'dkssud', true], '#btn-sync', 'reload', [2, 'dhzldhzl', true]], want: ['하나안녕 ', '둘', '셋오키오키 '] },
     // 조합이 끝나지 않은 채(마지막 글자 조합 중) 다른 곳을 클릭
     { name: '조합 중 클릭', steps: [[0, 'dkssud', false], [2, 'dhzldhzl', true]], want: ['하나안녕', '둘', '셋오키오키 '] },
     // 띄어쓰기로 조합을 끝낸 뒤 다른 곳을 클릭
@@ -64,6 +70,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // 동기화 교체 → 클릭 → 한 번 더 클릭 (두 번째 클릭부터)
     { name: '동기화 교체 → 클릭 두 번', steps: [[0, 'dkssud', true], 'reload', [1, 'dkssud', true], [2, 'dkssud', true]], want: ['하나안녕 ', '둘안녕 ', '셋안녕 '] },
   ];
+  if (ONLY) cases.splice(0, cases.length, ...cases.filter((c) => ONLY.test(c.name)));
   const result = {};
   const bad = [];
   for (const c of cases) result[c.name] = { ok: 0, fail: 0 };
@@ -72,6 +79,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await setLines(['하나', '둘', '셋']);
       await sleep(300);
       for (const st of c.steps) {
+        if (typeof st === 'string' && st.startsWith('#')) {
+          // 편집기 밖의 단추/글자를 누른다 (동기화 단추, 제목 등)
+          const p = await page.evaluate((sel) => {
+            const n = document.querySelector(sel);
+            if (!n) return null;
+            const r = n.getBoundingClientRect();
+            const top = window.screenY + (window.outerHeight - window.innerHeight);
+            return { x: window.screenX + r.left + r.width / 2, y: top + r.top + r.height / 2 };
+          }, st);
+          if (p) ime('click', p.x, p.y);
+          await sleep(600);
+          continue;
+        }
+        if (st === 'outside') {
+          // 창 밖(바탕화면)을 눌러 앱이 뒤로 갔다가, 다음 단계의 클릭으로 돌아온다
+          const p = await page.evaluate(() => ({ x: window.screenX + window.outerWidth + 60, y: window.screenY + 60 }));
+          ime('click', p.x, p.y);
+          await sleep(800);
+          continue;
+        }
         if (st === 'reload') {
           // 동기화가 지금 열린 메모를 바꿨을 때 앱이 하는 일 (setContent: 편집기 내용 통째 교체)
           await sleep(1200); // 저장이 끝나 dirty=false 가 된 뒤에 동기화가 온다

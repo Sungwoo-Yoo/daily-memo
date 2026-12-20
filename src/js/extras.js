@@ -1,7 +1,7 @@
 'use strict';
 /* global api, Recur, settings, current, todos, saveTodos, renderTodos, viewDate, dailyDates, pinned, flush,
    openDaily, openPinned, renderPinned, mdToRich, renderMd, sanitize, el, $, $$, toast, isImeKey, uid, parseYmd,
-   addDays, todayStr, WEEK, noteTitle, editor, mdSrc, focusEditor, todosFor */
+   addDays, todayStr, WEEK, noteTitle, editor, mdSrc, focusEditor, todosFor, imeResume */
 /* exported openRecur, skipRecurInstance, templateFor, renderTags, scheduleRefs, tagSearch, decorateRefs,
    bindRefs, renderBacklinks, openRange, renderExtraSettings, readExtraSettings, bindExtraSettings,
    applyLockSettings, initLock, lockNow, initUpdate */
@@ -579,7 +579,7 @@ function initLock() {
     const m = Number(settings.lock.idleMin) || 0;
     if (m > 0 && Date.now() - lastActive > m * 60 * 1000) lockNow();
   }, 15 * 1000);
-  lockNow(); // 켜져 있으면 시작하자마자 잠근다
+  if (!imeResume) lockNow(); // 켜져 있으면 시작하자마자 잠근다 (한글 입력 복구로 방금 새로 고친 경우는 제외)
 }
 
 // =====================================================================

@@ -1,43 +1,40 @@
 # 맥 한글 입력 재현 시험 (실제 두벌식 입력기 + 실제 키 입력/클릭)
+#  - plain: 앱 코드 없는 contenteditable (크롬과 같은 기본 동작) — 비교 기준
+#  - app:   Daily Memo 편집기
 name: mac-ime
 on:
   push:
     branches: [ime-mac-test]
   workflow_dispatch:
 jobs:
-  probe:
+  ime:
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Build tool
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Tools
         run: |
           sw_vers
           swiftc -O test/mac-ime/ime.swift -o /tmp/ime
           /tmp/ime trusted
-      - name: Korean input source
+          mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core@1
+      - run: npm ci
+      - name: plain (기준)
         run: |
-          /tmp/ime korean
-          sleep 2
-          /tmp/ime current
-      - name: "TextEdit - 맥 기본 앱에서 한글이 제대로 조합되는지 (기준)"
+          npx electron test/mac-ime/plain.cjs --remote-debugging-port=9333 > /tmp/plain.log 2>&1 &
+          NODE_PATH=/tmp/pw/node_modules node test/mac-ime/run.cjs plain ${N:-8}
+          pkill -f "Electron" || true; sleep 2
+      - name: app (Daily Memo)
+        if: always()
         run: |
-          open -a TextEdit
-          sleep 3
-          osascript -e 'tell application "TextEdit" to make new document' -e 'tell application "TextEdit" to activate'
-          sleep 2
-          /tmp/ime korean; sleep 1; /tmp/ime current
-          /tmp/ime type dkssud
-          /tmp/ime key space
-          /tmp/ime type dhzldhzl
-          /tmp/ime key space
-          sleep 1
-          T=$(osascript -e 'tell application "TextEdit" to get text of document 1')
-          echo "TextEdit: [$T]"
-          echo "$T" | grep -q '안녕 오키오키' && echo "KOREAN_IME_OK" || echo "KOREAN_IME_FAIL"
-          screencapture -x /tmp/te.png || true
+          npx electron . --remote-debugging-port=9333 > /tmp/app.log 2>&1 &
+          NODE_PATH=/tmp/pw/node_modules node test/mac-ime/run.cjs app ${N:-8}
+          pkill -f "Electron" || true; sleep 2
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: probe
-          path: /tmp/te.png
+          name: ime
+          path: /tmp/ime-*

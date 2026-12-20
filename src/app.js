@@ -39,6 +39,7 @@ let saveTimer = null;
 let savedRange = null;
 let pendingSize = null;
 let composing = false;
+let imeResume = null; // 한글 입력기 복구로 화면을 다시 불러왔을 때 이어갈 상태
 let lastToday = todayStr();
 const openTree = new Set();
 
@@ -1523,8 +1524,96 @@ function bindImeClickReset() {
   );
 }
 
+// macOS: 컴퓨터를 켠 뒤 처음으로 한글을 받은 프로그램은, 입력기와 화면 사이의 조합 상태가 어긋난 채로
+// 굳어 버리는 경우가 있다 (크롬·VS Code 처럼 늘 켜 둔 앱에는 잘 안 보이고, 그 뒤에 켠 앱은 멀쩡하다).
+// 이때는 첫 자모가 조합 없이 그냥 글자로 들어온다 ("ㅇ" → insertText). 그 뒤로는 커서를 옮길 때마다
+// "안녕" → "아ㅕㅇ", "오키오키" → "오오키" 처럼 깨지고, 화면을 새로 불러오는 것 말고는 돌아오지 않는다
+// (맥 실제 입력기로 시험: 포커스 빼기, 한/영 전환, 편집기 교체 모두 안 됨).
+// 그래서 그 신호를 보면 저장하고 화면을 한 번 새로 불러온다. 메모·커서·스크롤은 그대로 이어간다.
+const IME_RELOAD = 'dm-ime-reload';
+const IME_RELOAD_N = 'dm-ime-reload-n';
+const HANGUL_ONE = /^[\u3131-\u318E\uAC00-\uD7A3]$/;
+function bindImeRecover() {
+  if (api.platform !== 'darwin') return;
+  let lastKey = -1e9;
+  let recovering = false;
+  const block = (e) => {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  document.addEventListener('keydown', (e) => {
+    lastKey = performance.now();
+    if (recovering) block(e);
+  }, true);
+  document.addEventListener('beforeinput', (e) => {
+    if (recovering) return block(e);
+    if (e.inputType !== 'insertText' || e.isComposing || composing) return;
+    if (!HANGUL_ONE.test(e.data || '')) return; // 한글 자모·글자 하나가 조합 없이 바로 들어옴
+    if (performance.now() - lastKey > 300) return; // 키보드로 친 것만 (받아쓰기 등 제외)
+    const n = Number(sessionStorage.getItem(IME_RELOAD_N) || 0);
+    if (n >= 2) return; // 혹시 다른 입력기가 원래 이렇게 동작해도 계속 새로 고치지는 않는다
+    block(e); // 이 글자는 깨진 채로 들어가므로 넣지 않는다
+    recovering = true;
+    sessionStorage.setItem(IME_RELOAD_N, String(n + 1));
+    imeReload();
+  }, true);
+}
+
+async function imeReload() {
+  const st = { at: Date.now(), note: current, scroll: $('#editor-wrap').scrollTop, focus: null, caret: null };
+  const a = document.activeElement;
+  const sel = window.getSelection();
+  if (a === editor && sel.rangeCount && editor.contains(sel.anchorNode)) {
+    st.focus = 'editor';
+    st.caret = textOffset(sel.anchorNode, sel.anchorOffset);
+  } else if (a === mdSrc) {
+    st.focus = 'md';
+    st.caret = mdSrc.selectionStart;
+  } else if (a && a.id && a !== document.body) st.focus = '#' + a.id;
+  try {
+    await flush({ force: true });
+  } catch {
+    /* 저장 실패는 아래 새로 고침 뒤 다시 읽은 내용으로 확인된다 */
+  }
+  if (dirty) return location.reload(); // 저장이 안 끝났으면 위치만 버리고라도 새로 고침은 한다
+  sessionStorage.setItem(IME_RELOAD, JSON.stringify(st));
+  location.reload();
+}
+
+// 새로 고침 직후: 직전 상태가 있으면 꺼내 둔다 (잠금 화면을 다시 띄우지 않기 위해 init 앞부분에서 읽는다)
+function takeImeResume() {
+  try {
+    const st = JSON.parse(sessionStorage.getItem(IME_RELOAD) || 'null');
+    sessionStorage.removeItem(IME_RELOAD);
+    if (st && Date.now() - st.at < 20000) imeResume = st;
+  } catch {
+    imeResume = null;
+  }
+}
+
+function restoreImeResume() {
+  const st = imeResume;
+  imeResume = null;
+  $('#editor-wrap').scrollTop = st.scroll || 0;
+  if (st.focus === 'editor' && !isMd()) {
+    editor.focus();
+    const r = document.createRange();
+    r.setStart(...pointAt(st.caret || 0));
+    r.collapse(true);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+  } else if (st.focus === 'md' && isMd()) {
+    mdSrc.focus();
+    mdSrc.setSelectionRange(st.caret || 0, st.caret || 0);
+  } else if (st.focus && st.focus.startsWith('#') && $(st.focus)) $(st.focus).focus();
+  else focusEditor();
+  toast('한글 입력이 어긋나서 화면을 다시 불러왔어요. 방금 친 글자만 다시 입력해 주세요');
+}
+
 function bindEvents() {
   bindImeClickReset();
+  bindImeRecover();
 
   // ----- 서식 편집기
   editor.addEventListener('compositionstart', () => (composing = true));
@@ -1790,6 +1879,7 @@ function shiftMonth(n) {
 (async function init() {
   settings = await api.settings.get();
   document.body.classList.add('platform-' + api.platform);
+  takeImeResume();
   applyTheme();
   applyEditorDefaults();
   applyMdView();
@@ -1802,6 +1892,9 @@ function shiftMonth(n) {
   pinned = await api.pinned.list();
   todos = await api.todos.get();
   renderSync();
-  await openDaily(todayStr());
-  if (!document.body.classList.contains('locked')) focusEditor();
+  const back = imeResume && imeResume.note;
+  if (back && back.kind === 'pinned' && pinned.some((p) => p.id === back.id)) await openPinned(back.id);
+  else await openDaily(back && back.kind === 'daily' ? back.date : todayStr());
+  if (imeResume) restoreImeResume();
+  else if (!document.body.classList.contains('locked')) focusEditor();
 })();

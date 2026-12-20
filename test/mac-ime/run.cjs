@@ -48,7 +48,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // 창을 앞으로: 편집기를 한 번 클릭
   await setLines(['하나', '둘', '셋']);
   await click(0);
-  ime('korean');
   console.log('입력기', ime('current'));
 
   const cases = [
@@ -84,7 +83,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   for (const l of bad.slice(0, 15)) console.log('  ✗', l);
   fs.writeFileSync(`/tmp/ime-${NAME}.json`, JSON.stringify({ result, bad }, null, 1));
   await page.screenshot({ path: `/tmp/ime-${NAME}.png` }).catch(() => {});
-  ime('abc');
   await b.close().catch(() => {});
   process.exit(0);
 })().catch((e) => { console.log('ERROR', e.stack); process.exit(1); });

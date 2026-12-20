@@ -5,7 +5,7 @@ import { App } from '@capacitor/app';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import * as vfs from './shims/fs.js';
 import crypto from './shims/crypto.js';
-import { isNative, nativeFetch, secure } from './native.js';
+import { isNative, nativeFetch, secure, REMEMBER_KEY } from './native.js';
 import { Store } from '../../lib/store.js';
 import { syncOnce, testConnection } from '../../lib/sync.js';
 import { CloudSync, auth as cloudAuth } from '../../lib/cloud.js';
@@ -19,6 +19,9 @@ const SETTINGS_FILE = USER_DIR + '/settings.json';
 const DATA_DIR = USER_DIR + '/notes';
 const CLOUD_DIR = USER_DIR + '/cloud';
 const PLATFORM = Capacitor.getPlatform(); // 'android' | 'ios' | 'web'
+// 웹 버전(구독자용, 서버의 /app/): 이 서버의 클라우드 계정으로만 쓴다
+const WEB = typeof __WEB__ !== 'undefined' && __WEB__;
+const webServer = () => location.origin;
 const VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.0.0';
 
 const DEFAULT_SETTINGS = {
@@ -88,6 +91,7 @@ function publicSettings(s) {
     canAutoInstall: false,
     version: VERSION,
     mobile: true,
+    web: WEB,
   };
 }
 
@@ -229,7 +233,13 @@ function restartSyncTimer() {
 // ---------------------------------------------------------------- Daily Memo 클라우드
 let cloud = null;
 let cloudStatus = { state: 'off' };
-const deviceName = () => ({ android: 'Android 휴대폰', ios: 'iPhone · iPad', web: '휴대폰 (브라우저)' })[PLATFORM] || PLATFORM;
+function browserName() {
+  const ua = navigator.userAgent;
+  const b = /Edg\//.test(ua) ? 'Edge' : /Whale\//.test(ua) ? 'Whale' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '브라우저';
+  const os = /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) && !/Mobile/.test(ua) ? 'Mac' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Linux/.test(ua) ? 'Linux' : '';
+  return `웹 (${b}${os ? ' · ' + os : ''})`;
+}
+const deviceName = () => (WEB ? browserName() : ({ android: 'Android 휴대폰', ios: 'iPhone · iPad', web: '휴대폰 (브라우저)' })[PLATFORM] || PLATFORM);
 function sendCloudStatus(s) {
   cloudStatus = s;
   emit('cloud:status', s);
@@ -272,9 +282,19 @@ function useCloudAccount(r) {
   emit('settings:changed', publicSettings(settings));
   return { user: r.user, settings: publicSettings(settings) };
 }
+function webPersist(on) {
+  vfs.setVolatile(on ? [] : [DATA_DIR, CLOUD_DIR]);
+}
+// 웹: 브라우저에 남은 메모(클라우드에서 받아 둔 사본)를 지운다
+function wipeWebData() {
+  for (const d of [DATA_DIR, CLOUD_DIR]) vfs.rmSync(d, { recursive: true, force: true });
+  vfs.mkdirSync(DATA_DIR);
+  store = new Store(DATA_DIR);
+}
 function cloudSignedOut() {
   stopCloud({ wipe: true });
-  settings.cloud = { ...DEFAULT_SETTINGS.cloud, server: settings.cloud.server, email: settings.cloud.email };
+  if (WEB) wipeWebData();
+  settings.cloud = { ...DEFAULT_SETTINGS.cloud, server: settings.cloud.server, email: WEB ? '' : settings.cloud.email }; // 웹: 공용 컴퓨터에 이메일도 남기지 않는다
   saveSettings(settings);
   sendCloudStatus({ state: 'off' });
   emit('settings:changed', publicSettings(settings));
@@ -325,7 +345,36 @@ function verifyPin(pin) {
 }
 
 // ---------------------------------------------------------------- 시작
+// 웹: 서비스 워커(sw.js)가 <앱 주소>/__asset/<이름> 을 이 페이지에 물어 이미지를 돌려준다
+async function webAssets() {
+  if (!('serviceWorker' in navigator)) return '';
+  navigator.serviceWorker.addEventListener('message', async (m) => {
+    if (!m.data || m.data.type !== 'dm-asset' || !m.ports[0]) return;
+    const name = String(m.data.name || '');
+    let out = null;
+    if (/^[^/\\]+$/.test(name) && name !== '..') {
+      try {
+        const b = await vfs.promises.readFile(DATA_DIR + '/attachments/' + name);
+        out = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+      } catch {
+        out = null;
+      }
+    }
+    m.ports[0].postMessage(out, out ? [out] : []);
+  });
+  await navigator.serviceWorker.register('sw.js', { scope: './' });
+  // 처음 방문: 서비스 워커가 이 페이지를 맡을 때까지 잠깐 기다린다 (그래야 첫 화면의 이미지도 보인다)
+  if (!navigator.serviceWorker.controller) {
+    await Promise.race([
+      new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true })),
+      new Promise((r) => setTimeout(r, 4000)),
+    ]);
+  }
+  return new URL('__asset/', location.href).href;
+}
+
 async function assetBase() {
+  if (WEB) return webAssets();
   if (!isNative) return '';
   const { uri } = await Filesystem.getUri({ path: 'notes/attachments', directory: Directory.Data });
   return Capacitor.convertFileSrc(uri).replace(/\/*$/, '/');
@@ -334,6 +383,13 @@ async function assetBase() {
 const ready = (async () => {
   await vfs.load([''], { errorHandler: (e) => console.warn('[저장소]', e) });
   settings = await loadSettings();
+  // 웹: "로그인 유지" 가 아니면 메모를 브라우저 저장소에 남기지 않는다 (메모리에만, 클라우드에서 다시 받는다).
+  // 로그인돼 있지 않으면(로그아웃함) 남아 있을 수 있는 사본을 지우고 시작
+  if (WEB) {
+    if (!settings.cloud.enabled) for (const d of [DATA_DIR, CLOUD_DIR]) vfs.rmSync(d, { recursive: true, force: true });
+    webPersist(localStorage.getItem(REMEMBER_KEY) === '1');
+    if (settings.sync.enabled) settings.sync.enabled = false;
+  }
   store = new Store(DATA_DIR);
   window.MEMO_ASSET_BASE = await assetBase().catch(() => '');
   tickTodos();
@@ -500,12 +556,21 @@ export const api = {
   cloud: {
     status: call(() => (cloud ? cloud.status() : { ...cloudStatus, server: settings.cloud.server, email: settings.cloud.email })),
     register: call(cloudCall(async ({ server, email, password }) => {
+      if (WEB) server = webServer();
       const r = await cloudAuth.register({ server, email, password, device: deviceName() });
       return { ...useCloudAccount(r), recoveryCode: r.recoveryCode };
     })),
-    login: call(cloudCall(async ({ server, email, password }) => useCloudAccount(await cloudAuth.login({ server, email, password, device: deviceName() })))),
+    login: call(cloudCall(async ({ server, email, password }) =>
+      useCloudAccount(await cloudAuth.login({ server: WEB ? webServer() : server, email, password, device: deviceName() })))),
     recover: call(cloudCall(async ({ server, email, code, password }) =>
-      useCloudAccount(await cloudAuth.recover({ server, email, code, password, device: deviceName() })))),
+      useCloudAccount(await cloudAuth.recover({ server: WEB ? webServer() : server, email, code, password, device: deviceName() })))),
+    // 웹: 로그인 유지 여부 (로그인하기 전에 정한다)
+    remember: call((on) => {
+      if (on) localStorage.setItem(REMEMBER_KEY, '1');
+      else localStorage.removeItem(REMEMBER_KEY);
+      if (!settings.cloud.enabled) webPersist(!!on); // 로그인한 뒤에는 바꾸지 않는다 (다음 로그인부터)
+      return true;
+    }),
     logout: call(cloudCall(async () => {
       if (cloud) await cloud.flush(2000);
       if (settings.cloud.token) await cloudAuth.logout(cloudAccount());

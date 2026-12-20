@@ -1,0 +1,16 @@
+/* 웹 버전(구독자용)에만: 웹에서 쓸 수 없는 설정 숨기기, 로그인 전 화면 */
+body.is-web fieldset:has(#set-datadir),
+body.is-web fieldset:has(#set-sync-on),
+body.is-web fieldset:has(#set-bk-on),
+body.is-web fieldset:has(#set-update-auto),
+body.is-web .field:has(#set-shortcut),
+body.is-web .field:has(#set-tray),
+body.is-web #btn-export,
+body.is-web #export-menu,
+body.is-web #cloud-sec .row:has(#set-cloud-open) + * { display: none !important; }
+
+/* 로그인 전: 뒤의 앱 화면을 가린다 */
+#cloud-dlg.web-gate #cl-x { display: none; }
+#cloud-dlg.web-gate::backdrop { background: var(--bg); }
+body.web-signed-out #app { visibility: hidden; }
+#cl-remember-row { margin-top: 10px; }

@@ -44,7 +44,15 @@ function addDirs(p) {
   for (let d = parent(p); d && d !== '/' && !dirs.has(d); d = parent(d)) dirs.add(d);
 }
 
+// 기기 저장소에 쓰지 않고 메모리에만 두는 폴더 (웹 버전에서 "로그인 유지" 를 고르지 않았을 때의 메모)
+let volatile = [];
+const isVolatile = (p) => volatile.some((d) => p === d || p.startsWith(d + '/'));
+export function setVolatile(prefixes) {
+  volatile = prefixes.map(norm);
+}
+
 function schedule(p, op) {
+  if (isVolatile(p)) return;
   pending.set(p, op);
   metaDirty = true;
   clearTimeout(flushTimer);
@@ -78,7 +86,7 @@ export async function flush() {
     }
     if (writeMeta) {
       const meta = {};
-      for (const [p, f] of files) meta[rel(p)] = [Math.floor(f.mtimeMs), f.size]; // 크기도: 기기마다 readdir 의 크기 표기가 달라서
+      for (const [p, f] of files) if (!isVolatile(p)) meta[rel(p)] = [Math.floor(f.mtimeMs), f.size]; // 크기도: 기기마다 readdir 의 크기 표기가 달라서
       try {
         await Filesystem.writeFile({ path: META, directory: Directory.Data, data: Buffer.from(JSON.stringify(meta)).toString('base64') });
       } catch (e) {

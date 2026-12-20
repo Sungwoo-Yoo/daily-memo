@@ -52,20 +52,31 @@ export async function nativeFetch(input, init = {}) {
 }
 
 // ---------------------------------------------------------------- 보안 저장소
-// 브라우저에서 시험할 때(isNative=false)만 localStorage 를 쓴다
+// 브라우저(isNative=false): 휴대폰 앱을 브라우저에서 시험할 때는 localStorage.
+// 웹 버전(__WEB__)은 기본이 sessionStorage(탭·브라우저를 닫으면 로그아웃), "로그인 유지"를 고르면 localStorage.
 const PREFIX = 'dm-secure:';
+const WEB = typeof __WEB__ !== 'undefined' && __WEB__;
+export const REMEMBER_KEY = 'dm-remember';
+const browserStore = () => (!WEB || localStorage.getItem(REMEMBER_KEY) === '1' ? localStorage : sessionStorage);
 export const secure = {
   async get(key) {
-    if (!isNative) return localStorage.getItem(PREFIX + key) || '';
+    if (!isNative) return browserStore().getItem(PREFIX + key) || '';
     return (await Native.secureGet({ key })).value || '';
   },
   async set(key, value) {
     if (!value) return secure.remove(key);
-    if (!isNative) return localStorage.setItem(PREFIX + key, value);
+    if (!isNative) {
+      if (WEB) for (const st of [localStorage, sessionStorage]) st.removeItem(PREFIX + key);
+      return browserStore().setItem(PREFIX + key, value);
+    }
     await Native.secureSet({ key, value });
   },
   async remove(key) {
-    if (!isNative) return localStorage.removeItem(PREFIX + key);
+    if (!isNative) {
+      localStorage.removeItem(PREFIX + key);
+      sessionStorage.removeItem(PREFIX + key);
+      return;
+    }
     await Native.secureRemove({ key });
   },
 };

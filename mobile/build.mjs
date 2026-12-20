@@ -6,10 +6,12 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.join(here, '..', 'src');
-const OUT = path.join(here, 'www');
+const OUT = path.join(here, process.argv.includes('--web') ? 'www-web' : 'www');
 const pkg = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8'));
 const shim = (f) => path.join(here, 'src', 'shims', f);
 const dev = process.argv.includes('--dev');
+// --web: 서버의 /app/ 에서 쓰는 구독자용 웹 버전 (www-web/)
+const WEB = process.argv.includes('--web');
 
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
@@ -18,6 +20,10 @@ fs.mkdirSync(OUT, { recursive: true });
 for (const f of ['app.js', 'styles.css']) fs.copyFileSync(path.join(SRC, f), path.join(OUT, f));
 for (const d of ['js', 'vendor']) fs.cpSync(path.join(SRC, d), path.join(OUT, d), { recursive: true });
 fs.copyFileSync(path.join(here, 'src', 'mobile.css'), path.join(OUT, 'mobile.css'));
+if (WEB) {
+  fs.copyFileSync(path.join(here, 'src', 'web.css'), path.join(OUT, 'web.css'));
+  fs.copyFileSync(path.join(here, 'src', 'sw.js'), path.join(OUT, 'sw.js'));
+}
 
 // 2) index.html: 휴대폰 화면 설정, 클라우드 연결 허용, mobile.js 를 맨 먼저
 let html = fs.readFileSync(path.join(SRC, 'index.html'), 'utf8');
@@ -30,6 +36,13 @@ html = html.replace(
   '<meta charset="UTF-8" />\n  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />'
 );
 html = html.replace('<link rel="stylesheet" href="styles.css" />', '<link rel="stylesheet" href="styles.css" />\n  <link rel="stylesheet" href="mobile.css" />');
+if (WEB) {
+  // 웹: 보안 정책(CSP)은 서버의 Caddy 가 헤더로 보낸다 (이미지 저장소 주소를 서버 설정에서 넣어야 해서)
+  html = html.replace(`<meta http-equiv="Content-Security-Policy" content="${csp}" />`, '');
+  if (html.includes('Content-Security-Policy')) throw new Error('웹 빌드에서 CSP meta 를 빼지 못했어요');
+  html = html.replace('<link rel="stylesheet" href="mobile.css" />', '<link rel="stylesheet" href="mobile.css" />\n  <link rel="stylesheet" href="web.css" />');
+  html = html.replace('<title>Daily Memo</title>', '<title>Daily Memo 웹</title>\n  <meta name="robots" content="noindex" />');
+}
 const firstScript = html.indexOf('<script');
 if (firstScript < 0) throw new Error('index.html 에 script 가 없어요');
 html = html.slice(0, firstScript) + '<script src="mobile.js"></script>\n' + html.slice(firstScript);
@@ -63,7 +76,7 @@ await build({
     buffer: 'buffer',
   },
   inject: [shim('globals.js')],
-  define: { __APP_VERSION__: JSON.stringify(pkg.version), global: 'globalThis' },
+  define: { __APP_VERSION__: JSON.stringify(pkg.version), __WEB__: JSON.stringify(WEB), global: 'globalThis' },
   logLevel: 'warning',
 });
-console.log('www/ 준비 완료', (fs.statSync(path.join(OUT, 'mobile.js')).size / 1024).toFixed(0) + 'KB');
+console.log(WEB ? 'www-web/ 준비 완료' : 'www/ 준비 완료', (fs.statSync(path.join(OUT, 'mobile.js')).size / 1024).toFixed(0) + 'KB');

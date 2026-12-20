@@ -300,6 +300,7 @@ function cloudSignedOut() {
   emit('settings:changed', publicSettings(settings));
   return publicSettings(settings);
 }
+const oauthPending = new Map(); // 소셜 로그인 진행 중: id -> { server, secret, ticket, kdf, account }
 const cloudCall = (fn) => async (...a) => {
   try {
     return { ok: true, ...(await fn(...a)) };
@@ -555,9 +556,9 @@ export const api = {
   quick: { submit: call(() => {}), cancel: call(() => {}), openMain: call(() => {}), onShown: () => {}, onAdd: () => {} },
   cloud: {
     status: call(() => (cloud ? cloud.status() : { ...cloudStatus, server: settings.cloud.server, email: settings.cloud.email })),
-    register: call(cloudCall(async ({ server, email, password }) => {
+    register: call(cloudCall(async ({ server, email, password, emailCode }) => {
       if (WEB) server = webServer();
-      const r = await cloudAuth.register({ server, email, password, device: deviceName() });
+      const r = await cloudAuth.register({ server, email, password, emailCode, device: deviceName() });
       return { ...useCloudAccount(r), recoveryCode: r.recoveryCode };
     })),
     login: call(cloudCall(async ({ server, email, password }) =>
@@ -586,6 +587,48 @@ export const api = {
       return {};
     })),
     sessions: call(cloudCall(() => cloudAuth.sessions(cloudAccount()))),
+    providers: call(cloudCall(({ server }) => cloudAuth.providers({ server: WEB ? webServer() : server }))),
+    emailCode: call(cloudCall(({ server, email }) => cloudAuth.emailCode({ server: WEB ? webServer() : server, email }))),
+    // 소셜 로그인. 웹: 클릭하는 순간 새 탭을 열어 둔다 (팝업 차단 방지) · 앱: 기본 브라우저로
+    oauthStart: (arg) => {
+      const win = WEB ? window.open('', '_blank') : null;
+      if (win) win.opener = null;
+      return call(cloudCall(async ({ server, provider }) => {
+        try {
+          const b = cloudAuth.oauthBegin({ server: WEB ? webServer() : server, provider, device: deviceName() });
+          const id = Math.random().toString(36).slice(2);
+          oauthPending.clear();
+          oauthPending.set(id, b);
+          if (win) win.location.href = b.url;
+          else window.location.href = b.url; // 웹에서 새 탭이 막혔으면 이 탭에서 · 앱은 Capacitor 가 브라우저로
+          return { id };
+        } catch (e) {
+          if (win) win.close();
+          throw e;
+        }
+      }))(arg);
+    },
+    oauthPoll: call(cloudCall(async ({ id }) => {
+      const o = oauthPending.get(id);
+      if (!o) return { status: 'expired' };
+      const r = await cloudAuth.oauthPoll(o);
+      if (r.status === 'done') Object.assign(o, { ticket: r.ticket, kdf: r.kdf, account: r.account });
+      if (r.status !== 'pending' && r.status !== 'done') oauthPending.delete(id);
+      return { status: r.status, account: r.account, email: r.email, name: r.name };
+    })),
+    oauthFinish: call(cloudCall(async ({ id, password }) => {
+      const o = oauthPending.get(id);
+      if (!o || !o.ticket) throw new Error('로그인 시간이 지났어요. 처음부터 다시 해 주세요.');
+      if (o.account === 'new') {
+        const r = await cloudAuth.oauthRegister({ ...o, password, device: deviceName() });
+        oauthPending.delete(id);
+        return { ...useCloudAccount(r), recoveryCode: r.recoveryCode };
+      }
+      const r = await cloudAuth.oauthLogin({ ...o, password, device: deviceName() });
+      oauthPending.delete(id);
+      return useCloudAccount(r);
+    })),
+    oauthCancel: call(() => (oauthPending.clear(), true)),
     billing: call(cloudCall(() => cloudAuth.billing(cloudAccount()))),
     // 결제 페이지 열기. 웹: 클릭하는 순간 새 탭을 먼저 열어 둔다 (주소를 받은 뒤 열면 팝업 차단됨)
     //                    앱: 앱 밖 주소로 이동하면 Capacitor 가 기본 브라우저로 연다

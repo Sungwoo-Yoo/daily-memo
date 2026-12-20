@@ -3,6 +3,7 @@ const {
   globalShortcut, protocol, net, nativeImage, screen, Notification,
 } = require('electron');
 const crypto = require('crypto');
+const { execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -351,11 +352,8 @@ function setupUpdater() {
   }
   updater.autoDownload = canAutoInstall();
   updater.autoInstallOnAppQuit = canAutoInstall() && !isDebInstall();
-  if (isDebInstall() && updater.constructor && updater.constructor.installWithCommandRunner) {
-    // 기본 동작은 dpkg 가 실패하면 apt-get -f 로 한 번 더 비밀번호를 묻는다.
-    // 비밀번호 창을 취소했을 때 또 뜨지 않게 dpkg -i 한 번만 한다.
-    updater.constructor.installWithCommandRunner = (_pm, file, run) => run(['dpkg', '-i', file]);
-  }
+  // 업데이트 기록 (설치가 안 될 때 원인을 볼 수 있게): <설정 폴더>/logs/update.log
+  updater.logger = updateLog;
   updater.on('update-available', (i) => sendUpdate({ state: canAutoInstall() ? 'downloading' : 'available', version: i.version }));
   updater.on('update-not-available', () => sendUpdate({ state: 'latest' }));
   updater.on('download-progress', (p) => sendUpdate({ state: 'downloading', percent: Math.round(p.percent || 0) }));
@@ -375,12 +373,100 @@ async function checkForUpdates() {
   }
   return updateState;
 }
+// ---------------------------------------------------------------- .deb 설치
+// electron-updater 의 .deb 설치는 비밀번호 창 프로그램을 못 찾으면 터미널용 sudo 로 넘어가 창도 없이 실패하고,
+// 설치하는 동안 앱 전체가 멈춘다. 그래서 직접 한다: pkexec(그래픽 비밀번호 창)으로 dpkg 를 실행하고 결과를 기다린다.
+const UPDATE_LOG = () => path.join(app.getPath('userData'), 'logs', 'update.log');
+function logUpdate(level, ...a) {
+  try {
+    const f = UPDATE_LOG();
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    if (fs.existsSync(f) && fs.statSync(f).size > 512 * 1024) fs.renameSync(f, f + '.1');
+    fs.appendFileSync(f, `${new Date().toISOString()} ${level} ${a.map((x) => (x instanceof Error ? x.stack || x.message : String(x))).join(' ')}\n`);
+  } catch {
+    /* 기록 실패는 무시 */
+  }
+}
+const updateLog = { info: (...a) => logUpdate('INFO', ...a), warn: (...a) => logUpdate('WARN', ...a), error: (...a) => logUpdate('ERROR', ...a), debug: () => {} };
+
+function findPkexec() {
+  for (const d of ['/usr/bin', '/bin', '/usr/local/bin']) {
+    const f = path.join(d, 'pkexec');
+    try {
+      fs.accessSync(f, fs.constants.X_OK);
+      return f;
+    } catch {
+      /* 다음 */
+    }
+  }
+  return null;
+}
+
+// 결과: { ok } | { cancelled } | { error, detail }
+function installDeb(file) {
+  return new Promise((resolve) => {
+    const pkexec = findPkexec();
+    if (!pkexec) {
+      updateLog.warn('pkexec 없음');
+      return resolve({ error: 'nopkexec' });
+    }
+    // 파일 이름을 셸을 거치지 않고 그대로 넘긴다 (띄어쓰기·특수문자 걱정 없음)
+    const args = ['/usr/bin/dpkg', '-i', file];
+    updateLog.info('설치:', pkexec, args.join(' '));
+    execFile(pkexec, args, { timeout: 10 * 60 * 1000, env: { ...process.env, LANG: 'C' } }, (err, stdout, stderr) => {
+      if (stdout) updateLog.info(stdout.trim());
+      if (stderr) updateLog.warn(stderr.trim());
+      if (!err) return resolve({ ok: true });
+      const code = typeof err.code === 'number' ? err.code : null;
+      updateLog.error('설치 실패, 종료 코드', code, err.message);
+      // pkexec: 126 = 비밀번호 창을 닫음/취소, 127 = 인증 실패 또는 비밀번호 창을 띄울 수 없음
+      if (code === 126) return resolve({ cancelled: true });
+      // 비밀번호 창 프로그램이 없으면: "No authentication agent found" 또는 "Error creating textual authentication agent"
+      if (code === 127 && /authentication agent/i.test(stderr || '')) return resolve({ error: 'noagent' });
+      if (code === 127) return resolve({ cancelled: true });
+      if (/lock/i.test(stderr || '')) return resolve({ error: 'locked' });
+      resolve({ error: 'dpkg', detail: (stderr || err.message || '').trim().split('\n').pop() });
+    });
+  });
+}
+
+const DEB_MSG = {
+  nopkexec: '이 컴퓨터에는 관리자 비밀번호 창(pkexec)이 없어요. 새 버전 설치 파일이 있는 폴더를 열었으니 파일을 두 번 눌러 설치해 주세요. 터미널에서 sudo apt install pkexec 를 한 번 해 두면 다음부터는 버튼으로 설치돼요',
+  noagent: '관리자 비밀번호 창을 띄울 수 없었어요. 새 버전 설치 파일이 있는 폴더를 열었으니 파일을 두 번 눌러 설치해 주세요',
+  locked: '다른 프로그램(소프트웨어 업데이트 등)이 설치 중이에요. 잠시 뒤 다시 눌러 주세요',
+};
+
 let finalDone = false;
 async function installUpdate() {
   if (!updater || updateState.state !== 'ready') return false;
   const ready = { ...updateState };
   await requestFlush();
   if (settings.sync.enabled) await Promise.race([runSync(), new Promise((r) => setTimeout(r, 6000))]);
+  if (isDebInstall()) {
+    // (updater.installerPath 는 셸용으로 특수문자를 고쳐 놓은 값이라 원래 경로를 쓴다)
+    const file = updater.downloadedUpdateHelper && updater.downloadedUpdateHelper.file;
+    if (!file || !fs.existsSync(file)) {
+      sendUpdate({ ...ready, state: 'ready', installError: '내려받은 설치 파일을 찾지 못했어요. 설정 → 업데이트 → 지금 확인을 눌러 다시 받아 주세요' });
+      return false;
+    }
+    sendUpdate({ ...ready, state: 'ready', installing: true, installError: null });
+    const r = await installDeb(file);
+    if (r.ok) {
+      updateLog.info('설치 완료, 다시 시작');
+      finalDone = true;
+      quitting = true;
+      app.relaunch();
+      app.exit(0);
+      return true;
+    }
+    let msg;
+    if (r.cancelled) msg = '관리자 비밀번호 입력이 취소됐어요';
+    else if (DEB_MSG[r.error]) msg = DEB_MSG[r.error];
+    else msg = `설치 프로그램 오류: ${r.detail || '알 수 없음'}`;
+    if (r.error === 'nopkexec' || r.error === 'noagent') shell.showItemInFolder(file);
+    sendUpdate({ ...ready, state: 'ready', installing: false, installError: msg });
+    return false;
+  }
   finalDone = true; // before-quit 에서 다시 기다리지 않게
   quitting = true;
   updater.quitAndInstall(false, true);
@@ -388,8 +474,7 @@ async function installUpdate() {
     // 설치를 못 함 (예: .deb 관리자 비밀번호 창 취소) — 앱은 그대로 두고 다시 시도할 수 있게
     finalDone = false;
     quitting = false;
-    const err = String(updateState.error || '');
-    const msg = /pkexec|sudo|code 12[67]/i.test(err) ? '관리자 비밀번호 입력이 취소됐어요' : err || '알 수 없는 오류';
+    const msg = String(updateState.error || '') || '알 수 없는 오류';
     sendUpdate({ ...ready, state: 'ready', installError: msg });
     return false;
   }

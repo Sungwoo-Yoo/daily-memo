@@ -611,13 +611,15 @@ function showUpdateStatus(st) {
     } else {
       $('#update-text').textContent = st.state !== 'ready'
         ? `새 버전 ${st.version} 이 나왔어요.`
-        : st.installError
-          ? `설치하지 못했어요 (${st.installError}). 다시 시도하려면 버튼을 누르세요.`
+        : st.installing
+          ? '설치하는 중… 관리자 비밀번호 창이 뜨면 입력해 주세요.'
+          : st.installError
+          ? `설치하지 못했어요. ${st.installError}. 다시 시도하려면 버튼을 누르세요.`
           : st.admin
             ? `새 버전 ${st.version} 을 내려받았어요. 버튼을 누르면 관리자 비밀번호를 한 번 묻고 설치한 뒤 다시 시작해요.`
             : `새 버전 ${st.version} 을 내려받았어요. 지금 다시 시작하거나, 앱을 완전히 종료(트레이 아이콘 → 종료)하면 설치돼요.`;
       btn.hidden = false;
-      btn.disabled = false;
+      btn.disabled = !!st.installing;
       btn.textContent = st.state === 'ready' ? '다시 시작해서 업데이트' : '다운로드 페이지 열기';
       btn.dataset.action = st.state;
     }

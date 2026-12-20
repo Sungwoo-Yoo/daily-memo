@@ -207,6 +207,9 @@ const davPut = (rel, body) => fetch(DAV + rel, { method: 'PUT', headers: { autho
       ime('abc'); await sleep(800); ime('korean'); await sleep(800);
     } else if (act === 'wait') {
       await sleep(60000);
+    } else if (act === 'clone') {
+      await page.evaluate(() => { const e = document.querySelector('#editor'); const n = e.cloneNode(true); e.replaceWith(n); n.focus(); });
+      await sleep(300);
     } else if (act === 'reload') {
       await page.reload(); await page.waitForSelector('#editor'); await sleep(2000);
     }

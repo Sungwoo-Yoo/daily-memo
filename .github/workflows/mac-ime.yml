@@ -1,4 +1,6 @@
-# 맥 한글 입력 재현 시험: "컴퓨터를 켠 뒤 첫 실행" 에서 깨지는 원인 찾기 (시작할 때 포커스 주는 방식 비교)
+# 맥 한글 입력 재현 시험: 켠 뒤 첫 한글 입력을 받은 앱이 깨지는 문제
+#  plain45/plain46: 앱 코드 없는 편집기 — Electron 45(지금) / 46(베타) 에서 기본 동작이 고쳐졌는지
+#  recover2: 앱에서 편집기 요소만 새로 바꿔 끼우면 회복되는지
 name: mac-ime
 on:
   push:
@@ -11,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        exp: [keep, nofocus, onfocus, delay, preapp]
+        exp: [plain45, plain46, recover2]
     name: ${{ matrix.exp }}
     steps:
       - uses: actions/checkout@v4
@@ -23,17 +25,27 @@ jobs:
           swiftc -O test/mac-ime/ime.swift -o /tmp/ime
           mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core@1 webdav-server@2
       - run: npm ci
-      - run: python3 test/mac-ime/startup.py ${{ matrix.exp == 'preapp' && 'keep' || matrix.exp }}
+      - name: Electron 46
+        if: matrix.exp == 'plain46'
+        run: |
+          mkdir -p /tmp/e46 && cd /tmp/e46 && npm init -y >/dev/null && npm i --no-audit --no-fund electron@46.0.0-beta.6
+          /tmp/e46/node_modules/.bin/electron --version
       - name: Test
         env:
           EXP: ${{ matrix.exp }}
         run: |
           export NODE_PATH=/tmp/pw/node_modules WARMUP=1
           /tmp/ime korean >/dev/null
-          if [ "$EXP" = preapp ]; then
-            echo "앱을 한 번 켰다 끈 뒤(아무것도 안 침) 다시 켜서 시험"
-            npx electron . > /dev/null 2>&1 & sleep 10; pkill -f Electron; sleep 3
+          E="npx electron"; [ "$EXP" = plain46 ] && E=/tmp/e46/node_modules/.bin/electron
+          if [ "$EXP" = recover2 ]; then
+            npx electron . --remote-debugging-port=9333 > /tmp/app.log 2>&1 &
+            RECOVER=clone,reload CASES='^없음$' node test/mac-ime/run.cjs "$EXP" 1 | grep -v '^입력기'
+            pkill -f Electron || true
+            exit 0
           fi
-          npx electron . --remote-debugging-port=9333 > /tmp/app.log 2>&1 &
-          CASES='^조합 끝난 뒤 클릭$' node test/mac-ime/run.cjs "$EXP" 3 | grep -v '^입력기'
-          pkill -f Electron || true
+          for i in 1 2; do
+            echo "--- $EXP 실행 $i"
+            $E test/mac-ime/plain.cjs --remote-debugging-port=9333 > /tmp/plain.log 2>&1 &
+            CASES='^조합 끝난 뒤 클릭$|^다른 줄' node test/mac-ime/run.cjs "$EXP-$i" 3 | grep -v '^입력기'
+            pkill -f Electron || true; sleep 3
+          done

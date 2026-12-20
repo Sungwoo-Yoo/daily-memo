@@ -586,6 +586,28 @@ export const api = {
       return {};
     })),
     sessions: call(cloudCall(() => cloudAuth.sessions(cloudAccount()))),
+    billing: call(cloudCall(() => cloudAuth.billing(cloudAccount()))),
+    // 결제 페이지 열기. 웹: 클릭하는 순간 새 탭을 먼저 열어 둔다 (주소를 받은 뒤 열면 팝업 차단됨)
+    //                    앱: 앱 밖 주소로 이동하면 Capacitor 가 기본 브라우저로 연다
+    subscribe: (...a) => {
+      const win = WEB ? window.open('', '_blank') : null;
+      if (win) win.opener = null;
+      return call(cloudCall(async () => {
+        try {
+          const acc = cloudAccount();
+          const { url } = await cloudAuth.billingLink(acc);
+          const u = new URL(url);
+          if (!/^https?:$/.test(u.protocol) || u.hostname !== new URL(acc.server).hostname) throw new Error('결제 주소가 서버 주소와 달라요.');
+          if (win) win.location.href = u.href;
+          else if (WEB) location.href = u.href; // 새 탭이 막혔으면 이 탭에서
+          else window.location.href = u.href;
+          return {};
+        } catch (e) {
+          if (win) win.close();
+          throw e;
+        }
+      }))(...a);
+    },
     revoke: call(cloudCall(async (id) => (await cloudAuth.revoke(cloudAccount(), id), {}))),
     remove: call(cloudCall(async ({ password }) => {
       await cloudAuth.deleteAccount({ ...cloudAccount(), password });

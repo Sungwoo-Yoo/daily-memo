@@ -22,13 +22,21 @@ jobs:
           /tmp/ime trusted
           mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core@1
       - run: npm ci
+      - name: probe (입력기 적용 방법 찾기)
+        run: |
+          /tmp/ime korean; sleep 2; /tmp/ime current
+          npx electron test/mac-ime/plain.cjs --remote-debugging-port=9333 > /tmp/plain.log 2>&1 &
+          sleep 5
+          NODE_PATH=/tmp/pw/node_modules node test/mac-ime/probe.cjs
+          pkill -f "Electron" || true; sleep 2
       - name: plain (기준)
+        if: false
         run: |
           npx electron test/mac-ime/plain.cjs --remote-debugging-port=9333 > /tmp/plain.log 2>&1 &
           NODE_PATH=/tmp/pw/node_modules node test/mac-ime/run.cjs plain ${N:-8}
           pkill -f "Electron" || true; sleep 2
       - name: app (Daily Memo)
-        if: always()
+        if: false
         run: |
           npx electron . --remote-debugging-port=9333 > /tmp/app.log 2>&1 &
           NODE_PATH=/tmp/pw/node_modules node test/mac-ime/run.cjs app ${N:-8}

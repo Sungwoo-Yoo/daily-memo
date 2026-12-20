@@ -68,6 +68,15 @@ case "type":
   }
 case "key":
   for n in args.dropFirst() { if let k = named[n] { press(k) } }
+case "ctrlspace":
+  // 시스템 단축키 "이전 입력 소스 선택" (Ctrl+Space)
+  let d = CGEvent(keyboardEventSource: src, virtualKey: 49, keyDown: true)
+  let u = CGEvent(keyboardEventSource: src, virtualKey: 49, keyDown: false)
+  d?.flags = .maskControl; u?.flags = .maskControl
+  d?.post(tap: .cghidEventTap); usleep(40_000); u?.post(tap: .cghidEventTap); usleep(300_000)
+case "capslock":
+  // 한/영 전환 (Caps Lock 으로 ABC 입력 소스 전환 설정일 때)
+  press(57)
 case "click":
   let a = Array(args.dropFirst()).compactMap { Double($0) }
   let p = CGPoint(x: a[0], y: a[1])

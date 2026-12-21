@@ -11,7 +11,8 @@
     "dist": "electron-builder --publish never",
     "dist:win": "electron-builder --win --publish never",
     "dist:mac": "electron-builder --mac --publish never",
-    "dist:linux": "electron-builder --linux --publish never"
+    "dist:linux": "electron-builder --linux --publish never",
+    "dist:store": "electron-builder --win appx --publish never"
   },
   "devDependencies": {
     "electron": "^45.8.2",
@@ -85,6 +86,20 @@
     },
     "portable": {
       "artifactName": "DailyMemo-Portable-${version}.${ext}"
+    },
+    "appx": {
+      "applicationId": "DailyMemo",
+      "identityName": "00000Store.DailyMemo",
+      "publisher": "CN=00000000-0000-0000-0000-000000000000",
+      "publisherDisplayName": "하루랩",
+      "displayName": "Daily Memo - 하루",
+      "languages": [
+        "ko-KR",
+        "en-US"
+      ],
+      "backgroundColor": "#d0542a",
+      "showNameOnTiles": true,
+      "artifactName": "DailyMemo-Store-${version}.${ext}"
     },
     "publish": [
       {

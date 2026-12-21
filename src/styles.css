@@ -322,7 +322,7 @@ legend { font-weight: 700; font-size: 14px; padding: 0; margin-bottom: 6px; }
 input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; flex: none; }
 input[type=color] { width: 36px; height: 26px; border: 1px solid var(--line); border-radius: 6px; padding: 1px; background: var(--bg); }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; width: fit-content; }
-.seg button { border: 0; background: transparent; padding: 5px 12px; color: var(--ink-2); }
+.seg button { border: 0; background: transparent; padding: 5px 12px; color: var(--ink-2); white-space: nowrap; }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button:focus-visible { outline-offset: -2px; }
 .seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }

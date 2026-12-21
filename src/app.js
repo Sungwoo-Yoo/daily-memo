@@ -1310,7 +1310,13 @@ function settingsFail(text, tab, focus) {
 function fillFontSelect(sel, value) {
   sel.replaceChildren();
   for (const f of FONTS) sel.append(el('option', { value: f.value, text: f.label }));
-  if (!FONTS.some((f) => f.value === value)) sel.append(el('option', { value, text: value }));
+  // 목록에 없는 값(기기마다 예비 글꼴 순서가 다른 때 등)은 긴 글꼴 목록 대신 이름으로 보여 준다
+  if (!FONTS.some((f) => f.value === value)) {
+    const first = String(value).split(',')[0].replace(/["']/g, '').trim();
+    const same = FONTS.findIndex((f) => f.value.split(',')[0].replace(/["']/g, '').trim() === first);
+    if (same >= 0) sel.options[same].value = value;
+    else sel.append(el('option', { value, text: first || '사용자 글꼴' }));
+  }
   sel.value = value;
 }
 

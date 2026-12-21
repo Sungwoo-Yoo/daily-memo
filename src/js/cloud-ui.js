@@ -411,6 +411,48 @@ function clRenderAccount() {
   $('#cl-admin-row').hidden = !(u && u.admin && api.cloud.admin);
 }
 
+// ---------------------------------------------------------------- 끝나 감 안내 막대
+// 체험 · 구독이 3일 안에 끝나면 (자동 결제 중이 아니면) 위에 안내. 닫으면 그날은 다시 안 띄움
+const PLAN_DISMISS = 'dm-plan-bar-closed';
+let planBillingChecked = false;
+function renderPlanBar() {
+  const bar = $('#plan-bar');
+  if (!bar) return;
+  const u = cloudState.user;
+  const sub = clBilling && clBilling.subscription;
+  const auto = sub && (sub.status === 'active' || sub.status === 'past_due');
+  const left = u ? u.planUntil - Date.now() : 0;
+  const key = u ? `${new Date().toDateString()}|${u.planUntil}` : '';
+  let closed = '';
+  try { closed = localStorage.getItem(PLAN_DISMISS) || ''; } catch {}
+  let show = cloudActive() && u && u.active && left > 0 && left <= 3 * 86400000 && !auto && closed !== key;
+  // 띄우기 전에 한 번: 최신 만료일(다른 기기에서 구독했을 수도)과 자동 결제 여부를 물어 본다
+  if (show && !planBillingChecked) {
+    planBillingChecked = true;
+    bar.hidden = true;
+    Promise.all([clRefreshMe(), api.cloud.billing ? clRefreshBilling() : null]).catch(() => {}).then(renderPlanBar);
+    return;
+  }
+  bar.hidden = !show;
+  if (!show) return;
+  const days = Math.ceil(left / 86400000);
+  const what = u.plan === 'trial' ? '무료 체험' : '구독';
+  const when = days <= 1 ? '내일 안에' : `${days}일 뒤`;
+  const tip = api.platform === 'web'
+    ? '끝나면 기기끼리 맞추지 않아요. 컴퓨터 · 휴대폰 앱을 설치해 로그인해 두면 메모가 그 기기에 저장돼요.'
+    : '끝나도 메모는 이 기기에 그대로 있어요. 쓰는 기기마다 앱을 한 번씩 열어 동기화해 두세요.';
+  $('#plan-text').textContent = `클라우드 ${what}이 ${when} 끝나요 (${clFmtDate(u.planUntil)}). ${tip}`;
+  $('#plan-go').textContent = clBilling && clBilling.enabled ? '구독하기' : '자세히';
+}
+function bindPlanBar() {
+  $('#plan-go').addEventListener('click', () => openCloud());
+  $('#plan-close').addEventListener('click', () => {
+    const u = cloudState.user;
+    try { localStorage.setItem(PLAN_DISMISS, `${new Date().toDateString()}|${u && u.planUntil}`); } catch {}
+    $('#plan-bar').hidden = true;
+  });
+}
+
 // ---------------------------------------------------------------- 구독 결제
 // 서버가 결제를 받으면 (enabled) "구독하기" 버튼 → 결제 페이지를 브라우저로 연다.
 // 돌아오면 (창에 다시 포커스) 구독 상태를 새로 가져온다.
@@ -432,6 +474,8 @@ async function clRefreshBilling() {
   if (!api.cloud.billing) return;
   const r = await api.cloud.billing();
   clBilling = r.ok ? r : null; // 결제를 받지 않는 서버(직접 운영 등)는 404 → 버튼 숨김
+  planBillingChecked = true;
+  renderPlanBar();
   if (clView === 'account' && $('#cloud-dlg').open) clRenderAccount();
 }
 async function clSubscribe() {
@@ -460,6 +504,7 @@ async function clRefreshMe() {
     cloudState = { ...cloudState, user: r.user };
     if (clView === 'account') clRenderAccount();
     renderCloudSummary();
+    if (planBillingChecked) renderPlanBar();
   }
 }
 
@@ -623,6 +668,7 @@ function bindCloud() {
     cloudState = { ...s, user: s.user || cloudState.user };
     renderSync();
     renderCloudSummary();
+    renderPlanBar();
     if (clView === 'account' && $('#cloud-dlg').open) clRenderAccount();
     if (s.state === 'loggedout' && was !== 'loggedout') toast('클라우드에서 로그아웃되었어요. 다시 로그인해 주세요.');
     if (s.state === 'readonly' && was !== 'readonly') toast('클라우드 구독이 끝나 읽기 전용이 됐어요. 메모는 이 컴퓨터에 그대로 저장돼요.');
@@ -636,6 +682,10 @@ function bindCloud() {
 
 async function initCloud() {
   bindCloud();
+  bindPlanBar();
   cloudState = await api.cloud.status();
   renderSync();
+  renderPlanBar();
+  // 켜 둔 채로 날이 바뀌는 경우
+  setInterval(renderPlanBar, 3600_000);
 }

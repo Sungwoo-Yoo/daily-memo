@@ -589,3 +589,12 @@ body.platform-darwin #update-bar button { -webkit-app-region: no-drag; }
 #sudo-dlg input { width: 100%; box-sizing: border-box; margin: 6px 0 4px; }
 #sudo-dlg .hint.err { color: var(--err); margin: 4px 0; }
 #sudo-dlg .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+
+/* 링크 공유 */
+.share-btn.is-on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+#share-dlg { width: min(520px, 94vw); }
+.share-note-title { margin: 0 0 8px; font-weight: 600; }
+.share-link-row { display: flex; gap: 8px; margin: 4px 0 6px; }
+.share-link-row input { flex: 1; min-width: 0; font-size: 13px; }
+#share-dlg .row { margin-top: 10px; }
+#share-expiry-now { font-size: 13px; color: var(--ink-2); }

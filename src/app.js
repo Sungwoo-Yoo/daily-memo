@@ -330,6 +330,7 @@ function afterOpen(content, keepScroll) {
   renderSide();
   renderTodos();
   renderBacklinks();
+  shareRender();
   wrap.scrollTop = keepScroll ? top : 0;
 }
 
@@ -412,6 +413,7 @@ async function flush({ force = false, forceSnapshot = false } = {}) {
       }
       setSaveState(`저장됨 ${fmtTime(new Date())}`);
       scheduleRefs();
+      shareSaved(target, r.content, format); // 링크로 공유 중이면 공유 페이지도 갱신
     } catch (e) {
       dirty = true;
       setSaveState('저장 실패: ' + e.message);
@@ -1888,6 +1890,7 @@ function shiftMonth(n) {
   bindEvents();
   initExtras(); // 잠금이 켜져 있으면 여기서 바로 잠근다
   initCloud();
+  initShare();
   dailyDates = new Set(await api.daily.list());
   pinned = await api.pinned.list();
   todos = await api.todos.get();

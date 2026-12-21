@@ -387,6 +387,16 @@ function registerCloudIpc() {
     await shell.openExternal(u.href);
     return {};
   }));
+  // 링크 공유 (구독자 전용)
+  const needCloud = () => {
+    if (!cloud) throw new Error('Daily Memo 클라우드에 로그인해야 공유할 수 있어요.');
+    return cloud;
+  };
+  ipcMain.handle('cloud:shares', cloudCall(async () => ({ shares: await needCloud().shares() })));
+  ipcMain.handle('cloud:share', cloudCall(async (arg) => ({ share: await needCloud().share(arg) })));
+  ipcMain.handle('cloud:shareUpdate', cloudCall(async (arg) => ({ share: await needCloud().shareUpdate(arg) })));
+  ipcMain.handle('cloud:shareExpiry', cloudCall(async ({ id, expires }) => ({ share: await needCloud().shareExpiry(id, expires) })));
+  ipcMain.handle('cloud:unshare', cloudCall(async (id) => (await needCloud().unshare(id), {})));
   ipcMain.handle('cloud:revoke', cloudCall(async (id) => (await cloudAuth.revoke(cloudAccount(), id), {})));
   ipcMain.handle('cloud:delete', cloudCall(async ({ password }) => {
     await cloudAuth.deleteAccount({ ...cloudAccount(), password });

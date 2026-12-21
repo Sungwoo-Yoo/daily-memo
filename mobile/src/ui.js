@@ -26,7 +26,7 @@ function init() {
   const scrim = document.createElement('div');
   scrim.id = 'drawer-scrim';
   scrim.addEventListener('click', () => setDrawer(false));
-  document.body.append(scrim);
+  $('#app').append(scrim); // 서랍과 같은 층(#app) 안에 있어야 서랍이 위로 온다
 
   // 서랍에서 메모를 고르면 닫는다
   $('#sidebar').addEventListener('click', (e) => {
@@ -40,6 +40,7 @@ function init() {
     if (PHONE.matches && e.target.closest('a.tag')) setTimeout(() => $('#search').value.trim() && setDrawer(true), 0);
   });
   bindTapRefs();
+  watchKeyboard();
   const fitTodoHint = () => ($('#todo-input').placeholder = PHONE.matches ? '할 일 추가' : '할 일 추가 (예: 15:00 회의)');
   fitTodoHint();
   PHONE.addEventListener('change', fitTodoHint);
@@ -65,6 +66,63 @@ function init() {
   }
 
   // 마크다운 '나란히 보기'는 좁은 화면에서 위아래로 (styles: mobile.css)
+}
+
+// 화면 자판이 올라오면 앱을 "보이는 영역" 에 맞춘다.
+//  - 안드로이드 · 요즘 아이폰: 페이지 높이가 줄어든다 → 할 일 · 단추 줄을 접어 쓸 자리를 남긴다
+//  - 예전 아이폰 사파리: 페이지는 그대로 두고 위로 밀어 올린다 → 보이는 영역의 위치 · 높이를 따라간다
+function watchKeyboard() {
+  const vv = window.visualViewport;
+  const root = document.documentElement.style;
+  const seen = new Map(); // 화면 폭 → 자판이 없을 때의 높이 (돌리면 폭이 바뀐다)
+  let last = '';
+
+  const field = () => {
+    const a = document.activeElement;
+    if (!a || a.closest('dialog')) return '';
+    if (a.closest('#todo-bar')) return a.matches('input, [contenteditable="true"]') ? 'todo' : '';
+    return a.closest('#editor-wrap') || a.matches('.title-input') ? 'note' : '';
+  };
+  const showCaret = () => {
+    const wrap = $('#editor-wrap');
+    const s = getSelection();
+    if (!s.rangeCount || !$('#editor').contains(s.anchorNode)) return;
+    const range = s.getRangeAt(0);
+    let r = range.getBoundingClientRect();
+    if (!r.height) r = (s.anchorNode.nodeType === 1 ? s.anchorNode.childNodes[s.anchorOffset] || s.anchorNode : s.anchorNode.parentElement).getBoundingClientRect?.() || r;
+    const w = wrap.getBoundingClientRect();
+    if (r.bottom > w.bottom - 12) wrap.scrollTop += r.bottom - w.bottom + 24;
+    else if (r.top < w.top) wrap.scrollTop -= w.top - r.top + 12;
+  };
+  const update = () => {
+    if (vv && vv.scale > 1.01) return; // 확대해서 보는 중
+    const h = vv ? vv.height : innerHeight;
+    seen.set(innerWidth, Math.max(seen.get(innerWidth) || 0, h, innerHeight));
+    const open = h < seen.get(innerWidth) - 140; // 주소창이 접히는 정도로는 바뀌지 않게
+    const now = open ? field() : '';
+    document.body.classList.toggle('kb', open);
+    document.body.classList.toggle('kb-note', now === 'note');
+    document.body.classList.toggle('kb-todo', now === 'todo');
+    if (open) {
+      if (document.scrollingElement.scrollTop) window.scrollTo(0, 0);
+      root.setProperty('--vv-height', `${Math.round(h)}px`);
+      root.setProperty('--vv-top', `${Math.max(0, Math.round(vv ? vv.offsetTop : 0))}px`);
+    } else {
+      root.removeProperty('--vv-height');
+      root.removeProperty('--vv-top');
+    }
+    const state = `${open}${now}${Math.round(h)}`;
+    if (state !== last && now === 'note') requestAnimationFrame(showCaret);
+    last = state;
+  };
+  if (vv) {
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+  }
+  window.addEventListener('resize', update);
+  document.addEventListener('focusin', update);
+  document.addEventListener('focusout', () => setTimeout(update, 60));
+  update();
 }
 
 // 손가락으로는 Ctrl + 클릭을 할 수 없으므로, 편집 중에 [[링크]] · #태그 · 주소를 누르면 "열기" 단추를 띄운다

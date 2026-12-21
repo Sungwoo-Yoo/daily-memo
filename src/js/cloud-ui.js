@@ -39,9 +39,9 @@ function cloudChip() {
   if ((s.state === 'offline' || s.state === 'readonly') && s.pending) text += ` · 대기 ${s.pending}`;
   const lines = [`${settings.cloud.email} · ${settings.cloud.server}`];
   if (s.state === 'online') lines.push('모든 기기와 실시간으로 맞추는 중');
-  if (s.state === 'offline') lines.push('연결이 끊겨 이 컴퓨터에만 저장 중이에요. 다시 연결되면 자동으로 올라가요.', '클릭: 지금 다시 연결');
-  if (s.state === 'readonly') lines.push('구독이 끝나 다른 기기와 맞추지 않아요. 메모는 이 컴퓨터에 그대로 저장돼요.');
-  if (s.state === 'loggedout') lines.push('다른 곳에서 로그아웃되었어요. 클릭해서 다시 로그인하세요.');
+  if (s.state === 'offline') lines.push('연결이 끊겨 이 기기에만 저장 중이에요. 다시 연결되면 자동으로 올라가요.', '클릭: 지금 다시 연결');
+  if (s.state === 'readonly') lines.push('구독이 끝나 다른 기기와 맞추지 않아요. 메모는 이 기기에 그대로 저장돼요.');
+  if (s.state === 'loggedout' && !s.error) lines.push('다른 곳에서 로그아웃되었어요. 클릭해서 다시 로그인하세요.');
   if (s.error && s.state !== 'online') lines.push(s.error);
   return { state: s.state, text, title: lines.join('\n') };
 }
@@ -113,8 +113,8 @@ function clSetMode(m) {
   $('#cl-go').textContent = { login: '로그인', register: '가입하기', recover: '메모 되찾기' }[m];
   $('#cl-go').disabled = false;
   $('#cl-mode-hint').textContent = {
-    login: '이미 가입했다면 같은 이메일 · 비밀번호로 로그인하세요. 이 컴퓨터의 메모와 클라우드의 메모가 합쳐져요.',
-    register: '가입하면 무료 체험이 바로 시작되고, 이 컴퓨터의 메모가 암호화되어 올라가요.',
+    login: '이미 가입했다면 같은 이메일 · 비밀번호로 로그인하세요. 이 기기의 메모와 클라우드의 메모가 합쳐져요.',
+    register: '가입하면 무료 체험이 바로 시작되고, 이 기기의 메모가 암호화되어 올라가요.',
     recover: '가입할 때 받은 복구 코드로 새 비밀번호를 정해요. 다른 기기는 모두 로그아웃돼요.',
   }[m];
   clMsg('');
@@ -302,9 +302,9 @@ function openCloud() {
   }, 30);
 }
 
-function closeCloud() {
+async function closeCloud() {
   if (clView === 'code' && !$('#cl-code-ok').checked) {
-    if (!confirm('복구 코드를 보관하지 않고 닫을까요?\n비밀번호를 잊으면 메모를 되찾을 수 없게 돼요.')) return;
+    if (!(await ask({ title: '복구 코드를 보관하지 않고 닫을까요?', text: '이 코드는 다시 볼 수 없어요. 비밀번호를 잊으면 메모를 되찾을 수 없게 돼요.', ok: '그냥 닫기', cancel: '돌아가서 보관하기', danger: true }))) return;
   }
   if (clSocial) clOauthBack();
   clRecovery = '';
@@ -562,7 +562,7 @@ function clPwForm() {
 function clDeleteForm() {
   const sub = $('#cl-sub');
   sub.replaceChildren(
-    el('p', { class: 'cl-msg err', text: '계정과 클라우드에 있는 모든 메모 · 할 일 · 이미지가 지워지고 되돌릴 수 없어요.\n각 컴퓨터에 저장된 메모는 그대로 남아요.' }),
+    el('p', { class: 'cl-msg err', text: '계정과 클라우드에 있는 모든 메모 · 할 일 · 이미지가 지워지고 되돌릴 수 없어요.\n각 기기에 저장된 메모는 그대로 남아요.' }),
     el('div', { class: 'cl-fields' },
       el('label', {}, '비밀번호', el('input', { id: 'cl-del-pw', type: 'password', autocomplete: 'current-password' })),
       el('label', {}, '확인을 위해 "삭제" 라고 입력', el('input', { id: 'cl-del-confirm', autocomplete: 'off' }))),
@@ -576,7 +576,7 @@ function clDeleteForm() {
           settings = r.settings;
           renderSync();
           clShow('auth');
-          clMsg('계정을 삭제했어요. 이 컴퓨터의 메모는 그대로예요.');
+          clMsg('계정을 삭제했어요. 이 기기의 메모는 그대로예요.');
         });
       },
     })
@@ -584,7 +584,7 @@ function clDeleteForm() {
 }
 
 async function clLogout() {
-  if (!confirm('이 기기에서 로그아웃할까요?\n메모는 이 컴퓨터에 그대로 남고, 다른 기기와 맞추는 것만 멈춰요.')) return;
+  if (!(await ask({ title: '이 기기에서 로그아웃할까요?', text: '메모는 이 기기에 그대로 남고, 다른 기기와 맞추는 것만 멈춰요.', ok: '로그아웃' }))) return;
   clBusyRun('로그아웃하는 중…', async () => {
     const r = await api.cloud.logout();
     if (!r.ok) throw new Error(r.error);
@@ -638,7 +638,7 @@ function bindCloud() {
     }
   });
   $('#cl-code-save').addEventListener('click', async () => {
-    if (await api.cloud.saveCode({ code: clRecovery, email: settings.cloud.email })) clMsg('파일로 저장했어요. 이 컴퓨터가 아닌 곳에도 한 부 보관하세요.');
+    if (await api.cloud.saveCode({ code: clRecovery, email: settings.cloud.email })) clMsg('파일로 저장했어요. 이 기기가 아닌 곳에도 한 부 보관하세요.');
   });
   $('#cl-devices').addEventListener('click', clDevices);
   $('#cl-subscribe').addEventListener('click', clSubscribe);
@@ -670,8 +670,8 @@ function bindCloud() {
     renderCloudSummary();
     renderPlanBar();
     if (clView === 'account' && $('#cloud-dlg').open) clRenderAccount();
-    if (s.state === 'loggedout' && was !== 'loggedout') toast('클라우드에서 로그아웃되었어요. 다시 로그인해 주세요.');
-    if (s.state === 'readonly' && was !== 'readonly') toast('클라우드 구독이 끝나 읽기 전용이 됐어요. 메모는 이 컴퓨터에 그대로 저장돼요.');
+    if (s.state === 'loggedout' && was !== 'loggedout') toast(s.error || '클라우드에서 로그아웃되었어요. 다시 로그인해 주세요.');
+    if (s.state === 'readonly' && was !== 'readonly') toast('클라우드 구독이 끝나 읽기 전용이 됐어요. 메모는 이 기기에 그대로 저장돼요.');
   });
   api.onSettingsChanged((s) => {
     settings = s;

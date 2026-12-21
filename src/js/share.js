@@ -10,6 +10,8 @@ let shareMap = new Map(); // note → { id, link, expires, views, updated }
 let shareLoaded = false;
 const shareTimers = new Map(); // note → 갱신 예약
 
+const shareRetry = new Map(); // note → 다시 올리기 (연결이 끊겨 못 올린 것)
+
 const shareNoteKey = (c = current) => (c.kind === 'daily' ? 'daily:' + c.date : 'pinned:' + c.id);
 const shareAvailable = () => !!(api.cloud && api.cloud.share) && cloudActive();
 
@@ -48,6 +50,7 @@ const shareHtmlOf = (content, format) => (format === 'md' ? renderMd(content) : 
 function shareSaved(target, content, format) {
   const key = shareNoteKey(target);
   if (!shareMap.has(key) || !shareAvailable()) return;
+  shareRetry.delete(key);
   clearTimeout(shareTimers.get(key));
   shareTimers.set(key, setTimeout(async () => {
     shareTimers.delete(key);
@@ -61,6 +64,8 @@ function shareSaved(target, content, format) {
       if ($('#share-dlg').open) shareRenderDlg();
     } else if (r.code === 'plan_expired') {
       toast('구독이 끝나 공유 페이지를 고치지 못했어요');
+    } else if (!shareTimers.has(key)) {
+      shareRetry.set(key, () => shareSaved(target, content, format)); // 연결이 끊김 → 다시 연결되면 올린다
     }
   }, 3000));
 }
@@ -151,7 +156,7 @@ async function shareSetExpiry() {
 async function shareStop() {
   const s = shareMap.get(shareNoteKey());
   if (!s) return;
-  if (!confirm('공유를 끊을까요? 이 링크는 더 이상 열리지 않아요. (다시 공유하면 새 링크가 생겨요)')) return;
+  if (!(await ask({ title: '공유를 끊을까요?', text: '이 링크는 더 이상 열리지 않아요. 다시 공유하면 새 링크가 생겨요.', ok: '공유 끊기', danger: true }))) return;
   const r = await api.cloud.unshare(s.id);
   if (!r.ok) return shareMsg(r.error, true);
   shareMap.delete(s.note);
@@ -178,6 +183,11 @@ function initShare() {
         shareMap = new Map();
         shareLoaded = false;
       } else if (!shareLoaded && s && s.state !== 'loggedout') shareLoad();
+      if (s && s.state === 'online' && shareRetry.size) {
+        const todo = [...shareRetry.values()];
+        shareRetry.clear();
+        for (const fn of todo) fn();
+      }
       shareRender();
     });
   }

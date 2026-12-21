@@ -29,9 +29,9 @@ function toggleMdTask(md, n, checked) {
   let inCode = false;
   let k = 0;
   for (let i = 0; i < lines.length; i++) {
-    if (/^\s*(```|~~~)/.test(lines[i])) inCode = !inCode;
+    if (/^\s*(?:>\s?)*\s*(```|~~~)/.test(lines[i])) inCode = !inCode;
     if (inCode) continue;
-    const m = lines[i].match(/^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\].*)$/);
+    const m = lines[i].match(/^(\s*(?:>\s?)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\]\s+\S.*)$/);
     if (m) {
       if (k === n) {
         lines[i] = m[1] + (checked ? 'x' : ' ') + m[3];

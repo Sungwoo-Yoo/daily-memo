@@ -1,5 +1,5 @@
 'use strict';
-/* exported $, $$, pad, ymd, parseYmd, addDays, todayStr, uid, el, toast, sanitize, isImeKey, escapeHtml, WEEK, relLabel, fmtTime */
+/* exported $, $$, pad, ymd, parseYmd, addDays, todayStr, uid, el, icon, toast, ask, sanitize, isImeKey, escapeHtml, WEEK, relLabel, fmtTime */
 
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 const $ = (s, root = document) => root.querySelector(s);
@@ -37,12 +37,64 @@ function el(tag, props = {}, ...kids) {
   return e;
 }
 
-function toast(msg) {
+// index.html 맨 위 그림 모음(sprite)에서 가져온 아이콘
+function icon(name, cls = '') {
+  const span = document.createElement('span');
+  span.innerHTML = `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+  return span.firstChild;
+}
+
+// 아래쪽 알림. action 을 주면 단추가 붙는다 (예: 실행 취소)
+function toast(msg, { action, onAction } = {}) {
   const t = $('#toast');
-  t.textContent = msg;
+  t.replaceChildren(el('span', { text: msg }));
+  if (action) {
+    t.append(el('button', { type: 'button', text: action, onclick: () => {
+      hideToast();
+      onAction();
+    } }));
+  }
+  // 열려 있는 창(dialog)보다 위에 보이게 맨 윗층으로 다시 올린다
+  try {
+    if (t.matches(':popover-open')) t.hidePopover();
+    t.showPopover();
+  } catch {
+    /* popover 를 모르는 옛 WebView: 창 아래에 보인다 */
+  }
   t.classList.add('show');
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => t.classList.remove('show'), Math.max(2400, String(msg).length * 70)); // 긴 안내는 오래
+  toast.t = setTimeout(hideToast, action ? 6000 : Math.max(2400, String(msg).length * 70)); // 긴 안내는 오래
+}
+function hideToast() {
+  const t = $('#toast');
+  clearTimeout(toast.t);
+  t.classList.remove('show');
+  toast.t = setTimeout(() => {
+    try {
+      t.hidePopover();
+    } catch {
+      /* 이미 닫힘 */
+    }
+  }, 250);
+}
+
+// 확인 창. 고르면 true, 취소 · Esc 면 false
+function ask({ title, text = '', ok = '확인', cancel = '취소', danger = false }) {
+  return new Promise((resolve) => {
+    const d = el('dialog', { class: 'ask', 'aria-labelledby': 'ask-title' },
+      el('form', { method: 'dialog', class: 'dlg-body' },
+        el('h2', { id: 'ask-title', text: title }),
+        text ? el('p', { text }) : null,
+        el('div', { class: 'dialog-actions' },
+          el('button', { class: 'ghost-btn', value: 'no', text: cancel, autofocus: danger }),
+          el('button', { class: 'primary-btn' + (danger ? ' danger' : ''), value: 'yes', text: ok, autofocus: !danger }))));
+    d.addEventListener('close', () => {
+      d.remove();
+      resolve(d.returnValue === 'yes');
+    });
+    document.body.append(d);
+    d.showModal();
+  });
 }
 
 function relLabel(date) {

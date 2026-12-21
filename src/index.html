@@ -218,6 +218,17 @@
   </div>
 </dialog>
 
+<!-- ============ 업데이트 설치: 관리자(sudo) 비밀번호 (리눅스, 비밀번호 창 프로그램이 없는 환경) ============ -->
+<dialog id="sudo-dlg">
+  <form class="dlg-body" id="sudo-form" method="dialog">
+    <div class="dlg-head"><h2>관리자 비밀번호</h2><span class="spacer"></span><button class="icon-btn" type="button" data-close title="닫기">✕</button></div>
+    <p class="hint">새 버전을 설치하려면 이 컴퓨터의 관리자(sudo) 비밀번호가 필요해요. 시스템 비밀번호 창을 띄울 수 없어서 여기서 물어봐요. 비밀번호는 설치에만 쓰고 저장하지 않아요.</p>
+    <input id="sudo-pw" type="password" autocomplete="off" placeholder="로그인 비밀번호" />
+    <p class="hint err" id="sudo-err" hidden>비밀번호가 맞지 않아요. 다시 입력해 주세요.</p>
+    <div class="row"><span class="spacer"></span><button class="ghost-btn" type="button" data-close>취소</button><button class="primary-btn" id="sudo-go" type="submit">설치</button></div>
+  </form>
+</dialog>
+
 <!-- ============ 모아보기 ============ -->
 <dialog id="range-dlg" class="wide">
   <div class="dlg-body">

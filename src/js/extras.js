@@ -628,16 +628,42 @@ function showUpdateStatus(st) {
   }
 }
 
+// 리눅스에서 시스템 비밀번호 창(polkit 인증 에이전트)이 없을 때: 앱이 직접 sudo 비밀번호를 받는다 (저장 안 함)
+function askSudo(bad) {
+  const dlg = $('#sudo-dlg');
+  $('#sudo-err').hidden = !bad;
+  $('#sudo-pw').value = '';
+  $('#sudo-go').disabled = false;
+  if (!dlg.open) dlg.showModal();
+  $('#sudo-pw').focus();
+}
+function bindSudo() {
+  $('#sudo-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pw = $('#sudo-pw').value;
+    if (!pw) return $('#sudo-pw').focus();
+    $('#sudo-go').disabled = true;
+    $('#update-text').textContent = '설치하는 중…';
+    const r = await api.update.install({ password: pw });
+    $('#sudo-pw').value = '';
+    if (r && r.askPassword) return askSudo(!!r.badPassword);
+    $('#sudo-dlg').close();
+    if (!r) api.update.state().then((st) => st.supported && showUpdateStatus(st));
+  });
+}
+
 function initUpdate() {
+  bindSudo();
   api.update.onStatus(showUpdateStatus);
   api.update.state().then((st) => st.supported && showUpdateStatus(st));
   $('#update-go').addEventListener('click', async () => {
     if ($('#update-go').dataset.action === 'ready') {
       $('#update-go').disabled = true;
       $('#update-text').textContent = '저장하고 설치하는 중…';
-      const ok = await api.update.install();
+      const r = await api.update.install();
       $('#update-go').disabled = false;
-      if (!ok) api.update.state().then((st) => st.supported && showUpdateStatus(st));
+      if (r && r.askPassword) askSudo(false);
+      else if (!r) api.update.state().then((st) => st.supported && showUpdateStatus(st));
     } else api.update.open();
   });
   $('#update-close').addEventListener('click', () => {

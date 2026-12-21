@@ -3,7 +3,6 @@ const {
   globalShortcut, protocol, net, nativeImage, screen, Notification, powerMonitor,
 } = require('electron');
 const crypto = require('crypto');
-const { execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -576,59 +575,24 @@ function logUpdate(level, ...a) {
 }
 const updateLog = { info: (...a) => logUpdate('INFO', ...a), warn: (...a) => logUpdate('WARN', ...a), error: (...a) => logUpdate('ERROR', ...a), debug: () => {} };
 
-function findPkexec() {
-  for (const d of ['/usr/bin', '/bin', '/usr/local/bin']) {
-    const f = path.join(d, 'pkexec');
-    try {
-      fs.accessSync(f, fs.constants.X_OK);
-      return f;
-    } catch {
-      /* 다음 */
-    }
-  }
-  return null;
-}
-
-// 결과: { ok } | { cancelled } | { error, detail }
-function installDeb(file) {
-  return new Promise((resolve) => {
-    const pkexec = findPkexec();
-    if (!pkexec) {
-      updateLog.warn('pkexec 없음');
-      return resolve({ error: 'nopkexec' });
-    }
-    // 파일 이름을 셸을 거치지 않고 그대로 넘긴다 (띄어쓰기·특수문자 걱정 없음)
-    const args = ['/usr/bin/dpkg', '-i', file];
-    updateLog.info('설치:', pkexec, args.join(' '));
-    execFile(pkexec, args, { timeout: 10 * 60 * 1000, env: { ...process.env, LANG: 'C' } }, (err, stdout, stderr) => {
-      if (stdout) updateLog.info(stdout.trim());
-      if (stderr) updateLog.warn(stderr.trim());
-      if (!err) return resolve({ ok: true });
-      const code = typeof err.code === 'number' ? err.code : null;
-      updateLog.error('설치 실패, 종료 코드', code, err.message);
-      // pkexec: 126 = 비밀번호 창을 닫음/취소, 127 = 인증 실패 또는 비밀번호 창을 띄울 수 없음
-      if (code === 126) return resolve({ cancelled: true });
-      // 비밀번호 창 프로그램이 없으면: "No authentication agent found" 또는 "Error creating textual authentication agent"
-      if (code === 127 && /authentication agent/i.test(stderr || '')) return resolve({ error: 'noagent' });
-      if (code === 127) return resolve({ cancelled: true });
-      if (/lock/i.test(stderr || '')) return resolve({ error: 'locked' });
-      resolve({ error: 'dpkg', detail: (stderr || err.message || '').trim().split('\n').pop() });
-    });
-  });
-}
+const debinstall = require('./lib/debinstall');
+const installDeb = (file, password) => debinstall.installDeb(file, { password, log: updateLog });
 
 const DEB_MSG = {
   nopkexec: '이 컴퓨터에는 관리자 비밀번호 창(pkexec)이 없어요. 새 버전 설치 파일이 있는 폴더를 열었으니 파일을 두 번 눌러 설치해 주세요. 터미널에서 sudo apt install pkexec 를 한 번 해 두면 다음부터는 버튼으로 설치돼요',
   noagent: '관리자 비밀번호 창을 띄울 수 없었어요. 새 버전 설치 파일이 있는 폴더를 열었으니 파일을 두 번 눌러 설치해 주세요',
   locked: '다른 프로그램(소프트웨어 업데이트 등)이 설치 중이에요. 잠시 뒤 다시 눌러 주세요',
+  nosudo: '이 컴퓨터에는 sudo 가 없어요. 새 버전 설치 파일이 있는 폴더를 열었으니 직접 설치해 주세요',
+  nosudoers: '이 계정은 관리자(sudo) 권한이 없어요. 새 버전 설치 파일이 있는 폴더를 열었으니 관리자 계정으로 설치해 주세요',
 };
 
 let finalDone = false;
-async function installUpdate() {
+// password: pkexec 를 못 쓸 때(i3 처럼 비밀번호 창 프로그램이 없는 환경) 앱 안에서 받은 sudo 비밀번호. 저장하지 않는다.
+async function installUpdate(password) {
   if (!updater || updateState.state !== 'ready') return false;
   const ready = { ...updateState };
   await requestFlush();
-  if (settings.sync.enabled) await Promise.race([runSync(), new Promise((r) => setTimeout(r, 6000))]);
+  if (settings.sync.enabled && password == null) await Promise.race([runSync(), new Promise((r) => setTimeout(r, 6000))]);
   if (isDebInstall()) {
     // (updater.installerPath 는 셸용으로 특수문자를 고쳐 놓은 값이라 원래 경로를 쓴다)
     const file = updater.downloadedUpdateHelper && updater.downloadedUpdateHelper.file;
@@ -637,7 +601,7 @@ async function installUpdate() {
       return false;
     }
     sendUpdate({ ...ready, state: 'ready', installing: true, installError: null });
-    const r = await installDeb(file);
+    const r = await installDeb(file, typeof password === 'string' ? password : undefined);
     if (r.ok) {
       updateLog.info('설치 완료, 다시 시작');
       finalDone = true;
@@ -646,11 +610,16 @@ async function installUpdate() {
       app.exit(0);
       return true;
     }
+    if (r.askPassword) {
+      // 앱 화면에서 비밀번호를 물어보게 한다
+      sendUpdate({ ...ready, state: 'ready', installing: false, installError: null });
+      return { askPassword: true, badPassword: r.error === 'badpw' };
+    }
     let msg;
     if (r.cancelled) msg = '관리자 비밀번호 입력이 취소됐어요';
     else if (DEB_MSG[r.error]) msg = DEB_MSG[r.error];
     else msg = `설치 프로그램 오류: ${r.detail || '알 수 없음'}`;
-    if (r.error === 'nopkexec' || r.error === 'noagent') shell.showItemInFolder(file);
+    if (['nopkexec', 'noagent', 'nosudo', 'nosudoers'].includes(r.error)) shell.showItemInFolder(file);
     sendUpdate({ ...ready, state: 'ready', installing: false, installError: msg });
     return false;
   }
@@ -1061,7 +1030,7 @@ function registerIpc() {
 
   ipcMain.handle('update:check', () => checkForUpdates(true));
   ipcMain.handle('update:state', () => ({ ...updateState, supported: !!updater }));
-  ipcMain.handle('update:install', () => installUpdate());
+  ipcMain.handle('update:install', (_e, opts) => installUpdate(opts && typeof opts.password === 'string' ? opts.password : undefined));
   ipcMain.handle('update:open', () => shell.openExternal(RELEASES_URL));
 
   ipcMain.handle('history:list', (_e, kind, key) => store.listHistory(kind, key));

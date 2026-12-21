@@ -53,6 +53,8 @@ jobs.push(
   ['build/appx/LargeTile.png', tile, 310],
   ['build/appx/Wide310x150Logo.png', wide(310, 150), [310, 150]],
 );
+// 리눅스: 크기별 아이콘 (hicolor 테마는 512 까지만 찾아서, 1024 하나만 있으면 rofi 같은 런처에 안 보인다)
+for (const n of [16, 24, 32, 48, 64, 128, 256, 512]) jobs.push([`build/icons/${n}x${n}.png`, square, n]);
 const RES = 'mobile/android/app/src/main/res';
 for (const [d, k] of Object.entries({ mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 })) {
   jobs.push([`${RES}/mipmap-${d}/ic_launcher.png`, square, 48 * k]);

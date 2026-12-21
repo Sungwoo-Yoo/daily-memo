@@ -61,6 +61,10 @@ const SECRET_KEYS = {
 };
 const secretField = (k) => k.slice(k.lastIndexOf('.') + 1);
 
+// 보안 저장소에서 읽지 못한 값 (기기가 막 켜져 잠겨 있는 때 등). 빈 값으로 덮어쓰지 않고 그대로 둔다
+const lockedSecrets = new Set();
+const savedSecrets = new Map(); // 마지막으로 저장된 값 → 바뀐 것만 다시 쓴다
+
 let settings;
 let store;
 
@@ -124,11 +128,15 @@ async function loadSettings() {
   for (const [key, obj] of Object.entries(SECRET_KEYS)) {
     try {
       obj(merged)[secretField(key)] = await secure.get(key);
-    } catch {
+      savedSecrets.set(key, obj(merged)[secretField(key)]);
+    } catch (e) {
+      console.warn('보안 저장소', key, e.message);
       obj(merged)[secretField(key)] = '';
+      lockedSecrets.add(key);
     }
   }
-  if (merged.cloud.enabled && !(merged.cloud.token && merged.cloud.vault)) merged.cloud.enabled = false;
+  const cloudLocked = lockedSecrets.has('cloud.token') || lockedSecrets.has('cloud.vault');
+  if (merged.cloud.enabled && !cloudLocked && !(merged.cloud.token && merged.cloud.vault)) merged.cloud.enabled = false;
   return merged;
 }
 
@@ -144,7 +152,15 @@ function saveSettings(s) {
   vfs.mkdirSync(USER_DIR);
   vfs.writeFileSync(SETTINGS_FILE, JSON.stringify(copy, null, 2));
   secretsSaving = secretsSaving
-    .then(() => Promise.all(Object.entries(secrets).map(([k, v]) => secure.set(k, v))))
+    .then(async () => {
+      for (const [k, v] of Object.entries(secrets)) {
+        if (!v && lockedSecrets.has(k)) continue;
+        if (savedSecrets.has(k) && savedSecrets.get(k) === v) continue;
+        await secure.set(k, v);
+        savedSecrets.set(k, v);
+        lockedSecrets.delete(k);
+      }
+    })
     .catch((e) => toast('비밀번호를 기기 보안 저장소에 저장하지 못했어요: ' + e.message));
   return secretsSaving;
 }
@@ -254,7 +270,10 @@ function sendCloudStatus(s) {
 function startCloud() {
   stopCloud();
   const c = settings.cloud;
-  if (!c.enabled || !c.token || !c.vault) return sendCloudStatus({ state: 'off' });
+  if (c.enabled && !(c.token && c.vault)) {
+    return sendCloudStatus({ state: 'loggedout', error: '저장해 둔 로그인 정보를 기기의 보안 저장소에서 읽지 못했어요. 앱을 껐다 켜거나 다시 로그인해 주세요. 메모는 이 기기에 그대로 있어요.' });
+  }
+  if (!c.enabled) return sendCloudStatus({ state: 'off' });
   cloud = new CloudSync({
     store,
     baseDir: CLOUD_DIR,
@@ -280,7 +299,15 @@ function stopCloud({ wipe = false } = {}) {
   }
 }
 const cloudAccount = () => ({ ...settings.cloud, vaultKey: settings.cloud.vault ? Buffer.from(settings.cloud.vault, 'base64') : null });
+const forgetSavedCloud = () => {
+  // 새로 로그인했거나 로그아웃했다 → 남아 있던 값은 바뀐 것으로 보고 꼭 다시 쓰거나 지운다
+  for (const k of ['cloud.token', 'cloud.vault']) {
+    lockedSecrets.delete(k);
+    savedSecrets.delete(k);
+  }
+};
 function useCloudAccount(r) {
+  forgetSavedCloud();
   settings.cloud = { enabled: true, server: r.server, email: r.email, token: r.token, vault: r.vaultKey.toString('base64') };
   if (settings.sync.enabled) settings.sync.enabled = false;
   saveSettings(settings);
@@ -301,6 +328,7 @@ function wipeWebData() {
 function cloudSignedOut() {
   stopCloud({ wipe: true });
   if (WEB) wipeWebData();
+  forgetSavedCloud();
   settings.cloud = { ...DEFAULT_SETTINGS.cloud, server: settings.cloud.server, email: WEB ? '' : settings.cloud.email }; // 웹: 공용 컴퓨터에 이메일도 남기지 않는다
   saveSettings(settings);
   sendCloudStatus({ state: 'off' });
@@ -525,8 +553,8 @@ export const api = {
   },
   todos: {
     get: call(() => store.readTodos()),
-    set: changed((todos) => {
-      const r = store.writeTodos(todos);
+    set: changed((todos, base) => {
+      const r = store.writeTodos(todos, { base });
       refreshAlarms();
       return r;
     }),

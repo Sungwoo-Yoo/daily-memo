@@ -61,9 +61,10 @@ function schedule(p, op) {
 
 // ---------------------------------------------------------------- 기기 저장소와 주고받기
 export async function flush() {
-  if (flushing) await flushing;
+  while (flushing) await flushing;
   if (!pending.size && !metaDirty) return;
-  const batch = [...pending];
+  // 쓰기를 먼저, 지우기는 나중에: 이름 바꾸기 · 휴지통으로 옮기기 도중에 앱이 꺼져도 어느 한쪽에는 남는다
+  const batch = [...pending].sort((a, b) => (a[1] === 'delete') - (b[1] === 'delete'));
   pending.clear();
   const writeMeta = metaDirty;
   metaDirty = false;

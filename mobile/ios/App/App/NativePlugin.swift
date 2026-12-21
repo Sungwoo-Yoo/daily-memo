@@ -117,8 +117,11 @@ public class DailyMemoNativePlugin: CAPPlugin, CAPBridgedPlugin {
         let status = SecItemCopyMatching(q as CFDictionary, &item)
         if status == errSecSuccess, let d = item as? Data, let s = String(data: d, encoding: .utf8) {
             call.resolve(["value": s])
-        } else {
+        } else if status == errSecItemNotFound {
             call.resolve(["value": ""])
+        } else {
+            // 기기를 켠 뒤 아직 잠금을 풀지 않았을 때 등: 없는 것과 구별해야 저장된 로그인을 지우지 않는다
+            call.reject("키체인을 읽지 못했어요 (\(status))")
         }
     }
 

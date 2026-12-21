@@ -19,7 +19,7 @@ function init() {
   btn.type = 'button';
   btn.title = '달력 · 메모 목록';
   btn.setAttribute('aria-label', '달력 · 메모 목록');
-  btn.textContent = '☰';
+  btn.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-menu"></use></svg>';
   btn.addEventListener('click', () => setDrawer(!document.body.classList.contains('drawer-open')));
   $('#note-head').prepend(btn);
 
@@ -31,17 +31,32 @@ function init() {
   // 서랍에서 메모를 고르면 닫는다
   $('#sidebar').addEventListener('click', (e) => {
     if (!PHONE.matches) return;
-    if (e.target.closest('#cal-days button, #cal-days .day, #pinned-list li, #tree li, #tree .day, #tag-list button, #tag-list a, #btn-today, #btn-new-pinned')) {
+    if (e.target.closest('#cal-days button, #pinned-list .nav-item, #tree .nav-item, #btn-today, #btn-new-pinned')) {
       setTimeout(() => setDrawer(false), 120);
     }
+  }, true); // 누른 날짜 단추는 곧바로 새로 그려져 사라지므로, 그 전에 먼저 본다
+  // 메모 안의 #태그를 누르면 결과가 서랍에 나오므로 서랍을 연다 (없는 메모로 가는 [[링크]]는 그대로)
+  document.addEventListener('click', (e) => {
+    if (PHONE.matches && e.target.closest('a.tag')) setTimeout(() => $('#search').value.trim() && setDrawer(true), 0);
   });
+  bindTapRefs();
+  const fitTodoHint = () => ($('#todo-input').placeholder = PHONE.matches ? '할 일 추가' : '할 일 추가 (예: 15:00 회의)');
+  fitTodoHint();
+  PHONE.addEventListener('change', fitTodoHint);
+  const clickHelp = $('.help-click');
+  if (clickHelp) clickHelp.textContent = '쓰는 중에는 링크를 누르면 아래에 "열기"가 나와요.';
+
   PHONE.addEventListener('change', () => setDrawer(false));
 
   // 휴대폰 뒤로 가기: 열린 창 닫기 → 서랍 닫기 → 앱 내리기
   if (Capacitor.isNativePlatform()) {
     App.addListener('backButton', () => {
       const dlg = [...document.querySelectorAll('dialog[open]')].pop();
-      if (dlg) return dlg.close();
+      if (dlg) {
+        // Esc 를 누른 것처럼: 창이 막을 수 있게 (복구 코드 확인, 웹 로그인 창)
+        if (dlg.dispatchEvent(new Event('cancel', { cancelable: true }))) dlg.close();
+        return;
+      }
       const menu = $('#export-menu');
       if (menu && !menu.hidden) return (menu.hidden = true);
       if (document.body.classList.contains('drawer-open')) return setDrawer(false);
@@ -50,6 +65,38 @@ function init() {
   }
 
   // 마크다운 '나란히 보기'는 좁은 화면에서 위아래로 (styles: mobile.css)
+}
+
+// 손가락으로는 Ctrl + 클릭을 할 수 없으므로, 편집 중에 [[링크]] · #태그 · 주소를 누르면 "열기" 단추를 띄운다
+function bindTapRefs() {
+  /* global refAt, followRef, toast */
+  const offer = (ref) => {
+    if (!ref) return;
+    toast(ref.link || '#' + ref.tag, {
+      action: ref.link ? '열기' : '모아 보기',
+      onAction: () => {
+        document.activeElement?.blur();
+        followRef(ref);
+        if (ref.tag && PHONE.matches) setDrawer(true);
+      },
+    });
+  };
+  const touch = (e) => e.pointerType !== 'mouse' && !e.ctrlKey && !e.metaKey;
+  $('#editor').addEventListener('click', (e) => {
+    if (!touch(e)) return;
+    const a = e.target.closest('a[href]');
+    if (a && /^(https?|mailto):/i.test(a.href)) return toast(a.href.slice(0, 60), { action: '열기', onAction: () => window.open(a.href) });
+    const s = getSelection();
+    if (s.isCollapsed && s.anchorNode?.nodeType === 3) offer(refAt(s.anchorNode.nodeValue, s.anchorOffset));
+  });
+  $('#md-src').addEventListener('click', (e) => {
+    if (!touch(e)) return;
+    const { value: v, selectionStart: pos, selectionEnd: end } = e.target;
+    if (pos !== end) return;
+    const ls = v.lastIndexOf('\n', pos - 1) + 1;
+    const le = v.indexOf('\n', pos);
+    offer(refAt(v.slice(ls, le < 0 ? v.length : le), pos - ls));
+  });
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

@@ -177,9 +177,8 @@ public class NativePlugin extends Plugin {
             out.put("value", new String(plain, StandardCharsets.UTF_8));
             call.resolve(out);
         } catch (Exception e) {
-            // 키가 바뀌었거나(앱 재설치 등) 손상 → 비어 있는 것으로 (다시 로그인)
-            out.put("value", "");
-            call.resolve(out);
+            // 키 저장소를 잠깐 못 쓰거나 키가 바뀜(앱 재설치 등) → 없는 것과 구별해서 알린다 (저장된 값을 지우지 않게)
+            call.reject("보안 저장소를 읽지 못했어요: " + e);
         }
     }
 

@@ -379,6 +379,15 @@ function registerCloudIpc() {
     await shell.openExternal(u.href);
     return {};
   }));
+  // 관리자 계정: 서버 관리 화면을 브라우저에서 연다 (같은 서버의 /admin/ 일 때만)
+  ipcMain.handle('cloud:admin', cloudCall(async () => {
+    const acc = cloudAccount();
+    const { url } = await cloudAuth.adminLink(acc);
+    const u = new URL(url);
+    if (!/^https?:$/.test(u.protocol) || u.hostname !== new URL(acc.server).hostname || !u.pathname.startsWith('/admin/')) throw new Error('관리 화면 주소가 서버 주소와 달라요.');
+    await shell.openExternal(u.href);
+    return {};
+  }));
   ipcMain.handle('cloud:revoke', cloudCall(async (id) => (await cloudAuth.revoke(cloudAccount(), id), {})));
   ipcMain.handle('cloud:delete', cloudCall(async ({ password }) => {
     await cloudAuth.deleteAccount({ ...cloudAccount(), password });

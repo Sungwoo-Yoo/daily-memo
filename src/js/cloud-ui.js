@@ -407,6 +407,8 @@ function clRenderAccount() {
   }
   if (s.error && s.state !== 'online') dl.append(el('dt', { text: '알림' }), el('dd', { text: s.error }));
   clRenderPay();
+  // 서버가 관리자로 지정한 계정에만 (ADMIN_EMAILS)
+  $('#cl-admin-row').hidden = !(u && u.admin && api.cloud.admin);
 }
 
 // ---------------------------------------------------------------- 구독 결제
@@ -440,6 +442,16 @@ async function clSubscribe() {
   btn.disabled = false;
   if (!r.ok) return clMsg(r.error, true);
   clMsg('브라우저에서 결제 페이지를 열었어요. 결제를 마치고 돌아오면 바로 반영돼요.');
+}
+
+async function clOpenAdmin() {
+  const btn = $('#cl-admin');
+  btn.disabled = true;
+  clMsg('관리 화면을 여는 중…');
+  const r = await api.cloud.admin();
+  btn.disabled = false;
+  if (!r.ok) return clMsg(r.error, true);
+  clMsg('브라우저에서 관리 화면을 열었어요.');
 }
 
 async function clRefreshMe() {
@@ -585,6 +597,7 @@ function bindCloud() {
   });
   $('#cl-devices').addEventListener('click', clDevices);
   $('#cl-subscribe').addEventListener('click', clSubscribe);
+  $('#cl-admin').addEventListener('click', clOpenAdmin);
   // 결제 페이지에서 돌아오면 구독 기간 · 결제 상태 새로고침
   window.addEventListener('focus', () => {
     if (clView === 'account' && $('#cloud-dlg').open) {

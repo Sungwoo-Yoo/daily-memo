@@ -651,6 +651,26 @@ export const api = {
         }
       }))(...a);
     },
+    // 관리자 계정: 서버 관리 화면 (결제 페이지와 같은 방식으로 새 탭 · 기본 브라우저)
+    admin: (...a) => {
+      const win = WEB ? window.open('', '_blank') : null;
+      if (win) win.opener = null;
+      return call(cloudCall(async () => {
+        try {
+          const acc = cloudAccount();
+          const { url } = await cloudAuth.adminLink(acc);
+          const u = new URL(url);
+          if (!/^https?:$/.test(u.protocol) || u.hostname !== new URL(acc.server).hostname || !u.pathname.startsWith('/admin/')) throw new Error('관리 화면 주소가 서버 주소와 달라요.');
+          if (win) win.location.href = u.href;
+          else if (WEB) location.href = u.href;
+          else window.location.href = u.href;
+          return {};
+        } catch (e) {
+          if (win) win.close();
+          throw e;
+        }
+      }))(...a);
+    },
     revoke: call(cloudCall(async (id) => (await cloudAuth.revoke(cloudAccount(), id), {}))),
     remove: call(cloudCall(async ({ password }) => {
       await cloudAuth.deleteAccount({ ...cloudAccount(), password });

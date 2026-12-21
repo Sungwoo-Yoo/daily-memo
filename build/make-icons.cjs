@@ -42,6 +42,17 @@ const jobs = [
   ['assets/trayTemplate.png', template, 16],
   ['assets/trayTemplate@2x.png', template, 32],
 ];
+// Microsoft Store (appx) 타일: 정사각 · 가로형 (주황 바탕 가운데 그림)
+const wide = (w, h) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${BRAND}"/>
+  <svg x="${(w - h * 0.8) / 2}" y="${h * 0.1}" width="${h * 0.8}" height="${h * 0.8}" viewBox="0 0 64 64">${centered(1.1)}</svg></svg>`;
+const tile = svg(`<rect width="64" height="64" fill="${BRAND}"/>${centered(0.9)}`);
+jobs.push(
+  ['build/appx/StoreLogo.png', square, 50],
+  ['build/appx/Square44x44Logo.png', square, 44],
+  ['build/appx/Square150x150Logo.png', tile, 150],
+  ['build/appx/LargeTile.png', tile, 310],
+  ['build/appx/Wide310x150Logo.png', wide(310, 150), [310, 150]],
+);
 const RES = 'mobile/android/app/src/main/res';
 for (const [d, k] of Object.entries({ mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 })) {
   jobs.push([`${RES}/mipmap-${d}/ic_launcher.png`, square, 48 * k]);
@@ -66,7 +77,7 @@ if (fs.existsSync(splashDir)) {
     if (!fs.existsSync(path.dirname(file))) continue;
     if (!size) { fs.writeFileSync(file, src + '\n'); continue; }
     const [w, h] = Array.isArray(size) ? size : [size, size];
-    const body = src ? src.replace('<svg ', `<svg width="${w}" height="${h}" `) : splash(w, h);
+    const body = src ? (/^<svg[^>]* width=/.test(src) ? src : src.replace('<svg ', `<svg width="${w}" height="${h}" `)) : splash(w, h);
     await page.setViewportSize({ width: w, height: h });
     await page.setContent(`<html><body style="margin:0;background:transparent">${body}</body></html>`);
     fs.writeFileSync(file, await page.screenshot({ omitBackground: true, clip: { x: 0, y: 0, width: w, height: h } }));

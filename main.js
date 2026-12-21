@@ -506,7 +506,7 @@ async function verifyPin(pin) {
 //  - Mac (서명 안 된 앱은 자동 설치 불가), Windows 휴대용: 새 버전 알림 + 다운로드 페이지
 const RELEASES_URL = 'https://github.com/Sungwoo-Yoo/daily-memo/releases/latest';
 let updater = null;
-let updateState = { state: 'idle' };
+let updateState = { state: process.windowsStore ? 'store' : 'idle' };
 // electron-builder 가 deb/rpm 패키지에 resources/package-type 을 넣어 준다
 function linuxPackageType() {
   try {
@@ -529,6 +529,8 @@ function sendUpdate(st) {
 }
 function setupUpdater() {
   if (!app.isPackaged) return;
+  // Microsoft Store 버전은 스토어가 업데이트한다 (GitHub 에서 받은 설치 파일로 덮어쓰면 안 됨)
+  if (process.windowsStore) return;
   try {
     ({ autoUpdater: updater } = require('electron-updater'));
   } catch {
@@ -548,6 +550,7 @@ function setupUpdater() {
   setInterval(auto, 6 * 3600 * 1000);
 }
 async function checkForUpdates() {
+  if (process.windowsStore) return { state: 'store' };
   if (!updater) return { state: 'unsupported' };
   try {
     sendUpdate({ state: 'checking', error: null });

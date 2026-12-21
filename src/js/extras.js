@@ -589,6 +589,7 @@ function showUpdateStatus(st) {
   const out = $('#set-update-status');
   const msg = {
     unsupported: '개발 모드에서는 업데이트를 확인하지 않아요',
+    store: 'Microsoft Store 에서 자동으로 업데이트돼요',
     checking: '확인하는 중…',
     latest: '최신 버전이에요',
     available: `새 버전 ${st.version} 이 있어요 — 위쪽 알림에서 다운로드 페이지를 열 수 있어요`,

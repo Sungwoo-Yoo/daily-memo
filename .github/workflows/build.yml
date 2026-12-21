@@ -51,6 +51,35 @@ jobs:
             dist/*.blockmap
             dist/latest*.yml
 
+  # Microsoft Store 제출용 패키지 (.appx). 서명은 스토어가 하므로 여기선 서명하지 않는다.
+  # 릴리스에는 올리지 않는다 (서명 없는 .appx 는 직접 설치할 수 없음) → Actions 의 Artifacts 에서 받아 Partner Center 에 올린다
+  store:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run dist:store
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: Show package manifest
+        shell: pwsh
+        run: |
+          $f = Get-ChildItem dist/*.appx | Select-Object -First 1
+          Write-Host "== $($f.Name) $([math]::Round($f.Length / 1MB, 1))MB"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z = [IO.Compression.ZipFile]::OpenRead($f.FullName)
+          $e = $z.Entries | Where-Object { $_.FullName -eq 'AppxManifest.xml' }
+          (New-Object IO.StreamReader($e.Open())).ReadToEnd()
+          $z.Dispose()
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store-appx
+          path: dist/*.appx
+
   # v* 태그를 푸시하면 세 OS 빌드 결과를 모아 GitHub 릴리스로 올린다
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -63,6 +92,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: out
+          pattern: daily-memo-*
           merge-multiple: true
       - name: Create release
         env:

@@ -2,7 +2,7 @@
 /* global api, Recur, settings, current, todos, saveTodos, renderTodos, viewDate, dailyDates, pinned, flush,
    openDaily, openPinned, renderPinned, mdToRich, renderMd, sanitize, el, $, $$, toast, isImeKey, uid, parseYmd,
    addDays, todayStr, WEEK, noteTitle, editor, mdSrc, focusEditor, todosFor, imeResume */
-/* exported openRecur, skipRecurInstance, templateFor, renderTags, scheduleRefs, tagSearch, decorateRefs,
+/* exported openRecur, skipRecur, templateFor, renderTags, scheduleRefs, tagSearch, decorateRefs,
    bindRefs, renderBacklinks, openRange, renderExtraSettings, readExtraSettings, bindExtraSettings,
    applyLockSettings, initLock, lockNow, initUpdate */
 // v1.1 기능: 반복 할 일 · 일일 양식 · 태그 · [[링크]] · 모아보기 · 백업 · 잠금 · 업데이트
@@ -38,7 +38,7 @@ function renderRecur() {
   const ul = $('#recur-list');
   ul.replaceChildren();
   if (!rules.length) {
-    ul.append(el('li', { class: 'empty', text: '아직 반복 할 일이 없어요' }));
+    ul.append(el('li', { class: 'empty', text: '아직 반복 할 일이 없어요. 아래에 적고 추가해 보세요' }));
     return;
   }
   for (const r of rules) {
@@ -77,8 +77,7 @@ async function addRule() {
   };
   rules.push(rule);
   await api.recurring.set(rules);
-  // eslint-disable-next-line no-global-assign
-  todos = await api.todos.ensure(viewDate());
+  await pullTodos(api.todos.ensure(viewDate()));
   renderTodos();
   renderRecur();
   $('#recur-text').value = '';
@@ -98,13 +97,24 @@ async function deleteRule(id) {
   renderRecur();
 }
 
-// 반복으로 생긴 하루치를 지우면 그 날은 다시 생기지 않게
-async function skipRecurInstance(t) {
-  const list = await api.recurring.get();
-  const r = list.find((x) => x.id === t.ruleId);
-  if (!r) return;
-  r.skip = [...new Set([...(r.skip || []), t.date])].slice(-400);
-  await api.recurring.set(list);
+// 반복으로 생긴 하루치를 지우면 그 날은 다시 생기지 않게 (on=false: 실행 취소). 차례대로 처리한다
+let skipChain = Promise.resolve();
+function skipRecur(items, on) {
+  skipChain = skipChain.then(async () => {
+    const list = await api.recurring.get();
+    let changed = false;
+    for (const t of items) {
+      const r = list.find((x) => x.id === t.ruleId);
+      if (!r) continue;
+      const skip = new Set(r.skip || []);
+      if (on) skip.add(t.date);
+      else skip.delete(t.date);
+      r.skip = [...skip].sort().slice(-400);
+      changed = true;
+    }
+    if (changed) await api.recurring.set(list);
+  }).catch((e) => toast('반복 할 일을 저장하지 못했어요: ' + e.message));
+  return skipChain;
 }
 
 function bindRecur() {
@@ -226,7 +236,7 @@ async function openLink(name) {
   const low = name.toLowerCase();
   const p = pinned.find((x) => (x.title || '').trim().toLowerCase() === low || x.id === name);
   if (p) return openPinned(p.id);
-  if (!confirm(`"${name}" 메모가 없어요. 이 제목으로 자주 보는 메모를 만들까요?`)) return;
+  if (!(await ask({ title: `"${name}" 메모를 만들까요?`, text: '이 이름의 메모가 아직 없어요. 자주 보는 메모에 새로 만들어요.', ok: '만들기' }))) return;
   await flush({ force: true });
   const n = await api.pinned.write({ id: uid('p'), title: name.slice(0, 80), format: settings.defaultFormat, content: '' });
   // eslint-disable-next-line no-global-assign
@@ -281,14 +291,14 @@ async function renderBacklinks() {
     : { kind: 'pinned', id: current.id, title: $('#pinned-title').value.trim() }) !== key) return;
   box.hidden = !list.length;
   box.replaceChildren(
-    el('div', { class: 'bl-head', text: `🔗 이 메모를 언급한 메모 ${list.length}` }),
+    el('div', { class: 'bl-head', text: `이 메모를 언급한 메모 ${list.length}개` }),
     ...list.map((x) => {
       const label = x.kind === 'daily'
         ? (() => {
           const d = parseYmd(x.date);
           return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()} (${WEEK[d.getDay()]})`;
         })()
-        : `★ ${x.title || '제목 없음'}`;
+        : x.title || '제목 없음';
       return el('button', { type: 'button', class: 'bl-item', text: label, onclick: () => (x.kind === 'daily' ? openDaily(x.date) : openPinned(x.id)) });
     })
   );
@@ -310,10 +320,13 @@ function rangeDates() {
   return Array.from({ length: last }, (_, i) => addDays(first, i));
 }
 
+let rangeSeq = 0;
 async function openRange(mode, anchor) {
+  const seq = ++rangeSeq;
   if (mode) range.mode = mode;
   if (anchor) range.anchor = anchor;
   await flush({ force: true });
+  if (seq !== rangeSeq) return;
   const dates = rangeDates();
   const a = parseYmd(range.anchor);
   const f = parseYmd(dates[0]);
@@ -343,6 +356,7 @@ async function openRange(mode, anchor) {
     }
     if (has) {
       const r = await api.daily.read(d);
+      if (seq !== rangeSeq) return; // 그 사이 다른 주·달로 넘겼다
       const doc = el('div', { class: 'doc range-doc' });
       if (r.format === 'md') doc.innerHTML = renderMd(r.content);
       else doc.innerHTML = sanitize(r.content);
@@ -353,7 +367,7 @@ async function openRange(mode, anchor) {
     }
     body.append(sec);
   }
-  if (!shown) body.append(el('div', { class: 'empty', text: '이 기간에는 메모나 할 일이 없어요' }));
+  if (!shown) body.append(el('div', { class: 'empty', text: '이 기간에는 메모나 할 일이 없어요. 위의 화살표로 다른 기간을 볼 수 있어요' }));
   if (!$('#range-dlg').open) $('#range-dlg').showModal();
   body.scrollTop = 0;
 }
@@ -441,26 +455,23 @@ function resetExtraSettings() {
   $('#set-update-status').textContent = '';
 }
 
-// 저장 직전: PIN 을 정하거나 지운다. 문제가 있으면 false
+// 저장 전에 PIN 을 확인한다. 문제가 있으면 안내 글을 돌려준다
+const lockNeedsPin = (draft) => draft.lock.enabled && (!settings.lock.hasPin || lockEditing);
+function checkLockSettings(draft) {
+  if (!lockNeedsPin(draft)) return '';
+  const p1 = $('#set-lock-pin').value;
+  if (!/^\d{4,12}$/.test(p1)) return 'PIN 은 숫자 4~12자리로 정해 주세요.';
+  if (p1 !== $('#set-lock-pin2').value) return '두 PIN 이 서로 달라요. 다시 입력해 주세요.';
+  return '';
+}
 async function applyLockSettings(draft) {
   if (!draft.lock.enabled) {
     if (settings.lock.hasPin) await api.lock.clear();
-    return true;
+    return '';
   }
-  const p1 = $('#set-lock-pin').value;
-  const p2 = $('#set-lock-pin2').value;
-  if (settings.lock.hasPin && !lockEditing) return true;
-  if (!/^\d{4,12}$/.test(p1)) {
-    toast('잠금 PIN 은 숫자 4~12자리로 정해주세요');
-    return false;
-  }
-  if (p1 !== p2) {
-    toast('PIN 확인이 맞지 않아요');
-    return false;
-  }
-  const r = await api.lock.set(p1);
-  if (!r.ok) toast(r.error);
-  return r.ok;
+  if (!lockNeedsPin(draft)) return '';
+  const r = await api.lock.set($('#set-lock-pin').value);
+  return r.ok ? '' : r.error;
 }
 
 function bindExtraSettings(getDraft, rerender) {
@@ -559,7 +570,7 @@ function initLock() {
   const touch = () => {
     if (!locked) lastActive = Date.now();
   };
-  for (const ev of ['keydown', 'mousedown', 'mousemove', 'wheel']) window.addEventListener(ev, touch, { capture: true, passive: true });
+  for (const ev of ['keydown', 'pointerdown', 'mousemove', 'wheel', 'touchstart', 'touchmove', 'input']) window.addEventListener(ev, touch, { capture: true, passive: true });
   // 잠겨 있으면 PIN 입력칸 말고는 키 입력을 막는다 (단축키 포함)
   window.addEventListener('keydown', (e) => {
     if (locked && e.target !== $('#lock-pin')) {

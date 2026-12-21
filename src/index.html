@@ -8,6 +8,32 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+<!-- 아이콘 모음: <svg class="i"><use href="#i-이름"></use></svg> -->
+<svg width="0" height="0" class="sprite" aria-hidden="true">
+  <symbol id="i-left" viewBox="0 0 20 20"><path d="M12.5 4.5 7 10l5.5 5.5"/></symbol>
+  <symbol id="i-right" viewBox="0 0 20 20"><path d="M7.5 4.5 13 10l-5.5 5.5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 20 20"><path d="m5 7.5 5 5 5-5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
+  <symbol id="i-x" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></symbol>
+  <symbol id="i-check" viewBox="0 0 20 20"><path d="m4.5 10.5 3.8 3.8 7.2-8.3"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 20 20"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13"/></symbol>
+  <symbol id="i-star" viewBox="0 0 20 20"><path d="m10 3 2.1 4.5 4.9.6-3.6 3.4.9 4.9L10 14l-4.3 2.4.9-4.9L3 8.1l4.9-.6z" fill="currentColor"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 20 20"><path d="M3.5 5.5h13M8 5.5V3.5h4v2M5 5.5l.8 11h8.4l.8-11M8.3 8.5v5M11.7 8.5v5"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 20 20"><path d="M3 6h7.5M14.5 6H17M3 14h2.5M9.5 14H17"/><circle cx="12.5" cy="6" r="2"/><circle cx="7.5" cy="14" r="2"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.2"/><path d="M10 2.5v2M10 15.500v2M2.500 10h2M15.500 10h2M4.700 4.700l1.400 1.400M13.900 13.900l1.400 1.400M15.300 4.700l-1.400 1.400M6.100 13.900l-1.400 1.400"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 20 20"><path d="M16.500 12A7 7 0 0 1 8 3.500a7 7 0 1 0 8.500 8.500z"/></symbol>
+  <symbol id="i-help" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M7.900 8a2.100 2.100 0 1 1 3.300 1.800c-.8.5-1.200.9-1.200 1.700"/><path d="M10 13.900v.1"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 20 20"><path d="M4 9V7.500A2.500 2.500 0 0 1 6.500 5H15M12.500 2.500 15 5l-2.500 2.500M16 11v1.500a2.500 2.500 0 0 1-2.500 2.500H5M7.500 17.500 5 15l2.500-2.500"/></symbol>
+  <symbol id="i-link" viewBox="0 0 20 20"><path d="M8.500 11.500a3 3 0 0 0 4.200 0l3-3a3 3 0 0 0-4.200-4.200L10.300 5.500M11.500 8.500a3 3 0 0 0-4.200 0l-3 3a3 3 0 0 0 4.200 4.200l1.200-1.200"/></symbol>
+  <symbol id="i-code" viewBox="0 0 20 20"><path d="M7 6 3 10l4 4M13 6l4 4-4 4"/></symbol>
+  <symbol id="i-todo" viewBox="0 0 20 20"><rect x="3" y="3" width="6" height="6" rx="1.500"/><path d="m4.500 6 1.200 1.200L7.700 5M12 6h5M12 14h5"/><rect x="3" y="11" width="6" height="6" rx="1.500"/></symbol>
+  <symbol id="i-ul" viewBox="0 0 20 20"><path d="M8 5h9M8 10h9M8 15h9M4 5h.1M4 10h.1M4 15h.1"/></symbol>
+  <symbol id="i-ol" viewBox="0 0 20 20"><path d="M8.500 5H17M8.500 10H17M8.500 15H17M3.500 3.700l1.200-.7v4M3.300 13.600c.3-1.100 2.300-1 2.200.2 0 .8-1.300 1.500-2.200 2.700h2.400"/></symbol>
+  <symbol id="i-hr" viewBox="0 0 20 20"><path d="M3 10h14"/></symbol>
+  <symbol id="i-image" viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="2"/><circle cx="7.300" cy="8" r="1.200"/><path d="m3.500 14.500 4-3.500 2.500 2 3-3 3.800 3.500"/></symbol>
+  <symbol id="i-eraser" viewBox="0 0 20 20"><path d="M8 16.500 3.700 12.200a1.500 1.500 0 0 1 0-2.100l6-6a1.500 1.500 0 0 1 2.100 0l4.200 4.200a1.500 1.500 0 0 1 0 2.100l-6 6.100zM8 16.500h9M6.800 7l6.300 6.300"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.700 1.700"/></symbol>
+</svg>
 <div id="app">
   <!-- ============ 사이드바 ============ -->
   <aside id="sidebar">
@@ -19,9 +45,9 @@
 
     <section class="cal">
       <div class="cal-head">
-        <button class="icon-btn" id="cal-prev" aria-label="이전 달">‹</button>
+        <button class="icon-btn" id="cal-prev" title="이전 달" aria-label="이전 달"><svg class="i" aria-hidden="true"><use href="#i-left"></use></svg></button>
         <button id="cal-title" class="cal-title" title="이번 달로"></button>
-        <button class="icon-btn" id="cal-next" aria-label="다음 달">›</button>
+        <button class="icon-btn" id="cal-next" title="다음 달" aria-label="다음 달"><svg class="i" aria-hidden="true"><use href="#i-right"></use></svg></button>
       </div>
       <div class="cal-grid cal-dow">
         <span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span>
@@ -29,11 +55,13 @@
       <div class="cal-grid" id="cal-days"></div>
     </section>
 
+    <div class="search-wrap"><input id="search" class="search" type="search" placeholder="메모 검색 (낱말 또는 #태그)" aria-label="메모 검색" /></div>
+
     <div class="side-scroll">
       <section class="side-sec">
         <div class="sec-head">
           <span>자주 보는 메모</span>
-          <button class="icon-btn" id="btn-new-pinned" title="새 메모 만들기">＋</button>
+          <button class="icon-btn" id="btn-new-pinned" title="자주 보는 메모 만들기" aria-label="자주 보는 메모 만들기"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg></button>
         </div>
         <ul id="pinned-list" class="nav-list"></ul>
       </section>
@@ -45,19 +73,19 @@
 
       <section class="side-sec">
         <div class="sec-head"><span>날짜별 메모</span><span id="daily-count" class="muted"></span></div>
-        <input id="search" class="search" type="search" placeholder="메모 검색…" />
         <div id="tree"></div>
       </section>
     </div>
 
     <footer class="side-foot">
       <button id="btn-sync" class="sync-chip" title="지금 동기화">
-        <span class="dot"></span><span id="sync-text">로컬 저장</span>
+        <span class="dot"></span><span id="sync-text">이 기기에 저장</span>
       </button>
       <span class="spacer"></span>
-      <button class="icon-btn" id="btn-trash" title="휴지통">🗑</button>
+      <button class="icon-btn" id="btn-help" title="도움말 · 단축키 (F1)" aria-label="도움말"><svg class="i" aria-hidden="true"><use href="#i-help"></use></svg></button>
+      <button class="icon-btn" id="btn-trash" title="휴지통" aria-label="휴지통"><svg class="i" aria-hidden="true"><use href="#i-trash"></use></svg></button>
       <button class="icon-btn" id="btn-theme" title="다크/화이트 전환"></button>
-      <button class="icon-btn" id="btn-settings" title="설정 (Ctrl/⌘ + ,)">⚙</button>
+      <button class="icon-btn" id="btn-settings" title="설정 (Ctrl/⌘ + ,)" aria-label="설정"><svg class="i" aria-hidden="true"><use href="#i-gear"></use></svg></button>
     </footer>
   </aside>
 
@@ -66,12 +94,12 @@
     <div id="update-bar" hidden>
       <span id="update-text"></span>
       <button id="update-go" class="primary-btn" type="button"></button>
-      <button id="update-close" class="icon-btn" type="button" title="닫기">×</button>
+      <button id="update-close" class="icon-btn" type="button" title="닫기" aria-label="닫기"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button>
     </div>
     <div id="plan-bar" hidden>
       <span id="plan-text"></span>
       <button id="plan-go" class="primary-btn" type="button">자세히</button>
-      <button id="plan-close" class="icon-btn" type="button" title="오늘은 그만 보기">×</button>
+      <button id="plan-close" class="icon-btn" type="button" title="오늘은 그만 보기" aria-label="오늘은 그만 보기"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button>
     </div>
     <!-- 할 일 -->
     <header id="todo-bar">
@@ -82,11 +110,11 @@
           <span id="todo-count" class="todo-count"></span>
         </div>
         <form id="todo-form" autocomplete="off">
-          <input id="todo-input" placeholder="할 일을 입력하고 Enter…  (예: 15:00 회의 → 시간 알림)" maxlength="120" />
+          <input id="todo-input" placeholder="할 일 추가 (예: 15:00 회의)" title="적고 Enter. 앞에 시간을 붙이면 그 시간에 알려 줘요" aria-label="할 일 추가" enterkeyhint="done" maxlength="120" />
         </form>
-        <button id="todo-repeat" class="ghost-btn" title="반복 할 일 (매일·평일·매주·매월)">↻ 반복</button>
+        <button id="todo-repeat" class="ghost-btn" title="반복 할 일 (매일·평일·매주·매월)"><svg class="i" aria-hidden="true"><use href="#i-repeat"></use></svg><span>반복</span></button>
         <button id="todo-clear" class="ghost-btn" title="완료한 항목 지우기">완료 지우기</button>
-        <button id="todo-toggle" class="icon-btn" title="접기/펼치기">▾</button>
+        <button id="todo-toggle" class="icon-btn" title="할 일 접기/펼치기" aria-label="할 일 접기/펼치기"><svg class="i" aria-hidden="true"><use href="#i-down"></use></svg></button>
       </div>
       <ul id="todo-list"></ul>
     </header>
@@ -95,16 +123,27 @@
     <div id="note-head">
       <div class="note-title-wrap">
         <div id="note-kicker" class="kicker"></div>
-        <h1 id="note-title"></h1>
-        <input id="pinned-title" class="title-input" maxlength="80" hidden />
+        <div class="title-row">
+          <h1 id="note-title"></h1>
+          <span class="day-nav">
+            <button class="icon-btn" id="btn-prev-day" title="이전 날 (Alt + ←)" aria-label="이전 날"><svg class="i" aria-hidden="true"><use href="#i-left"></use></svg></button>
+            <button class="icon-btn" id="btn-next-day" title="다음 날 (Alt + →)" aria-label="다음 날"><svg class="i" aria-hidden="true"><use href="#i-right"></use></svg></button>
+          </span>
+        </div>
+        <input id="pinned-title" class="title-input" maxlength="80" aria-label="메모 제목" placeholder="제목" hidden />
       </div>
       <div class="note-actions">
-        <button class="fmt-badge" id="btn-format" title="이 메모의 형식 바꾸기 (서식 ↔ 마크다운)"></button>
+        <div class="seg small" id="md-view" data-only="md">
+          <button type="button" data-v="edit" title="편집만">편집</button>
+          <button type="button" data-v="split" title="나란히">나란히</button>
+          <button type="button" data-v="preview" title="미리보기만">보기</button>
+        </div>
+        <button class="ghost-btn" id="btn-format" title="쓰는 방식 바꾸기 (서식 ↔ 마크다운)"></button>
         <button class="ghost-btn" id="btn-range" title="한 주·한 달 메모를 이어서 보기">모아보기</button>
         <button class="ghost-btn share-btn" id="btn-share" title="이 메모를 링크로 공유" hidden>공유</button>
         <button class="ghost-btn" id="btn-history" title="이전 버전 보기/복원">기록</button>
         <div class="menu-wrap">
-          <button class="ghost-btn" id="btn-export" title="이 메모 내보내기">내보내기 ▾</button>
+          <button class="ghost-btn" id="btn-export" title="이 메모 내보내기"><span>내보내기</span><svg class="i" aria-hidden="true"><use href="#i-down"></use></svg></button>
           <div class="menu" id="export-menu" hidden>
             <button data-kind="md">Markdown (.md)</button>
             <button data-kind="pdf">PDF</button>
@@ -112,15 +151,11 @@
           </div>
         </div>
         <button class="ghost-btn danger" id="btn-delete-pinned" hidden>삭제</button>
-        <span class="day-nav">
-          <button class="icon-btn" id="btn-prev-day" title="이전 날 (Alt + ←)">‹</button>
-          <button class="icon-btn" id="btn-next-day" title="다음 날 (Alt + →)">›</button>
-        </span>
       </div>
     </div>
 
     <!-- 서식 도구 -->
-    <div id="toolbar" role="toolbar">
+    <div id="toolbar" role="toolbar" aria-label="서식">
       <select id="tb-font" title="글꼴"></select>
       <select id="tb-size" title="글자 크기"></select>
       <span class="tb-sep"></span>
@@ -130,27 +165,21 @@
         <span class="rainbow"></span>
       </label>
       <span class="tb-sep"></span>
-      <button data-cmd="heading" data-only="md" title="제목 (#)">H</button>
-      <button data-cmd="bold" title="굵게 (Ctrl/⌘+B)"><b>B</b></button>
-      <button data-cmd="italic" title="기울임 (Ctrl/⌘+I)"><i>I</i></button>
-      <button data-cmd="underline" title="밑줄 (Ctrl/⌘+U)"><u>U</u></button>
-      <button data-cmd="strikeThrough" title="취소선"><s>S</s></button>
-      <button data-cmd="hiliteColor" title="형광펜"><span class="hl">가</span></button>
-      <button data-cmd="code" data-only="md" title="코드">&lt;/&gt;</button>
-      <button data-cmd="link" data-only="md" title="링크">🔗</button>
+      <button data-cmd="heading" data-only="md" title="제목 (#)" aria-label="제목">H</button>
+      <button data-cmd="bold" title="굵게 (Ctrl/⌘+B)" aria-label="굵게"><b>B</b></button>
+      <button data-cmd="italic" title="기울임 (Ctrl/⌘+I)" aria-label="기울임"><i>I</i></button>
+      <button data-cmd="underline" title="밑줄 (Ctrl/⌘+U)" aria-label="밑줄"><u>U</u></button>
+      <button data-cmd="strikeThrough" title="취소선" aria-label="취소선"><s>S</s></button>
+      <button data-cmd="hiliteColor" title="형광펜" aria-label="형광펜"><span class="hl">가</span></button>
+      <button data-cmd="code" data-only="md" title="코드" aria-label="코드"><svg class="i" aria-hidden="true"><use href="#i-code"></use></svg></button>
+      <button data-cmd="link" data-only="md" title="링크" aria-label="링크"><svg class="i" aria-hidden="true"><use href="#i-link"></use></svg></button>
       <span class="tb-sep"></span>
-      <button data-cmd="checklist" title="체크리스트">☑</button>
-      <button data-cmd="insertUnorderedList" title="글머리 목록">•≡</button>
-      <button data-cmd="insertOrderedList" title="번호 목록">1≡</button>
-      <button data-cmd="insertHorizontalRule" title="구분선">—</button>
-      <button data-cmd="image" title="이미지 넣기 (붙여넣기·끌어놓기도 돼요)">🖼</button>
-      <button data-cmd="removeFormat" title="서식 지우기">⌫</button>
-      <span class="spacer"></span>
-      <div class="seg small" id="md-view" data-only="md">
-        <button type="button" data-v="edit" title="편집만">편집</button>
-        <button type="button" data-v="split" title="나란히">나란히</button>
-        <button type="button" data-v="preview" title="미리보기만">보기</button>
-      </div>
+      <button data-cmd="checklist" title="체크리스트" aria-label="체크리스트"><svg class="i" aria-hidden="true"><use href="#i-todo"></use></svg></button>
+      <button data-cmd="insertUnorderedList" title="글머리 목록" aria-label="글머리 목록"><svg class="i" aria-hidden="true"><use href="#i-ul"></use></svg></button>
+      <button data-cmd="insertOrderedList" title="번호 목록" aria-label="번호 목록"><svg class="i" aria-hidden="true"><use href="#i-ol"></use></svg></button>
+      <button data-cmd="insertHorizontalRule" title="구분선" aria-label="구분선"><svg class="i" aria-hidden="true"><use href="#i-hr"></use></svg></button>
+      <button data-cmd="image" title="이미지 넣기 (붙여넣기·끌어놓기도 돼요)" aria-label="이미지 넣기"><svg class="i" aria-hidden="true"><use href="#i-image"></use></svg></button>
+      <button data-cmd="removeFormat" title="서식 지우기" aria-label="서식 지우기"><svg class="i" aria-hidden="true"><use href="#i-eraser"></use></svg></button>
       <input type="file" id="img-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
     </div>
 
@@ -175,8 +204,8 @@
 <dialog id="history-dlg" class="wide">
   <div class="dlg-body">
     <div class="dlg-head"><h2>버전 기록</h2><span class="muted" id="history-sub"></span><span class="spacer"></span>
-      <button class="icon-btn" data-close title="닫기">✕</button></div>
-    <p class="hint">10분 간격으로 자동 저장되고, 동기화로 바뀌기 직전·복원 직전에도 남겨요. (이 컴퓨터에만 보관)</p>
+      <button class="icon-btn" data-close title="닫기" aria-label="닫기"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button></div>
+    <p class="hint">10분 간격으로 자동 저장되고, 동기화로 바뀌기 직전·복원 직전에도 남겨요. (이 기기에만 보관)</p>
     <div class="split-pane">
       <ul id="history-list" class="nav-list scroll"></ul>
       <div id="history-preview" class="doc preview-pane"></div>
@@ -186,21 +215,20 @@
 </dialog>
 
 <!-- ============ 휴지통 ============ -->
-<dialog id="trash-dlg" class="wide">
+<dialog id="trash-dlg">
   <div class="dlg-body">
     <div class="dlg-head"><h2>휴지통</h2><span class="spacer"></span>
-      <button class="icon-btn" data-close title="닫기">✕</button></div>
+      <button class="icon-btn" data-close title="닫기" aria-label="닫기"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button></div>
     <p class="hint">지운 메모, 내용을 모두 지운 날짜 메모, 다른 기기에서 지워진 메모가 30일간 보관돼요.</p>
     <ul id="trash-list" class="trash-list"></ul>
     <div class="dialog-actions"><button class="ghost-btn danger" id="trash-empty">휴지통 비우기</button></div>
   </div>
 </dialog>
 
-<!-- ============ 설정 ============ -->
 <!-- ============ 반복 할 일 ============ -->
 <dialog id="recur-dlg">
   <div class="dlg-body">
-    <div class="dlg-head"><h2>반복 할 일</h2><span class="spacer"></span><button class="icon-btn" data-close title="닫기">✕</button></div>
+    <div class="dlg-head"><h2>반복 할 일</h2><span class="spacer"></span><button class="icon-btn" data-close title="닫기" aria-label="닫기"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button></div>
     <p class="hint">정한 날이 되면 그 날의 할 일에 자동으로 들어가요. 하루치만 지우면 그 날만 빠지고, 안 끝내도 다음 날로 넘어가지 않아요.</p>
     <ul id="recur-list" class="recur-list"></ul>
     <div class="recur-form">
@@ -216,7 +244,7 @@
           <button type="button" data-v="1">월</button><button type="button" data-v="2">화</button><button type="button" data-v="3">수</button><button type="button" data-v="4">목</button><button type="button" data-v="5">금</button><button type="button" data-v="6">토</button><button type="button" data-v="0">일</button>
         </div>
         <label id="recur-dom-wrap" class="check"><input id="recur-dom" type="number" min="1" max="31" /> 일</label>
-        <label class="check" title="이 시간에 알림">⏰ <input id="recur-time" type="time" /></label>
+        <label class="check" title="이 시간에 알림"><svg class="i" aria-hidden="true"><use href="#i-clock"></use></svg> <input id="recur-time" type="time" /></label>
         <span class="spacer"></span>
         <button id="recur-add" class="primary-btn" type="button">추가</button>
       </div>
@@ -227,7 +255,7 @@
 <!-- ============ 업데이트 설치: 관리자(sudo) 비밀번호 (리눅스, 비밀번호 창 프로그램이 없는 환경) ============ -->
 <dialog id="sudo-dlg">
   <form class="dlg-body" id="sudo-form" method="dialog">
-    <div class="dlg-head"><h2>관리자 비밀번호</h2><span class="spacer"></span><button class="icon-btn" type="button" data-close title="닫기">✕</button></div>
+    <div class="dlg-head"><h2>관리자 비밀번호</h2><span class="spacer"></span><button class="icon-btn" type="button" data-close title="닫기" aria-label="닫기"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button></div>
     <p class="hint">새 버전을 설치하려면 이 컴퓨터의 관리자(sudo) 비밀번호가 필요해요. 시스템 비밀번호 창을 띄울 수 없어서 여기서 물어봐요. 비밀번호는 설치에만 쓰고 저장하지 않아요.</p>
     <input id="sudo-pw" type="password" autocomplete="off" placeholder="로그인 비밀번호" />
     <p class="hint err" id="sudo-err" hidden>비밀번호가 맞지 않아요. 다시 입력해 주세요.</p>
@@ -238,7 +266,7 @@
 <!-- ============ 링크 공유 (클라우드 구독자) ============ -->
 <dialog id="share-dlg">
   <div class="dlg-body">
-    <div class="dlg-head"><h2>링크로 공유</h2><span class="spacer"></span><button class="icon-btn" type="button" data-close title="닫기">✕</button></div>
+    <div class="dlg-head"><h2>링크로 공유</h2><span class="spacer"></span><button class="icon-btn" type="button" data-close title="닫기" aria-label="닫기"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button></div>
     <p class="share-note-title" id="share-title"></p>
 
     <div id="share-off">
@@ -284,12 +312,12 @@
 <dialog id="range-dlg" class="wide">
   <div class="dlg-body">
     <div class="dlg-head">
-      <button class="icon-btn" id="range-prev" title="이전">‹</button>
+      <button class="icon-btn" id="range-prev" title="이전" aria-label="이전"><svg class="i" aria-hidden="true"><use href="#i-left"></use></svg></button>
       <h2 id="range-title"></h2>
-      <button class="icon-btn" id="range-next" title="다음">›</button>
+      <button class="icon-btn" id="range-next" title="다음" aria-label="다음"><svg class="i" aria-hidden="true"><use href="#i-right"></use></svg></button>
       <div class="seg small" id="range-mode"><button type="button" data-v="week">한 주</button><button type="button" data-v="month">한 달</button></div>
       <span class="spacer"></span>
-      <button class="icon-btn" data-close title="닫기">✕</button>
+      <button class="icon-btn" data-close title="닫기" aria-label="닫기"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button>
     </div>
     <div id="range-body" class="range-body"></div>
   </div>
@@ -298,7 +326,7 @@
 <!-- ============ Daily Memo 클라우드 ============ -->
 <dialog id="cloud-dlg">
   <div class="dlg-body">
-    <div class="dlg-head"><h2 id="cl-title">Daily Memo 클라우드</h2><span class="spacer"></span><button class="icon-btn" id="cl-x" title="닫기">✕</button></div>
+    <div class="dlg-head"><h2 id="cl-title">Daily Memo 클라우드</h2><span class="spacer"></span><button class="icon-btn" id="cl-x" title="닫기" aria-label="닫기"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button></div>
 
     <div id="cl-auth">
       <p class="hint">여러 기기에서 메모와 할 일이 바로바로 맞춰지고, 같은 메모를 동시에 고쳐도 글자 단위로 합쳐져요.
@@ -369,18 +397,26 @@
 </dialog>
 
 <!-- ============ 설정 ============ -->
-<dialog id="settings">
+<dialog id="settings" aria-labelledby="set-title">
   <form method="dialog" id="settings-form">
-    <h2>설정</h2>
+    <h2 id="set-title">설정</h2>
+    <div id="set-tabs" role="tablist" aria-label="설정 구역">
+      <button type="button" role="tab" data-tab="look">화면·편집</button>
+      <button type="button" role="tab" data-tab="todo">할 일·알림</button>
+      <button type="button" role="tab" data-tab="sync">클라우드·동기화</button>
+      <button type="button" role="tab" data-tab="store">저장·백업</button>
+      <button type="button" role="tab" data-tab="app">잠금·업데이트</button>
+    </div>
+    <div id="set-body">
 
-    <fieldset>
-      <legend>화면 · 편집</legend>
+    <fieldset data-tab="look">
+      <legend>화면과 편집</legend>
       <div class="field">
         <label>테마</label>
         <div class="seg" id="set-theme">
-          <button type="button" data-v="light">화이트</button>
-          <button type="button" data-v="dark">다크</button>
-          <button type="button" data-v="system">시스템</button>
+          <button type="button" data-v="light">밝게</button>
+          <button type="button" data-v="dark">어둡게</button>
+          <button type="button" data-v="system">시스템 따라</button>
         </div>
       </div>
       <div class="field">
@@ -407,8 +443,8 @@
       </div>
     </fieldset>
 
-    <fieldset>
-      <legend>할 일 · 빠른 메모</legend>
+    <fieldset data-tab="todo">
+      <legend>할 일과 빠른 메모</legend>
       <div class="field">
         <label>할 일 넘기기</label>
         <label class="check"><input type="checkbox" id="set-carry" /> 안 끝낸 할 일을 다음 날로 넘기기</label>
@@ -430,7 +466,7 @@
       </div>
     </fieldset>
 
-    <fieldset>
+    <fieldset data-tab="store">
       <legend>저장 위치</legend>
       <div class="field">
         <label>로컬 폴더</label>
@@ -440,20 +476,20 @@
           <button type="button" class="ghost-btn" id="set-datadir-open">열기</button>
         </div>
       </div>
-      <p class="hint">메모는 항상 이 컴퓨터에 먼저 저장됩니다. 아래 동기화를 켜면 외부 저장소에도 복사됩니다.</p>
+      <p class="hint">메모는 항상 이 기기에 먼저 저장돼요. 다른 기기에서도 보려면 "클라우드·동기화"를 켜세요.</p>
       <div class="row">
-        <button type="button" class="ghost-btn" id="set-export-all">모든 메모 Markdown으로 내보내기</button>
+        <button type="button" class="ghost-btn" id="set-export-all">모든 메모를 마크다운 파일로 내보내기</button>
       </div>
     </fieldset>
 
-    <fieldset id="cloud-sec">
+    <fieldset id="cloud-sec" data-tab="sync">
       <legend>Daily Memo 클라우드 <span class="cl-badge">실시간</span></legend>
       <p class="hint">여러 기기에서 바로바로 맞춰지는 유료 동기화예요. 메모는 이 기기에서 암호화되어 서버도 내용을 볼 수 없어요.</p>
       <div class="row"><span id="cloud-summary" class="cloud-summary">사용 안 함</span><span class="spacer"></span><button type="button" class="ghost-btn" id="set-cloud-open">로그인 / 가입</button></div>
     </fieldset>
 
-    <fieldset>
-      <legend>외부 저장소 동기화</legend>
+    <fieldset data-tab="sync">
+      <legend>내 저장소로 동기화 (폴더 · NAS)</legend>
       <p class="hint" id="sync-cloud-note" hidden>Daily Memo 클라우드를 쓰는 동안에는 외부 저장소 동기화가 꺼져요 (둘을 함께 쓰면 서로 덮어쓸 수 있어요).</p>
       <div class="field">
         <label for="set-sync-on">동기화 사용</label>
@@ -493,7 +529,7 @@
         </div>
         <div id="enc-opts">
           <div class="field"><label for="set-enc-pass">암호화 비밀번호</label><input id="set-enc-pass" type="password" autocomplete="off" /></div>
-          <p class="hint">모든 기기에서 <b>같은 비밀번호</b>를 써야 해요. 잊어버리면 외부 저장소의 메모는 복구할 수 없어요 (이 컴퓨터의 메모는 그대로).<br />파일 이름(날짜)은 암호화되지 않아요.</p>
+          <p class="hint">모든 기기에서 <b>같은 비밀번호</b>를 써야 해요. 잊어버리면 외부 저장소의 메모는 복구할 수 없어요 (이 기기의 메모는 그대로).<br />파일 이름(날짜)은 암호화되지 않아요.</p>
         </div>
 
         <div class="field">
@@ -512,7 +548,7 @@
       </div>
     </fieldset>
 
-    <fieldset>
+    <fieldset data-tab="look">
       <legend>일일 메모 양식</legend>
       <div class="field">
         <label>사용</label>
@@ -530,7 +566,7 @@
       </div>
     </fieldset>
 
-    <fieldset>
+    <fieldset data-tab="store">
       <legend>자동 백업</legend>
       <div class="field">
         <label>사용</label>
@@ -565,7 +601,7 @@
       </div>
     </fieldset>
 
-    <fieldset>
+    <fieldset data-tab="app">
       <legend>앱 잠금</legend>
       <div class="field">
         <label>사용</label>
@@ -597,7 +633,7 @@
       </div>
     </fieldset>
 
-    <fieldset>
+    <fieldset data-tab="app">
       <legend>업데이트</legend>
       <div class="field">
         <label>자동 확인</label>
@@ -613,11 +649,39 @@
       </div>
     </fieldset>
 
+    </div>
     <div class="dialog-actions">
-      <button value="cancel" class="ghost-btn">취소</button>
+      <p id="set-msg" role="alert"></p>
+      <button value="cancel" class="ghost-btn" formnovalidate>취소</button>
       <button value="save" id="settings-save" class="primary-btn">저장</button>
     </div>
   </form>
+</dialog>
+
+<!-- ============ 도움말 ============ -->
+<dialog id="help-dlg" class="wide" aria-labelledby="help-title">
+  <div class="dlg-body">
+    <div class="dlg-head"><h2 id="help-title">이렇게 쓰면 편해요</h2><span class="spacer"></span><button class="icon-btn" type="button" data-close title="닫기" aria-label="닫기"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button></div>
+    <div class="help-cols">
+      <dl class="help-tips">
+        <dt>쓰면 바로 저장돼요</dt><dd>저장 단추가 없어요. 이전 내용은 <b>기록</b>에서, 지운 메모는 <b>휴지통</b>에서 30일 동안 되찾을 수 있어요.</dd>
+        <dt>할 일에 시간을 붙이면 알려 줘요</dt><dd><code>15:00 회의</code>처럼 적으세요. 안 끝낸 할 일은 다음 날로 넘어가요. 글자를 누르면 고칠 수 있어요.</dd>
+        <dt><code>#태그</code>로 모으기</dt><dd>메모 어디에든 <code>#업무</code>처럼 적으면 왼쪽 태그 목록에 생기고, 누르면 그 메모만 모아 보여 줘요.</dd>
+        <dt><code>[[메모 이름]]</code>으로 잇기</dt><dd>다른 메모로 가는 링크가 돼요. 날짜도 돼요: <code>[[2026-01-01]]</code>. 서식 메모에서는 <kbd data-mod>Ctrl</kbd>을 누른 채 클릭하세요.</dd>
+        <dt>서식과 마크다운</dt><dd>단추로 꾸미려면 서식, 기호로 빠르게 쓰려면 마크다운. 메모마다 고를 수 있고 언제든 바꿀 수 있어요.</dd>
+      </dl>
+      <dl class="help-keys">
+        <div id="help-quick-row"><dt><kbd id="help-quick"></kbd></dt><dd>빠른 메모 (다른 앱에서도)</dd></div>
+        <div><dt><kbd data-mod>Ctrl</kbd> <kbd>D</kbd></dt><dd>오늘 메모</dd></div>
+        <div><dt><kbd data-alt>Alt</kbd> <kbd>←</kbd> <kbd>→</kbd></dt><dd>이전 날, 다음 날</dd></div>
+        <div><dt><kbd data-mod>Ctrl</kbd> <kbd>F</kbd></dt><dd>메모 검색</dd></div>
+        <div><dt><kbd data-mod>Ctrl</kbd> <kbd>B</kbd> <kbd>I</kbd> <kbd>U</kbd></dt><dd>굵게, 기울임, 밑줄</dd></div>
+        <div><dt><kbd data-mod>Ctrl</kbd> <kbd>Z</kbd></dt><dd>되돌리기</dd></div>
+        <div><dt><kbd data-mod>Ctrl</kbd> <kbd>,</kbd></dt><dd>설정</dd></div>
+        <div><dt><kbd>F1</kbd></dt><dd>이 도움말</dd></div>
+      </dl>
+    </div>
+  </div>
 </dialog>
 
 <!-- ============ 잠금 화면 ============ -->
@@ -625,14 +689,14 @@
   <div id="lock-box" class="lock-box">
     <span class="brand-mark big"></span>
     <h2>Daily Memo</h2>
-    <p class="hint">잠겨 있어요. PIN 을 입력하세요</p>
-    <input id="lock-pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off" />
+    <p class="hint">PIN 을 입력하면 열려요</p>
+    <input id="lock-pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off" aria-label="PIN" />
     <button id="lock-go" class="primary-btn" type="button">열기</button>
     <div id="lock-msg" class="hint err"></div>
   </div>
 </div>
 
-<div id="toast" role="status"></div>
+<div id="toast" role="status" popover="manual"></div>
 <script src="vendor/marked.umd.js"></script>
 <script src="js/util.js"></script>
 <script src="js/markdown.js"></script>

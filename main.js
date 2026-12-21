@@ -7,7 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { Store } = require('./lib/store');
+const { Store, writeAtomic } = require('./lib/store');
 const { syncOnce, testConnection, detectCloudFolders } = require('./lib/sync');
 const { runBackup } = require('./lib/backup');
 const { CloudSync, auth: cloudAuth } = require('./lib/cloud');
@@ -70,11 +70,20 @@ function publicSettings(s) {
 }
 
 // ---------------------------------------------------------------- 설정
+// 이번 실행에서 OS 보안 저장소가 잠겨 있어 풀지 못한 값. 지우지 않고 그대로 두었다가 다시 저장한다
+// (리눅스 키링이 늦게 뜨는 경우 등 — 지워 버리면 다음 실행부터 로그아웃된 것처럼 된다)
+const lockedSecrets = {};
 function loadSettings() {
   let s = {};
   try {
     s = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
-  } catch {}
+  } catch {
+    // 파일이 깨졌으면 원본을 남겨 두고 기본값으로 시작한다
+    try {
+      if (fs.existsSync(SETTINGS_FILE)) fs.copyFileSync(SETTINGS_FILE, `${SETTINGS_FILE}.broken-${Date.now()}`);
+    } catch {}
+  }
+  for (const k of Object.keys(lockedSecrets)) delete lockedSecrets[k];
   const ss = s.sync || {};
   const merged = {
     ...DEFAULT_SETTINGS,
@@ -94,10 +103,14 @@ function loadSettings() {
     if (enc) {
       try {
         merged.cloud[key] = safeStorage.decryptString(Buffer.from(enc, 'base64'));
-      } catch {}
+      } catch {
+        lockedSecrets['cloud.' + key] = enc;
+      }
     }
   }
-  if (merged.cloud.enabled && !(merged.cloud.token && merged.cloud.vault)) merged.cloud.enabled = false;
+  // 로그인 정보가 없으면 끈다. 풀지 못했을 뿐이면 켜 둔 채로 두고 연결만 하지 않는다 (startCloud)
+  const cloudLocked = lockedSecrets['cloud.token'] || lockedSecrets['cloud.vault'];
+  if (merged.cloud.enabled && !cloudLocked && !(merged.cloud.token && merged.cloud.vault)) merged.cloud.enabled = false;
   for (const [grp, key] of SECRETS) {
     const o = merged.sync[grp];
     if (o[key + 'Enc']) {
@@ -105,6 +118,7 @@ function loadSettings() {
         o[key] = safeStorage.decryptString(Buffer.from(o[key + 'Enc'], 'base64'));
       } catch {
         o[key] = '';
+        lockedSecrets[`${grp}.${key}`] = o[key + 'Enc'];
       }
       delete o[key + 'Enc'];
     }
@@ -118,7 +132,12 @@ function saveSettings(s) {
   for (const key of CLOUD_SECRETS) {
     const v = copy.cloud[key];
     delete copy.cloud[key];
-    if (v && safeStorage.isEncryptionAvailable()) copy.cloud[key + 'Enc'] = safeStorage.encryptString(v).toString('base64');
+    if (!v && lockedSecrets['cloud.' + key]) copy.cloud[key + 'Enc'] = lockedSecrets['cloud.' + key];
+    else if (v && safeStorage.isEncryptionAvailable()) copy.cloud[key + 'Enc'] = safeStorage.encryptString(v).toString('base64');
+  }
+  for (const [grp, key] of SECRETS) {
+    const kept = lockedSecrets[`${grp}.${key}`];
+    if (kept && !copy.sync[grp][key]) copy.sync[grp][key + 'Enc'] = kept;
   }
   if (safeStorage.isEncryptionAvailable()) {
     for (const [grp, key] of SECRETS) {
@@ -130,7 +149,42 @@ function saveSettings(s) {
     }
   }
   fs.mkdirSync(USER_DIR, { recursive: true });
-  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(copy, null, 2));
+  writeAtomic(SETTINGS_FILE, JSON.stringify(copy, null, 2));
+}
+
+function checkWritable(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const probe = path.join(dir, `.write-test-${process.pid}`);
+  fs.writeFileSync(probe, '');
+  fs.rmSync(probe, { force: true });
+}
+
+// 저장 폴더를 열지 못하면(외장 드라이브가 빠짐, 권한 없음) 까만 오류 창 대신 어떻게 할지 묻는다
+function openStore() {
+  for (;;) {
+    try {
+      return new Store(settings.dataDir);
+    } catch (e) {
+      const pick = dialog.showMessageBoxSync({
+        type: 'warning',
+        title: 'Daily Memo',
+        message: '메모 저장 폴더를 열 수 없어요',
+        detail: `${settings.dataDir}\n\n외장 드라이브나 네트워크 폴더라면 연결한 뒤 다시 시도해 주세요. 메모가 지워진 것은 아니에요.\n(${e.code || e.message})`,
+        buttons: ['다시 시도', '다른 폴더 고르기', '종료'],
+        defaultId: 0,
+        cancelId: 2,
+        noLink: true,
+      });
+      if (pick === 2) return null;
+      if (pick === 1) {
+        const dir = (dialog.showOpenDialogSync({ title: '메모 저장 폴더', properties: ['openDirectory', 'createDirectory'] }) || [])[0];
+        if (dir) {
+          settings.dataDir = dir;
+          saveSettings(settings);
+        }
+      }
+    }
+  }
 }
 
 let settings;
@@ -255,7 +309,10 @@ function sendCloudStatus(s) {
 function startCloud() {
   stopCloud();
   const c = settings.cloud;
-  if (!c.enabled || !c.token || !c.vault) return sendCloudStatus({ state: 'off' });
+  if (c.enabled && !(c.token && c.vault)) {
+    return sendCloudStatus({ state: 'loggedout', error: '저장해 둔 로그인 정보를 컴퓨터의 보안 저장소(키링)에서 읽지 못했어요. 앱을 껐다 켜거나, 설정 → Daily Memo 클라우드에서 다시 로그인해 주세요. 메모는 이 기기에 그대로 있어요.' });
+  }
+  if (!c.enabled) return sendCloudStatus({ state: 'off' });
   cloud = new CloudSync({
     store,
     baseDir: CLOUD_DIR,
@@ -284,7 +341,11 @@ function stopCloud({ wipe = false } = {}) {
 }
 const cloudAccount = () => ({ ...settings.cloud, vaultKey: settings.cloud.vault ? Buffer.from(settings.cloud.vault, 'base64') : null });
 // 로그인/가입/복구 성공 → 저장하고 연결 (파일 동기화는 끈다: 둘을 같이 쓰면 서로 덮어씀)
+const forgetLockedCloud = () => {
+  for (const key of CLOUD_SECRETS) delete lockedSecrets['cloud.' + key];
+};
 function useCloudAccount(r) {
+  forgetLockedCloud();
   settings.cloud = { enabled: true, server: r.server, email: r.email, token: r.token, vault: r.vaultKey.toString('base64') };
   if (settings.sync.enabled) settings.sync.enabled = false;
   saveSettings(settings);
@@ -295,6 +356,7 @@ function useCloudAccount(r) {
 }
 function cloudSignedOut() {
   stopCloud({ wipe: true });
+  forgetLockedCloud();
   settings.cloud = { ...DEFAULT_SETTINGS.cloud, server: settings.cloud.server, email: settings.cloud.email };
   saveSettings(settings);
   sendCloudStatus({ state: 'off' });
@@ -648,6 +710,7 @@ async function installUpdate(password) {
 }
 
 // ---------------------------------------------------------------- 창
+const APP_URL = pathToFileURL(path.join(__dirname, 'src', 'index.html')).href;
 function createWindow() {
   win = new BrowserWindow({
     width: 1280,
@@ -683,7 +746,8 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
-    if (!url.startsWith('file:')) {
+    // 앱 화면을 새로 불러오는 것만 허용 (끌어놓은 파일이나 메모 안 file: 링크로 화면이 바뀌지 않게)
+    if (url.split(/[?#]/)[0] !== APP_URL) {
       e.preventDefault();
       if (/^https?:/.test(url)) shell.openExternal(url);
     }
@@ -692,7 +756,7 @@ function createWindow() {
   win.on('close', (e) => {
     if (!quitting && settings.closeToTray && tray) {
       e.preventDefault();
-      requestFlush().then(() => win.hide());
+      requestFlush().then(() => win && !win.isDestroyed() && win.hide());
     }
   });
   win.on('closed', () => (win = null));
@@ -768,7 +832,7 @@ function registerShortcut() {
       return { ok: true };
     }
   } catch {}
-  return { ok: false, error: `단축키 ${acc} 를 등록할 수 없습니다 (다른 프로그램이 사용 중일 수 있어요)` };
+  return { ok: false, error: `빠른 메모 단축키(${acc.replace('CommandOrControl', process.platform === 'darwin' ? '⌘' : 'Ctrl')})를 다른 프로그램이 쓰고 있어요. 설정 → 할 일·알림에서 바꿀 수 있어요` };
 }
 
 // ---------------------------------------------------------------- 트레이
@@ -941,6 +1005,14 @@ function registerIpc() {
     if (patch.lock) patch.lock = { ...settings.lock, idleMin: Number(patch.lock.idleMin) || 0 };
     if (patch.backup) patch.backup = { ...settings.backup, ...patch.backup, last: settings.backup.last };
     const prevDir = settings.dataDir;
+    // 새 저장 폴더를 쓸 수 없으면 (권한 없음, 빠진 드라이브) 아무것도 바꾸지 않는다
+    if (patch.dataDir && patch.dataDir !== prevDir) {
+      try {
+        checkWritable(patch.dataDir);
+      } catch (e) {
+        return { ...publicSettings(settings), error: `저장 폴더를 쓸 수 없어요: ${patch.dataDir} (${e.code || e.message}). 다른 폴더를 골라 주세요.` };
+      }
+    }
     const prevSync = JSON.stringify(settings.sync);
     const wasSyncOn = settings.sync.enabled;
     const prevShortcut = settings.quickShortcut;
@@ -996,7 +1068,7 @@ function registerIpc() {
   ipcMain.handle('pinned:delete', changed((_e, id) => store.deletePinned(id)));
 
   ipcMain.handle('todos:get', () => store.readTodos());
-  ipcMain.handle('todos:set', changed((_e, todos) => store.writeTodos(todos)));
+  ipcMain.handle('todos:set', changed((_e, todos, base) => store.writeTodos(todos, { base })));
   // 그 날의 반복 할 일을 만들어 넣고 전체 할 일을 돌려준다
   ipcMain.handle('todos:ensure', (_e, date) => {
     const todos = store.readTodos();
@@ -1093,7 +1165,11 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     settings = loadSettings();
-    store = new Store(settings.dataDir);
+    store = openStore();
+    if (!store) {
+      finalDone = true;
+      return app.exit(0);
+    }
 
     protocol.handle('memo', (req) => {
       const u = new URL(req.url);

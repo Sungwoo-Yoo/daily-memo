@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld('api', {
     sessions: inv('cloud:sessions'),
     billing: inv('cloud:billing'),
     subscribe: inv('cloud:subscribe'),
+    admin: inv('cloud:admin'),
     revoke: inv('cloud:revoke'),
     remove: inv('cloud:delete'),
     reconnect: inv('cloud:reconnect'),

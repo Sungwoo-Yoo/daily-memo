@@ -301,6 +301,10 @@ function cloudSignedOut() {
   return publicSettings(settings);
 }
 const oauthPending = new Map(); // 소셜 로그인 진행 중: id -> { server, secret, ticket, kdf, account }
+const needCloud = () => {
+  if (!cloud) throw new Error('Daily Memo 클라우드에 로그인해야 공유할 수 있어요.');
+  return cloud;
+};
 const cloudCall = (fn) => async (...a) => {
   try {
     return { ok: true, ...(await fn(...a)) };
@@ -671,6 +675,12 @@ export const api = {
         }
       }))(...a);
     },
+    // 링크 공유 (구독자 전용) — lib/cloud.js 의 CloudSync 가 암호화 · 올리기
+    shares: call(cloudCall(async () => ({ shares: await needCloud().shares() }))),
+    share: call(cloudCall(async (arg) => ({ share: await needCloud().share(arg) }))),
+    shareUpdate: call(cloudCall(async (arg) => ({ share: await needCloud().shareUpdate(arg) }))),
+    shareExpiry: call(cloudCall(async ({ id, expires }) => ({ share: await needCloud().shareExpiry(id, expires) }))),
+    unshare: call(cloudCall(async (id) => (await needCloud().unshare(id), {}))),
     revoke: call(cloudCall(async (id) => (await cloudAuth.revoke(cloudAccount(), id), {}))),
     remove: call(cloudCall(async ({ password }) => {
       await cloudAuth.deleteAccount({ ...cloudAccount(), password });

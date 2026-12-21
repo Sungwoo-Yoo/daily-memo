@@ -96,6 +96,7 @@
       <div class="note-actions">
         <button class="fmt-badge" id="btn-format" title="이 메모의 형식 바꾸기 (서식 ↔ 마크다운)"></button>
         <button class="ghost-btn" id="btn-range" title="한 주·한 달 메모를 이어서 보기">모아보기</button>
+        <button class="ghost-btn share-btn" id="btn-share" title="이 메모를 링크로 공유" hidden>공유</button>
         <button class="ghost-btn" id="btn-history" title="이전 버전 보기/복원">기록</button>
         <div class="menu-wrap">
           <button class="ghost-btn" id="btn-export" title="이 메모 내보내기">내보내기 ▾</button>
@@ -227,6 +228,51 @@
     <p class="hint err" id="sudo-err" hidden>비밀번호가 맞지 않아요. 다시 입력해 주세요.</p>
     <div class="row"><span class="spacer"></span><button class="ghost-btn" type="button" data-close>취소</button><button class="primary-btn" id="sudo-go" type="submit">설치</button></div>
   </form>
+</dialog>
+
+<!-- ============ 링크 공유 (클라우드 구독자) ============ -->
+<dialog id="share-dlg">
+  <div class="dlg-body">
+    <div class="dlg-head"><h2>링크로 공유</h2><span class="spacer"></span><button class="icon-btn" type="button" data-close title="닫기">✕</button></div>
+    <p class="share-note-title" id="share-title"></p>
+
+    <div id="share-off">
+      <p class="hint">링크를 아는 사람은 로그인 없이 이 메모를 볼 수 있어요 (읽기만). 메모를 고치면 공유 페이지도 몇 초 뒤 함께 바뀌어요.
+        메모는 링크 안의 열쇠로만 풀리게 암호화되어, Daily Memo 서버도 내용을 볼 수 없어요.</p>
+      <div class="row">
+        <label class="check" for="share-expiry">공유 기간</label>
+        <select id="share-expiry">
+          <option value="7">7일</option>
+          <option value="30" selected>30일</option>
+          <option value="none">기한 없음</option>
+        </select>
+        <span class="spacer"></span>
+        <button class="primary-btn" id="share-go" type="button">링크 만들기</button>
+      </div>
+    </div>
+
+    <div id="share-on" hidden>
+      <div class="share-link-row">
+        <input id="share-link" readonly aria-label="공유 링크" />
+        <button class="primary-btn" id="share-copy" type="button">복사</button>
+      </div>
+      <p class="hint" id="share-info"></p>
+      <p class="hint">메모를 고치면 이 링크의 내용도 몇 초 뒤 바뀌어요. 링크를 아는 사람은 누구나 볼 수 있으니, 원치 않으면 공유를 끊으세요.</p>
+      <div class="row">
+        <span id="share-expiry-now"></span>
+        <select id="share-expiry2" aria-label="공유 기간 바꾸기">
+          <option value="" selected disabled>기간 바꾸기</option>
+          <option value="7">지금부터 7일</option>
+          <option value="30">지금부터 30일</option>
+          <option value="none">기한 없음</option>
+        </select>
+        <span class="spacer"></span>
+        <button class="ghost-btn" id="share-open" type="button">열어 보기</button>
+        <button class="ghost-btn danger" id="share-stop" type="button">공유 끊기</button>
+      </div>
+    </div>
+    <p class="cl-msg" id="share-msg" role="status"></p>
+  </div>
 </dialog>
 
 <!-- ============ 모아보기 ============ -->
@@ -588,6 +634,7 @@
 <script src="js/recur.js"></script>
 <script src="js/extras.js"></script>
 <script src="js/cloud-ui.js"></script>
+<script src="js/share.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

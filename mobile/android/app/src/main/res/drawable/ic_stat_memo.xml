@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 알림 표시줄 아이콘 (흰색 한 가지 색: 안드로이드가 색을 입힌다) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M6,2h9l5,5v13a2,2 0,0 1,-2 2H6a2,2 0,0 1,-2 -2V4a2,2 0,0 1,2 -2zM8,10v1.6h8V10H8zM8,13.5v1.6h8v-1.6H8zM8,17v1.6h5V17H8z"/>
+</vector>

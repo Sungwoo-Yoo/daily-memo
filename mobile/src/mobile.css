@@ -19,7 +19,7 @@ body.is-mobile { -webkit-tap-highlight-color: transparent; }
 body.is-mobile .menu-wrap:has(#btn-export),
 body.is-mobile .field:has(#set-shortcut),
 body.is-mobile .field:has(#set-tray),
-body.is-mobile .field:has(#set-alarms),
+body.is-web .field:has(#set-alarms),
 body.is-mobile .field:has(#set-datadir),
 body.is-mobile .row:has(#set-export-all),
 body.is-mobile .field:has(#set-sync-type),

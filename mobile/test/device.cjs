@@ -103,6 +103,36 @@ const ok = (c, m) => {
   const r2 = await page2.evaluate(() => window.__dm.syncHistory[0]);
   ok(r2 && !r2.error && r2.pushed === 0 && r2.pulled === 0, '다시 켠 뒤 동기화: 바뀐 것 없음 ' + JSON.stringify(r2 && { pushed: r2.pushed, pulled: r2.pulled, error: r2.error }));
 
+  step('할 일 알림');
+  // 알림 · 정확한 알람 권한은 사람이 누르는 대신 미리 허용해 둔다
+  await device.shell('pm grant com.dailymemo.app android.permission.POST_NOTIFICATIONS').catch(() => {});
+  await device.shell('appops set com.dailymemo.app SCHEDULE_EXACT_ALARM allow').catch(() => {});
+  const al = await page2.evaluate(async () => {
+    const pad = (n) => String(n).padStart(2, '0');
+    const d = new Date(Date.now() + 120000); // 2분 뒤 (분 단위라 1~2분 뒤에 울림)
+    const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const r = await window.api.todos.get();
+    const todos = [...(r.ok === false ? [] : r), { id: 'alarm-test', text: '에뮬레이터 알림 시험', time, date, done: false, created: Date.now() }];
+    await window.api.todos.set(todos);
+    await window.api.settings.set({ alarms: true });
+    await new Promise((res) => setTimeout(res, 3000));
+    const s = await window.api.settings.get();
+    return { time, alarms: s.alarms };
+  }).catch((e) => ({ error: e.message }));
+  const alarmDump = (await device.shell('dumpsys alarm').catch(() => '')).toString();
+  ok(al.alarms === true && alarmDump.includes('com.dailymemo.app'), '할 일 알림 예약 ' + JSON.stringify(al));
+  // 앱을 내려도 그 시간에 알림이 뜨는지
+  await device.shell('input keyevent KEYCODE_HOME');
+  let shown = false;
+  for (let i = 0; i < 30 && !shown; i++) {
+    await new Promise((r) => setTimeout(r, 6000));
+    shown = (await device.shell('dumpsys notification --noredact').catch(() => '')).toString().includes('에뮬레이터 알림 시험');
+  }
+  ok(shown, '앱을 내려도 시간에 알림이 뜸');
+  await device.shell('am start -n com.dailymemo.app/.MainActivity');
+  await page2.waitForTimeout(3000);
+
   step('마무리');
   // 서랍 메뉴를 연 화면: 위(로고)·아래(동기화 상태·설정 버튼)가 시스템 막대에 가리지 않는지 눈으로 확인용
   await page2.evaluate(() => document.querySelector('#btn-drawer') && document.querySelector('#btn-drawer').click()).catch(() => {});

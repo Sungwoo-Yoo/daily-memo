@@ -10,6 +10,7 @@ import { Store } from '../../lib/store.js';
 import { syncOnce, testConnection } from '../../lib/sync.js';
 import { CloudSync, auth as cloudAuth } from '../../lib/cloud.js';
 import Recur from '../../src/js/recur.js';
+import { createAlarms } from './alarms.js';
 
 // 기기에서는 HTTP 를 기기가 직접 보낸다 (CORS · WebDAV 메서드 문제 없음)
 if (isNative) globalThis.fetch = nativeFetch;
@@ -69,7 +70,13 @@ function on(ch, cb) {
   if (!listeners.has(ch)) listeners.set(ch, []);
   listeners.get(ch).push(cb);
 }
+// 할 일 알림 (기기 앱에서만. 웹은 브라우저를 닫으면 울릴 수 없어서 뺀다)
+let alarms = null;
+const alarmFiles = (rels) => (rels || []).some((r) => /(^|\/)(todos|recurring)\.json$/.test(r));
+const refreshAlarms = () => alarms && alarms.refresh();
+
 function emit(ch, ...args) {
+  if (ch === 'data:changed' && alarmFiles(args[0])) refreshAlarms();
   for (const cb of listeners.get(ch) || []) {
     try {
       cb(...structuredClone(args));
@@ -327,6 +334,21 @@ function tickTodos() {
   } catch {}
 }
 
+// 설정에서 알림을 켰을 때: 권한을 묻고, 허용하지 않으면 다시 끈다
+async function alarmsTurnedOn() {
+  const r = await alarms.enable().catch((e) => ({ ok: false, error: e.message }));
+  if (!r.ok) {
+    settings.alarms = false;
+    saveSettings(settings);
+    emit('settings:changed', publicSettings(settings));
+    toast(r.error || '알림을 켜지 못했어요');
+    return;
+  }
+  const s = await alarms.refresh(0);
+  if (r.exact === false) toast('알림을 켰어요. 정확한 시간 알람을 허용하지 않아서 몇 분 늦게 울릴 수 있어요.');
+  else toast(s && s.scheduled ? `알림을 켰어요. 할 일 ${s.scheduled}개를 예약했어요.` : '알림을 켰어요. 시간을 붙인 할 일을 그 시간에 알려 드려요.');
+}
+
 // ---------------------------------------------------------------- 앱 잠금
 const pinHash = (pin, salt) => crypto.scryptSync(String(pin), salt, 32).toString('hex');
 let pinFails = 0;
@@ -397,6 +419,16 @@ const ready = (async () => {
   }
   store = new Store(DATA_DIR);
   window.MEMO_ASSET_BASE = await assetBase().catch(() => '');
+  if (isNative && !WEB) {
+    alarms = createAlarms({
+      enabled: () => !!settings.alarms,
+      readTodos: () => store.readTodos(),
+      readRecurring: () => store.readRecurring(),
+      Recur,
+      onOpen: () => emit('app:open-today'),
+    });
+    refreshAlarms();
+  }
   tickTodos();
   setTimeout(() => {
     tickTodos();
@@ -416,6 +448,7 @@ const ready = (async () => {
     if (cloud) cloud.reconnectNow();
     if (settings.sync.enabled && !settings.cloud.enabled) runSync();
     tickTodos();
+    refreshAlarms();
   });
 })();
 ready.catch((e) => {
@@ -449,6 +482,7 @@ export const api = {
       if (patch.backup) patch.backup = { ...settings.backup };
       const prevSync = JSON.stringify(settings.sync);
       const wasSyncOn = settings.sync.enabled;
+      const wasAlarms = !!settings.alarms;
       settings = {
         ...settings,
         ...patch,
@@ -468,6 +502,10 @@ export const api = {
       saveSettings(settings);
       if (!wasSyncOn && settings.sync.enabled) syncResume = true;
       if (JSON.stringify(settings.sync) !== prevSync) restartSyncTimer();
+      if (alarms && !!settings.alarms !== wasAlarms) {
+        if (settings.alarms) alarmsTurnedOn();
+        else refreshAlarms();
+      }
       return { ...publicSettings(settings), shortcutError: null };
     }),
   },
@@ -487,7 +525,11 @@ export const api = {
   },
   todos: {
     get: call(() => store.readTodos()),
-    set: changed((todos) => store.writeTodos(todos)),
+    set: changed((todos) => {
+      const r = store.writeTodos(todos);
+      refreshAlarms();
+      return r;
+    }),
     ensure: call((date) => {
       const todos = store.readTodos();
       if (Recur.materialize(todos, store.readRecurring(), date)) {
@@ -497,7 +539,14 @@ export const api = {
       return todos;
     }),
   },
-  recurring: { get: call(() => store.readRecurring()), set: changed((rules) => store.writeRecurring(rules)) },
+  recurring: {
+    get: call(() => store.readRecurring()),
+    set: changed((rules) => {
+      const r = store.writeRecurring(rules);
+      refreshAlarms();
+      return r;
+    }),
+  },
   index: {
     tags: call(() => store.listTags()),
     tag: call((tag) => store.notesWithTag(tag)),

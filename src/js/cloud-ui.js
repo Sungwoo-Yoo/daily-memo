@@ -357,6 +357,10 @@ function clSubmit() {
   });
 }
 
+// 리눅스에서 키링이 없으면 로그인 정보를 저장할 수 없다 → 말없이 풀리지 않게 알려 준다
+const clCantSave = () => !!settings.cloud && settings.cloud.canSave === false;
+const CL_CANT_SAVE = '이 컴퓨터에서 키링(비밀번호 보관함)을 쓸 수 없어서, 앱을 끄면 다시 로그인해야 해요. gnome-keyring을 설치하고 켠 뒤 앱을 다시 실행해 주세요.';
+
 // 로그인 · 가입이 끝난 뒤 (이메일 · 소셜 공통)
 function clSignedIn(r, isNew, text) {
   {
@@ -405,6 +409,7 @@ function clRenderAccount() {
     if (sub.status !== 'canceled' && sub.nextCharge) v += ` · 다음 결제 ${clFmtDate(sub.nextCharge)}`;
     dl.append(el('dt', { text: '결제' }), el('dd', { text: v }));
   }
+  if (clCantSave()) dl.append(el('dt', { text: '알림' }), el('dd', { text: CL_CANT_SAVE }));
   if (s.error && s.state !== 'online') dl.append(el('dt', { text: '알림' }), el('dd', { text: s.error }));
   clRenderPay();
   // 서버가 관리자로 지정한 계정에만 (ADMIN_EMAILS)

@@ -566,6 +566,18 @@
       </div>
     </fieldset>
 
+    <fieldset data-tab="store" id="img-sec">
+      <legend>이미지 정리</legend>
+      <p class="hint">메모에서 뺀 이미지는 되돌릴 때를 위해 남아 있어요. 더 필요 없으면 여기서 지워 공간을 비우세요. 메모와 휴지통에 있는 이미지는 지우지 않아요.</p>
+      <div class="row"><button type="button" class="ghost-btn" id="img-scan">안 쓰는 이미지 찾기</button></div>
+      <div id="img-result" hidden>
+        <p id="img-found" role="status"></p>
+        <label class="check" id="img-hist-row"><input type="checkbox" id="img-hist" /> <span id="img-hist-text"></span></label>
+        <p class="hint" id="img-hist-hint">예전 기록으로 되돌리면 글은 돌아오지만 지운 이미지는 보이지 않아요.</p>
+        <div class="row"><button type="button" class="ghost-btn danger" id="img-clean"></button></div>
+      </div>
+    </fieldset>
+
     <fieldset data-tab="store">
       <legend>자동 백업</legend>
       <div class="field">

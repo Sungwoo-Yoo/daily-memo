@@ -11,6 +11,7 @@ const { Store, writeAtomic } = require('./lib/store');
 const { syncOnce, testConnection, detectCloudFolders } = require('./lib/sync');
 const { runBackup } = require('./lib/backup');
 const { CloudSync, auth: cloudAuth } = require('./lib/cloud');
+const { scanImages, cleanImages } = require('./lib/images');
 const Recur = require('./src/js/recur');
 
 const USER_DIR = app.getPath('userData');
@@ -163,7 +164,9 @@ function checkWritable(dir) {
 function openStore() {
   for (;;) {
     try {
-      return new Store(settings.dataDir);
+      const st = new Store(settings.dataDir);
+      st.extraRefs = () => JSON.stringify(settings.template);
+      return st;
     } catch (e) {
       const pick = dialog.showMessageBoxSync({
         type: 'warning',
@@ -234,6 +237,25 @@ function sendStatus(status) {
   if (win && !win.isDestroyed()) win.webContents.send('sync:status', status);
 }
 
+// 안 쓰는 이미지 정리 (lib/images.js)
+const imageCtx = () => {
+  if (settings.cloud.enabled && !cloud) throw new Error('클라우드에 다시 로그인한 뒤에 정리할 수 있어요.');
+  return { store, cloud };
+};
+async function runImageClean(opts) {
+  await requestFlush(); // 아직 저장 전인 글이 있으면 먼저 저장
+  const files = settings.sync.enabled && !settings.cloud.enabled;
+  if (files) {
+    // 다른 기기의 메모를 먼저 받아야 무엇이 안 쓰이는지 안다
+    const r = await runSync();
+    if (r.queued || r.later) throw new Error('동기화 중이에요. 잠시 뒤 다시 해 주세요.');
+    if (r.error || r.failed) throw new Error('동기화가 끝나지 않아서 지우지 않았어요. 동기화 상태를 확인해 주세요.');
+  }
+  const out = await cleanImages({ ...imageCtx(), history: !!(opts && opts.history) });
+  if (files) scheduleSyncSoon();
+  return out;
+}
+
 async function runSync() {
   if (!settings.sync.enabled || settings.cloud.enabled) return { skipped: true };
   if (syncing) {
@@ -255,6 +277,7 @@ async function runSync() {
         beforeOverwrite: (rel) => store.snapshotFile(rel),
         keepVersion: (rel, text) => store.keepVersion(rel, text),
         beforeDelete: (rel) => store.trashFile(rel),
+        imageRefs: () => store.imageRefs(),
       },
     });
     syncResume = false;
@@ -262,7 +285,7 @@ async function runSync() {
     else lastSyncWarn = '';
     sendStatus({ state: errors.length ? 'error' : 'ok', at: Date.now(), ...res, error: errors[0] });
     if (res.changedLocal.length && win && !win.isDestroyed()) win.webContents.send('data:changed', res.changedLocal);
-    return res;
+    return { ...res, failed: errors.length };
   } catch (e) {
     if (e.code === 'REMOTE_EMPTY' || e.code === 'LOCAL_EMPTY' || /동기화 폴더를 찾을 수 없어요/.test(e.message)) warnSync(e.message);
     sendStatus({ state: 'error', at: Date.now(), error: e.message });
@@ -1122,6 +1145,12 @@ function registerIpc() {
   ipcMain.handle('trash:purge', (_e, id) => store.purgeTrash({ id }));
 
   ipcMain.handle('asset:save', changed((_e, bytes, ext) => store.saveAttachment(Buffer.from(bytes), ext)));
+
+  ipcMain.handle('images:scan', cloudCall(async () => {
+    await requestFlush();
+    return scanImages(imageCtx());
+  }));
+  ipcMain.handle('images:clean', cloudCall(runImageClean));
 
   ipcMain.handle('export:note', (_e, data) => exportNote(data));
   ipcMain.handle('export:all', (_e, items) => exportAll(items));

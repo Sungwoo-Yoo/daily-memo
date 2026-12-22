@@ -9,6 +9,7 @@ import { isNative, nativeFetch, secure, REMEMBER_KEY } from './native.js';
 import { Store } from '../../lib/store.js';
 import { syncOnce, testConnection } from '../../lib/sync.js';
 import { CloudSync, auth as cloudAuth } from '../../lib/cloud.js';
+import { scanImages, cleanImages } from '../../lib/images.js';
 import Recur from '../../src/js/recur.js';
 import { createAlarms } from './alarms.js';
 
@@ -193,6 +194,26 @@ function warnSync(msg) {
   toast(msg);
 }
 
+// 안 쓰는 이미지 정리 (lib/images.js, 데스크톱 main.js 와 같은 순서)
+const imageCtx = () => {
+  if (settings.cloud.enabled && !cloud) throw new Error('클라우드에 다시 로그인한 뒤에 정리할 수 있어요.');
+  return { store, cloud };
+};
+async function runImageClean(opts) {
+  await requestFlush(); // 아직 저장 전인 글이 있으면 먼저 저장
+  const files = settings.sync.enabled && !settings.cloud.enabled;
+  if (files) {
+    // 다른 기기의 메모를 먼저 받아야 무엇이 안 쓰이는지 안다
+    const r = await runSync();
+    if (r.queued || r.later) throw new Error('동기화 중이에요. 잠시 뒤 다시 해 주세요.');
+    if (r.error || r.failed) throw new Error('동기화가 끝나지 않아서 지우지 않았어요. 동기화 상태를 확인해 주세요.');
+  }
+  const out = await cleanImages({ ...imageCtx(), history: !!(opts && opts.history) });
+  await vfs.flush();
+  if (files) scheduleSyncSoon();
+  return out;
+}
+
 async function runSync() {
   if (!settings.sync.enabled || settings.cloud.enabled) return { skipped: true };
   if (syncing) {
@@ -214,6 +235,7 @@ async function runSync() {
         beforeOverwrite: (rel) => store.snapshotFile(rel),
         keepVersion: (rel, text) => store.keepVersion(rel, text),
         beforeDelete: (rel) => store.trashFile(rel),
+        imageRefs: () => store.imageRefs(),
       },
     });
     syncResume = false;
@@ -224,7 +246,7 @@ async function runSync() {
     if (syncHistory.length > 20) syncHistory.shift();
     if (res.changedLocal.length) emit('data:changed', res.changedLocal);
     vfs.flush().catch(() => {});
-    return res;
+    return { ...res, failed: errors.length };
   } catch (e) {
     if (e.code === 'REMOTE_EMPTY' || e.code === 'LOCAL_EMPTY') warnSync(e.message);
     sendStatus({ state: 'error', at: Date.now(), error: e.message });
@@ -324,6 +346,7 @@ function wipeWebData() {
   for (const d of [DATA_DIR, CLOUD_DIR]) vfs.rmSync(d, { recursive: true, force: true });
   vfs.mkdirSync(DATA_DIR);
   store = new Store(DATA_DIR);
+  store.extraRefs = () => JSON.stringify(settings.template);
 }
 function cloudSignedOut() {
   stopCloud({ wipe: true });
@@ -446,6 +469,7 @@ const ready = (async () => {
     if (settings.sync.enabled) settings.sync.enabled = false;
   }
   store = new Store(DATA_DIR);
+  store.extraRefs = () => JSON.stringify(settings.template);
   window.MEMO_ASSET_BASE = await assetBase().catch(() => '');
   if (isNative && !WEB) {
     alarms = createAlarms({
@@ -617,6 +641,13 @@ export const api = {
     await vfs.flush(); // 화면에 바로 보이도록 기기 저장소에 먼저 쓴다
     scheduleSyncSoon();
     return name;
+  },
+  images: {
+    scan: call(cloudCall(async () => {
+      await requestFlush();
+      return scanImages(imageCtx());
+    })),
+    clean: call(cloudCall(runImageClean)),
   },
   exportNote: unsupported('내보내기'),
   exportAll: unsupported('내보내기'),

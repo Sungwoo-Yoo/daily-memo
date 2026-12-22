@@ -14,6 +14,15 @@ const { CloudSync, auth: cloudAuth } = require('./lib/cloud');
 const { scanImages, cleanImages } = require('./lib/images');
 const Recur = require('./src/js/recur');
 
+// 리눅스: Chromium 은 GNOME · KDE 같은 큰 데스크톱에서만 키링을 찾는다. i3 · sway 등에서는 키링이 켜져 있어도
+// 쓰지 않아서 로그인 정보를 저장하지 못한다(껐다 켜면 다시 로그인) → 직접 지정한다. 키링이 없으면 전과 같다
+if (process.platform === 'linux' && !app.commandLine.hasSwitch('password-store')) {
+  const known = /^(gnome.*|unity|x-cinnamon|cinnamon|deepin|pantheon|xfce|ukui|kde)$/i;
+  if (!(process.env.XDG_CURRENT_DESKTOP || '').split(':').some((d) => known.test(d))) {
+    app.commandLine.appendSwitch('password-store', 'gnome-libsecret');
+  }
+}
+
 const USER_DIR = app.getPath('userData');
 const SETTINGS_FILE = path.join(USER_DIR, 'settings.json');
 const ASSETS = path.join(__dirname, 'assets');
@@ -64,7 +73,7 @@ function publicSettings(s) {
   return {
     ...s,
     lock: { ...lock, hasPin: !!hash },
-    cloud: { enabled: s.cloud.enabled, server: s.cloud.server, email: s.cloud.email },
+    cloud: { enabled: s.cloud.enabled, server: s.cloud.server, email: s.cloud.email, canSave: safeStorage.isEncryptionAvailable() },
     canAutoInstall: canAutoInstall(),
     version: app.getVersion(),
   };
@@ -325,6 +334,22 @@ const deviceName = () => {
   const osName = { darwin: 'Mac', win32: 'Windows', linux: 'Linux' }[process.platform] || process.platform;
   return `${os.hostname()} (${osName})`.slice(0, 80);
 };
+// 같은 기기에서 다시 로그인하면 서버가 예전 로그인을 정리하게 하는 값.
+// 설정 폴더를 다른 컴퓨터로 복사해도 겹치지 않게 컴퓨터 이름을 섞는다 (서버는 해시만 본다)
+function deviceInfo() {
+  const f = path.join(USER_DIR, 'device-id');
+  let id = '';
+  try {
+    id = fs.readFileSync(f, 'utf8').trim();
+  } catch {}
+  if (!id) {
+    id = crypto.randomBytes(16).toString('hex');
+    try {
+      fs.writeFileSync(f, id);
+    } catch {}
+  }
+  return { device: deviceName(), deviceKey: crypto.createHash('sha256').update(id + '|' + os.hostname()).digest('hex').slice(0, 32) };
+}
 function sendCloudStatus(s) {
   cloudStatus = s;
   if (win && !win.isDestroyed()) win.webContents.send('cloud:status', s);
@@ -399,7 +424,7 @@ const oauthPending = new Map(); // id -> { server, secret, ticket, kdf, account 
 function registerCloudIpc() {
   ipcMain.handle('cloud:status', () => (cloud ? cloud.status() : { ...cloudStatus, server: settings.cloud.server, email: settings.cloud.email }));
   ipcMain.handle('cloud:register', cloudCall(async ({ server, email, password, emailCode }) => {
-    const r = await cloudAuth.register({ server, email, password, emailCode, device: deviceName() });
+    const r = await cloudAuth.register({ server, email, password, emailCode, ...deviceInfo() });
     return { ...useCloudAccount(r), recoveryCode: r.recoveryCode };
   }));
   ipcMain.handle('cloud:providers', cloudCall(({ server }) => cloudAuth.providers({ server })));
@@ -425,19 +450,19 @@ function registerCloudIpc() {
     const o = oauthPending.get(id);
     if (!o || !o.ticket) throw new Error('로그인 시간이 지났어요. 처음부터 다시 해 주세요.');
     if (o.account === 'new') {
-      const r = await cloudAuth.oauthRegister({ ...o, password, device: deviceName() });
+      const r = await cloudAuth.oauthRegister({ ...o, password, ...deviceInfo() });
       oauthPending.delete(id);
       return { ...useCloudAccount(r), recoveryCode: r.recoveryCode };
     }
-    const r = await cloudAuth.oauthLogin({ ...o, password, device: deviceName() });
+    const r = await cloudAuth.oauthLogin({ ...o, password, ...deviceInfo() });
     oauthPending.delete(id);
     return useCloudAccount(r);
   }));
   ipcMain.handle('cloud:oauthCancel', () => (oauthPending.clear(), true));
   ipcMain.handle('cloud:login', cloudCall(async ({ server, email, password }) =>
-    useCloudAccount(await cloudAuth.login({ server, email, password, device: deviceName() }))));
+    useCloudAccount(await cloudAuth.login({ server, email, password, ...deviceInfo() }))));
   ipcMain.handle('cloud:recover', cloudCall(async ({ server, email, code, password }) =>
-    useCloudAccount(await cloudAuth.recover({ server, email, code, password, device: deviceName() }))));
+    useCloudAccount(await cloudAuth.recover({ server, email, code, password, ...deviceInfo() }))));
   ipcMain.handle('cloud:logout', cloudCall(async () => {
     if (cloud) await cloud.flush(2000);
     if (settings.cloud.token) await cloudAuth.logout(cloudAccount());

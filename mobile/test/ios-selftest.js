@@ -74,6 +74,37 @@
       ok(w === 40, '첨부 이미지 표시 (' + w + ')');
 
       step('이미지 확인');
+      // 사진 줄이기: 세로로 찍은(회전 정보 6) 4032×3024 사진 → 긴 변 2560, 바로 선 JPEG
+      {
+        const pc = document.createElement('canvas');
+        pc.width = 4032; pc.height = 3024;
+        const pg = pc.getContext('2d');
+        const gr = pg.createLinearGradient(0, 0, 4032, 3024);
+        gr.addColorStop(0, '#7fb2e5'); gr.addColorStop(1, '#3a5f2a');
+        pg.fillStyle = gr;
+        pg.fillRect(0, 0, 4032, 3024);
+        for (let k = 0; k < 30000; k++) {
+          pg.fillStyle = `hsl(${(k * 37) % 360} 40% ${30 + (k % 40)}%)`;
+          pg.fillRect((k * 7919) % 4032, (k * 6151) % 3024, 14, 9);
+        }
+        pg.fillStyle = '#f00';
+        pg.fillRect(0, 0, 800, 600); // 왼쪽 위 → 바로 세우면 오른쪽 위
+        const raw = new Uint8Array(await (await new Promise((r) => pc.toBlob(r, 'image/jpeg', 0.95))).arrayBuffer());
+        const exif = [0xff, 0xe1, 0, 34, 0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0];
+        const photo = new File([raw.subarray(0, 2), new Uint8Array(exif), raw.subarray(2)], 'p.jpg', { type: 'image/jpeg' });
+        const small = await compressImage(photo); // eslint-disable-line no-undef
+        const si = new Image();
+        si.src = URL.createObjectURL(new Blob([small.bytes], { type: 'image/' + small.ext }));
+        await new Promise((r) => { si.onload = si.onerror = r; });
+        const sc = document.createElement('canvas');
+        sc.width = 100; sc.height = 100;
+        const sg = sc.getContext('2d');
+        if (si.naturalWidth) sg.drawImage(si, 0, 0, 100, 100);
+        const px = sg.getImageData(95, 5, 1, 1).data;
+        ok(si.naturalWidth === 1920 && si.naturalHeight === 2560 && px[0] > 200 && px[1] < 60 && small.bytes.length < photo.size * 0.7,
+          `사진 줄이기 ${Math.round(photo.size / 1024)}KB → ${Math.round(small.bytes.length / 1024)}KB ${small.ext} ${si.naturalWidth}×${si.naturalHeight}`);
+      }
+      step('사진 줄이기 확인');
       const cfg = { enabled: true, type: 'webdav', webdav: { url: DAV, username: 'me', password: 'pw-secret' }, encryption: { enabled: true, passphrase: '같은비번' }, intervalMin: 5 };
       const r = await new Promise((res) => {
         window.api.sync.onStatus((s) => s.state !== 'syncing' && res(s));

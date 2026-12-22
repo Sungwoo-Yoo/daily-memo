@@ -1,5 +1,5 @@
 'use strict';
-/* global $, api, toast, current, isMd, mdSrc, editor, renderMd, noteTitle, pinned, flush, cloudActive, cloudState, WEEK, parseYmd, clFmtDate */
+/* global fromView, $, api, toast, current, isMd, mdSrc, editor, renderMd, noteTitle, pinned, flush, cloudActive, cloudState, WEEK, parseYmd, clFmtDate */
 /* exported initShare, shareRender, shareSaved */
 // 링크 공유 (Daily Memo 클라우드 구독자 전용)
 //  - "공유" → 이 메모를 새 열쇠로 암호화해 올리고 링크를 만든다 (열쇠는 링크의 # 뒤에만)
@@ -44,7 +44,8 @@ function shareTitleOf(c) {
   const d = parseYmd(c.date);
   return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEK[d.getDay()]})`;
 }
-const shareHtmlOf = (content, format) => (format === 'md' ? renderMd(content) : content);
+// 휴대폰 · 웹에서는 화면의 이미지 주소가 그 기기 주소라서 memo:// 로 되돌려야 묶음에 이미지가 들어간다
+const shareHtmlOf = (content, format) => fromView(format === 'md' ? renderMd(content) : content);
 
 // app.js 의 저장(flush)이 끝날 때마다: 공유 중인 메모면 3초 뒤 새 내용을 올린다 (연달아 고치면 한 번만)
 function shareSaved(target, content, format) {
@@ -117,7 +118,7 @@ async function shareCreate() {
   const r = await api.cloud.share({
     note: key,
     title: noteTitle(),
-    html: isMd() ? renderMd(mdSrc.value) : editor.innerHTML,
+    html: isMd() ? shareHtmlOf(mdSrc.value, 'md') : shareHtmlOf(editor.innerHTML, 'html'),
     expires: shareExpiryOf($('#share-expiry').value),
   });
   btn.disabled = false;

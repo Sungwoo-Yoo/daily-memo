@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('api', {
   history: { list: inv('history:list'), read: inv('history:read') },
   trash: { list: inv('trash:list'), restore: inv('trash:restore'), purge: inv('trash:purge') },
   saveAsset: inv('asset:save'),
+  images: { scan: inv('images:scan'), clean: inv('images:clean') },
   exportNote: inv('export:note'),
   exportAll: inv('export:all'),
   pickFolder: inv('dialog:pickFolder'),

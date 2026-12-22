@@ -446,12 +446,61 @@ function readExtraSettings(draft) {
   draft.autoUpdate = $('#set-update-auto').checked;
 }
 
+// ---------------------------------------------------------------- 안 쓰는 이미지 정리
+let imgFound = null;
+const imgSize = (n) => (n < 1024 * 1024 ? Math.max(n ? 1 : 0, Math.round(n / 1024)) + 'KB' : (n / 1024 / 1024).toFixed(1) + 'MB');
+
+function renderImages() {
+  const { unused, history } = imgFound;
+  const withHist = history.count > 0 && $('#img-hist').checked;
+  const count = unused.count + (withHist ? history.count : 0);
+  const bytes = unused.bytes + (withHist ? history.bytes : 0);
+  $('#img-result').hidden = false;
+  $('#img-found').textContent = unused.count
+    ? `안 쓰는 이미지 ${unused.count}개 (${imgSize(unused.bytes)})를 찾았어요.`
+    : history.count ? '어디에도 안 쓰는 이미지는 없어요.' : '지울 이미지가 없어요.';
+  $('#img-hist-row').hidden = $('#img-hist-hint').hidden = !history.count;
+  $('#img-hist-text').textContent = `예전 기록에만 남은 이미지 ${history.count}개도 지우기 (${imgSize(history.bytes)})`;
+  $('#img-clean').hidden = !count;
+  $('#img-clean').textContent = `이미지 ${count}개 지우기 (${imgSize(bytes)})`;
+}
+
+async function scanUnused(btn) {
+  btn.disabled = true;
+  try {
+    const r = await api.images.scan();
+    if (!r.ok) return toast(r.error);
+    imgFound = r;
+    $('#img-hist').checked = false;
+    renderImages();
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function cleanUnused(btn) {
+  const history = imgFound.history.count > 0 && $('#img-hist').checked;
+  const n = imgFound.unused.count + (history ? imgFound.history.count : 0);
+  const where = settings.cloud && settings.cloud.enabled ? '이 기기와 클라우드에서 지워지고, ' : '';
+  if (!(await ask({ title: `이미지 ${n}개를 지울까요?`, text: `${where}되돌릴 수 없어요.`, ok: '지우기', danger: true }))) return;
+  btn.disabled = true;
+  try {
+    const r = await api.images.clean({ history });
+    if (!r.ok) return toast(r.error);
+    toast(r.left ? `이미지 ${r.count}개를 지웠어요. ${r.left}개는 지우지 못했으니 잠시 뒤 다시 해 주세요.` : `이미지 ${r.count}개를 지웠어요 (${imgSize(r.bytes)})`);
+    await scanUnused($('#img-scan'));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 function resetExtraSettings() {
   tplTab = 'default';
   lockEditing = false;
   $('#set-lock-pin').value = '';
   $('#set-lock-pin2').value = '';
   $('#set-bk-result').textContent = '';
+  $('#img-result').hidden = true;
   $('#set-update-status').textContent = '';
 }
 
@@ -688,6 +737,9 @@ function initUpdate() {
 }
 
 function initExtras() {
+  $('#img-scan').addEventListener('click', (e) => scanUnused(e.currentTarget));
+  $('#img-hist').addEventListener('change', renderImages);
+  $('#img-clean').addEventListener('click', (e) => cleanUnused(e.currentTarget));
   bindRecur();
   bindRefs();
   bindRange();

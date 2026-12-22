@@ -41,6 +41,8 @@
       step('화면 준비됨');
       ok(window.api.platform === 'ios' && document.body.classList.contains('is-mobile'), '앱 시작 (ios)');
       ok(!!window.MEMO_ASSET_BASE && window.MEMO_ASSET_BASE.includes('_capacitor_file_'), '이미지 주소: ' + window.MEMO_ASSET_BASE);
+      // 웹뷰는 viewport 설정을 적용하기 전에 잠깐 폭을 980 으로 알려 준다 → 실제 화면 폭이 될 때까지 기다렸다 잰다
+      await waitFor(() => innerWidth === screen.width, 10000);
       // 화면 배치: 761px 이상(아이패드)은 사이드바와 편집기가 나란히, 그보다 좁으면 서랍 메뉴
       const wide = innerWidth > 760;
       const sb = document.querySelector('#sidebar').getBoundingClientRect();

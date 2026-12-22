@@ -10,7 +10,7 @@ function addRemember() {
   const row = document.createElement('label');
   row.className = 'check';
   row.id = 'cl-remember-row';
-  row.innerHTML = '<input type="checkbox" id="cl-remember" /> <span>이 브라우저에서 로그인 유지 (내 컴퓨터에서만 켜 주세요)</span>';
+  row.innerHTML = '<input type="checkbox" id="cl-remember" /> <span>이 브라우저에서 로그인 유지 (내 기기에서만 켜 주세요)</span>';
   auth.querySelector('.cl-fields').after(row);
   const box = row.querySelector('input');
   box.checked = localStorage.getItem('dm-remember') === '1';

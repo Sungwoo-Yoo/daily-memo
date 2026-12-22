@@ -111,8 +111,12 @@ function watchKeyboard() {
       root.removeProperty('--vv-height');
       root.removeProperty('--vv-top');
     }
-    const state = `${open}${now}${Math.round(h)}`;
+    const a = document.activeElement;
+    const inDialog = open && a && a.closest('dialog') && a.matches('input:not([type=checkbox]), textarea, select') ? a : null;
+    const state = `${open}${now}${Math.round(h)}${inDialog ? inDialog.id : ''}`;
     if (state !== last && now === 'note') requestAnimationFrame(showCaret);
+    // 입력하는 칸을 보이는 자리의 가운데로 (자판 위의 "완료" 줄에 가려지지 않게)
+    if (state !== last && inDialog) requestAnimationFrame(() => inDialog.scrollIntoView({ block: 'center' }));
     last = state;
   };
   if (vv) {

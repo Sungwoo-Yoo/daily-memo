@@ -285,6 +285,23 @@ function browserName() {
   return `웹 (${b}${os ? ' · ' + os : ''})`;
 }
 const deviceName = () => (WEB ? browserName() : ({ android: 'Android 휴대폰', ios: 'iPhone · iPad', web: '휴대폰 (브라우저)' })[PLATFORM] || PLATFORM);
+// 같은 기기에서 다시 로그인하면 서버가 예전 로그인을 정리하게 하는 값 (서버는 해시만 본다).
+// 휴대폰은 보안 저장소에 둔다: 새 휴대폰으로 복원해도 따라가지 않아 두 기기가 서로 로그아웃시키지 않는다.
+// 웹은 탭마다 따로 둔다: 같은 브라우저의 두 탭이 서로 로그아웃시키지 않게
+async function deviceInfo() {
+  let id = '';
+  try {
+    id = WEB ? sessionStorage.getItem('dm-device-id') : await secure.get('device-id');
+    if (!id) {
+      id = crypto.randomBytes(16).toString('hex');
+      if (WEB) sessionStorage.setItem('dm-device-id', id);
+      else await secure.set('device-id', id);
+    }
+  } catch {
+    return { device: deviceName() }; // 저장할 수 없으면 정리 없이 로그인만
+  }
+  return { device: deviceName(), deviceKey: crypto.createHash('sha256').update(id).digest('hex').slice(0, 32) };
+}
 function sendCloudStatus(s) {
   cloudStatus = s;
   emit('cloud:status', s);
@@ -670,13 +687,13 @@ export const api = {
     status: call(() => (cloud ? cloud.status() : { ...cloudStatus, server: settings.cloud.server, email: settings.cloud.email })),
     register: call(cloudCall(async ({ server, email, password, emailCode }) => {
       if (WEB) server = webServer();
-      const r = await cloudAuth.register({ server, email, password, emailCode, device: deviceName() });
+      const r = await cloudAuth.register({ server, email, password, emailCode, ...(await deviceInfo()) });
       return { ...useCloudAccount(r), recoveryCode: r.recoveryCode };
     })),
     login: call(cloudCall(async ({ server, email, password }) =>
-      useCloudAccount(await cloudAuth.login({ server: WEB ? webServer() : server, email, password, device: deviceName() })))),
+      useCloudAccount(await cloudAuth.login({ server: WEB ? webServer() : server, email, password, ...(await deviceInfo()) })))),
     recover: call(cloudCall(async ({ server, email, code, password }) =>
-      useCloudAccount(await cloudAuth.recover({ server: WEB ? webServer() : server, email, code, password, device: deviceName() })))),
+      useCloudAccount(await cloudAuth.recover({ server: WEB ? webServer() : server, email, code, password, ...(await deviceInfo()) })))),
     // 웹: 로그인 유지 여부 (로그인하기 전에 정한다)
     remember: call((on) => {
       if (on) localStorage.setItem(REMEMBER_KEY, '1');
@@ -732,11 +749,11 @@ export const api = {
       const o = oauthPending.get(id);
       if (!o || !o.ticket) throw new Error('로그인 시간이 지났어요. 처음부터 다시 해 주세요.');
       if (o.account === 'new') {
-        const r = await cloudAuth.oauthRegister({ ...o, password, device: deviceName() });
+        const r = await cloudAuth.oauthRegister({ ...o, password, ...(await deviceInfo()) });
         oauthPending.delete(id);
         return { ...useCloudAccount(r), recoveryCode: r.recoveryCode };
       }
-      const r = await cloudAuth.oauthLogin({ ...o, password, device: deviceName() });
+      const r = await cloudAuth.oauthLogin({ ...o, password, ...(await deviceInfo()) });
       oauthPending.delete(id);
       return useCloudAccount(r);
     })),

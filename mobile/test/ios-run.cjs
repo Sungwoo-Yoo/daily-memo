@@ -121,7 +121,7 @@ function pickDevice() {
     }
     process.exit(0);
   }
-  let r1, r2;
+  let r1, r2, r3;
   if (WEB) {
     const { chromium, devices } = require('playwright');
     const browser = await chromium.launch();
@@ -147,13 +147,13 @@ function pickDevice() {
     // 시뮬레이터에서는 launch 가 성공해도 앱이 실제로 뜨지 않거나, launch 자체가 멈추는 일이 있다:
     // launch 는 60초 안에 끝나야 하고, 90초 동안 앱 소식이 없으면 다시 띄운다 (두 번까지).
     // 첫 실행과 다시 켜기 모두 같은 방법으로.
-    const launchUntil = async (key, label, maxMs) => {
+    const launchUntil = async (key, label, maxMs, args = []) => {
       for (let i = 1; i <= 3; i++) {
         lastLog = 0;
         if (i > 1) { try { simctl('terminate', d.udid, BUNDLE); } catch {} await new Promise((r) => setTimeout(r, 2000)); }
         note(label + (i > 1 ? ` (다시 ${i - 1})` : ''));
         try {
-          execFileSync('xcrun', ['simctl', 'launch', d.udid, BUNDLE], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 });
+          execFileSync('xcrun', ['simctl', 'launch', d.udid, BUNDLE, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 });
         } catch (e) {
           note('launch 실패/멈춤: ' + String(e.message).split('\n')[0]);
           continue;
@@ -187,7 +187,13 @@ function pickDevice() {
     // 화면 캡처 (화면이 다 그려지도록 잠깐 기다린 뒤)
     await new Promise((r) => setTimeout(r, 1500));
     try { simctl('io', d.udid, 'screenshot', SHOT); note('캡처 ' + SHOT); } catch (e) { lines.push('✗ 캡처 실패: ' + e.message); }
-    if (!r1 || !r2) {
+    // 빠른 메모: 바로가기로 켠 것처럼 입력창을 띄우고, 추가한 글이 오늘 메모에 들어오는지 (SceneDelegate 의 DEBUG 시험용)
+    phase = '3';
+    try { simctl('terminate', d.udid, BUNDLE); } catch {}
+    await new Promise((r) => setTimeout(r, 2000));
+    setTimeout(() => { try { simctl('io', d.udid, 'screenshot', `ios-${KIND}-quick.png`); } catch {} }, 11000);
+    r3 = await launchUntil('3', '빠른 메모', 3 * 60 * 1000, ['-dmQuickTest', '시뮬레이터 빠른 메모']);
+    if (!r1 || !r2 || !r3) {
       try {
         const log = execFileSync('xcrun', ['simctl', 'spawn', d.udid, 'log', 'show', '--last', '10m', '--style', 'compact', '--predicate', 'process == "App"'], { encoding: 'utf8', maxBuffer: 64 << 20 });
         console.log(log.split('\n').slice(-80).join('\n'));
@@ -196,5 +202,6 @@ function pickDevice() {
   }
   lines.unshift(...(r1 ? r1.results : ['✗ 첫 실행 보고가 오지 않음']));
   lines.splice(r1 ? r1.results.length : 1, 0, ...(r2 ? r2.results : ['✗ 다시 켠 뒤 보고가 오지 않음']));
+  if (!WEB) lines.push(...(r3 ? r3.results : ['✗ 빠른 메모 보고가 오지 않음']));
   finish(0);
 })().catch((e) => { lines.push('✗ ' + (e.stack || e.message).split('\n').slice(0, 3).join(' | ')); finish(1); });

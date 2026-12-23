@@ -120,8 +120,13 @@ const ok = (c, m) => {
     const s = await window.api.settings.get();
     return { time, alarms: s.alarms };
   }).catch((e) => ({ error: e.message }));
-  const alarmDump = (await device.shell('dumpsys alarm').catch(() => '')).toString();
+  let alarmDump = '';
+  for (let i = 0; i < 15 && !alarmDump.includes('com.dailymemo.app'); i++) {
+    if (i) await new Promise((r) => setTimeout(r, 2000));
+    alarmDump = (await device.shell('dumpsys alarm').catch(() => '')).toString();
+  }
   ok(al.alarms === true && alarmDump.includes('com.dailymemo.app'), '할 일 알림 예약 ' + JSON.stringify(al));
+  // 예약이 끝난 다음에 앱을 내린다 (에뮬레이터가 느리면 예약 전에 내려가 알림이 안 뜬 적이 있다)
   // 앱을 내려도 그 시간에 알림이 뜨는지
   await device.shell('input keyevent KEYCODE_HOME');
   let shown = false;
@@ -130,14 +135,60 @@ const ok = (c, m) => {
     shown = (await device.shell('dumpsys notification --noredact').catch(() => '')).toString().includes('에뮬레이터 알림 시험');
   }
   ok(shown, '앱을 내려도 시간에 알림이 뜸');
+  step('빠른 메모');
+  // 앱이 뒤에 있을 때 다른 앱에서 공유 → 입력창 → 추가 → 앱을 올리면 오늘 메모에
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const ui = async () => {
+    await device.shell('uiautomator dump /sdcard/u.xml').catch(() => '');
+    return (await device.shell('cat /sdcard/u.xml').catch(() => '')).toString();
+  };
+  const tap = async (id) => {
+    for (let i = 0; i < 10; i++) {
+      const m = new RegExp(`resource-id="com\\.dailymemo\\.app:id/${id}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`).exec(await ui());
+      if (m) {
+        await device.shell(`input tap ${(+m[1] + +m[3]) / 2 | 0} ${(+m[2] + +m[4]) / 2 | 0}`);
+        return true;
+      }
+      await sleep(1500);
+    }
+    return false;
+  };
+  const quick = async (args) => { await device.shell('am start -W ' + args); await sleep(2500); };
+  await quick(`-a android.intent.action.SEND -t text/plain --es android.intent.extra.SUBJECT 'QuickTitle' --es android.intent.extra.TEXT 'https://example.com/a?b=1' -n com.dailymemo.app/.QuickMemoActivity`);
+  fs.writeFileSync('device-quick.png', await device.screenshot());
+  const shareUi = await ui();
+  ok(shareUi.includes('QuickTitle') && shareUi.includes('example.com'), '공유한 글이 입력창에');
+  ok(await tap('quick_save'), '추가 누름');
+  await sleep(1500);
   await device.shell('am start -n com.dailymemo.app/.MainActivity');
-  await page2.waitForTimeout(3000);
+  const has = (p, t) => p.waitForFunction((x) => document.querySelector('#editor').textContent.includes(x), t, { timeout: 20000 }).then(() => true, () => false);
+  const count = (p, t) => p.evaluate((x) => document.querySelector('#editor').textContent.split(x).length - 1, t);
+  ok(await has(page2, 'QuickTitle'), '뒤에 있던 앱: 오늘 메모에 추가됨');
+  // 앱이 꺼져 있을 때: 글자를 직접 입력 → 앱을 켜면 오늘 메모에, 한 번만
+  await device.shell('am force-stop com.dailymemo.app');
+  await sleep(1500);
+  await quick('-a com.dailymemo.app.QUICK -n com.dailymemo.app/.QuickMemoActivity');
+  await device.shell('input text ColdQuick');
+  await sleep(1000);
+  ok(await tap('quick_save'), '꺼진 앱에서 적기');
+  await sleep(1500);
+  const inbox = (await device.shell('run-as com.dailymemo.app ls no_backup/quick-inbox')).toString();
+  ok(/\.json/.test(inbox), '앱을 켜기 전에는 기기에 보관 ' + inbox.trim());
+  await device.shell('am start -n com.dailymemo.app/.MainActivity');
+  const page3 = await connect('빠른 메모 뒤 WebView 연결');
+  await page3.waitForSelector('#note-title', { timeout: 60000 });
+  ok(await has(page3, 'ColdQuick') && (await count(page3, 'ColdQuick')) === 1 && (await count(page3, 'QuickTitle')) === 1, '꺼져 있던 앱: 켜면 한 번만 추가됨');
+  await sleep(1000);
+  ok(!/\.json/.test((await device.shell('run-as com.dailymemo.app ls no_backup/quick-inbox')).toString()), '합친 뒤에는 보관함이 빔');
+  ok((await device.shell('dumpsys appwidget')).toString().includes('com.dailymemo.app/.QuickWidget') || (await device.shell('dumpsys appwidget')).toString().includes('com.dailymemo.app.QuickWidget'), '위젯 목록에 있음');
+  ok((await device.shell('dumpsys shortcut com.dailymemo.app')).toString().includes('id=quick'), '아이콘 길게 누르기 메뉴에 있음');
+  await page3.waitForTimeout(1000);
 
   step('마무리');
   // 서랍 메뉴를 연 화면: 위(로고)·아래(동기화 상태·설정 버튼)가 시스템 막대에 가리지 않는지 눈으로 확인용
-  await page2.evaluate(() => document.querySelector('#btn-drawer') && document.querySelector('#btn-drawer').click()).catch(() => {});
-  await page2.waitForTimeout(600);
-  const sb = await page2.evaluate(() => { const r = document.querySelector('#sidebar').getBoundingClientRect(); const f = document.querySelector('#sidebar').lastElementChild.getBoundingClientRect(); return { top: r.top, footBottom: f.bottom, innerH: innerHeight, pad: getComputedStyle(document.querySelector('#sidebar')).paddingBottom }; }).catch(() => null);
+  await page3.evaluate(() => document.querySelector('#btn-drawer') && document.querySelector('#btn-drawer').click()).catch(() => {});
+  await page3.waitForTimeout(600);
+  const sb = await page3.evaluate(() => { const r = document.querySelector('#sidebar').getBoundingClientRect(); const f = document.querySelector('#sidebar').lastElementChild.getBoundingClientRect(); return { top: r.top, footBottom: f.bottom, innerH: innerHeight, pad: getComputedStyle(document.querySelector('#sidebar')).paddingBottom }; }).catch(() => null);
   console.log('  서랍', JSON.stringify(sb));
   fs.writeFileSync('device-screenshot.png', await device.screenshot());
   await device.close();

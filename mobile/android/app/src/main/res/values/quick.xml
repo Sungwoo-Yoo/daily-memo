@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="quick_paper">#FBFAF7</color>
+    <color name="quick_field">#FFFFFF</color>
+    <color name="quick_line">#E3DFD6</color>
+    <color name="quick_ink">#23211E</color>
+    <color name="quick_ink_soft">#6F6A61</color>
+    <color name="quick_accent">#C04A22</color>
+
+    <string name="quick_title">오늘 메모에 추가</string>
+    <string name="quick_title_share">공유한 글을 오늘 메모에 추가</string>
+    <string name="quick_hint">떠오른 걸 적어 보세요</string>
+    <string name="quick_save">추가</string>
+    <string name="quick_cancel">취소</string>
+    <string name="quick_saved">오늘 메모에 추가했어요</string>
+    <string name="quick_failed">저장하지 못했어요. 휴대폰 저장 공간을 확인해 주세요.</string>
+    <string name="quick_discard">적은 내용을 버릴까요?</string>
+    <string name="quick_discard_yes">버리기</string>
+    <string name="quick_discard_no">계속 쓰기</string>
+    <string name="quick_label">빠른 메모</string>
+    <string name="quick_widget_text">메모 적기</string>
+    <string name="quick_widget_desc">누르면 앱을 열지 않고 오늘 메모에 적어요</string>
+
+    <!-- 홈 화면 위에 뜨는 작은 창 -->
+    <style name="QuickMemo" parent="Theme.AppCompat.DayNight.Dialog">
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowBackground">@drawable/quick_dialog_bg</item>
+        <item name="android:windowSoftInputMode">stateVisible|adjustResize</item>
+        <item name="colorPrimary">@color/quick_accent</item>
+        <item name="colorAccent">@color/quick_accent</item>
+    </style>
+</resources>

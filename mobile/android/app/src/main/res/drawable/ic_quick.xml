@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 주황 동그라미 + 연필 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#D0542A" android:pathData="M12,12m-12,0a12,12 0,1 1,24 0a12,12 0,1 1,-24 0" />
+    <path android:fillColor="#FBFAF7" android:pathData="M7,14.8V17h2.2l6.5,-6.5l-2.2,-2.2zM17.4,8.8a0.6,0.6 0,0 0,0 -0.85l-1.35,-1.35a0.6,0.6 0,0 0,-0.85 0l-1.05,1.05l2.2,2.2z" />
+</vector>

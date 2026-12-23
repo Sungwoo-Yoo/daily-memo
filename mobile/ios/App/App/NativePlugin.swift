@@ -1,6 +1,7 @@
 // 휴대폰 기본 기능 (Android 의 NativePlugin.java 와 같은 API, JS 쪽: mobile/src/native.js)
 //  - request: WKWebView 의 fetch 는 CORS 에 막히고 WebDAV 의 PROPFIND/MKCOL 도 못 보낸다 → 기기에서 직접 HTTP
 //  - secure*: 비밀번호·로그인 토큰은 iOS 키체인(이 기기에서만, 잠금 해제 후 읽기)에 둔다
+//  - quickList/quickDone: 바로가기로 적은 빠른 메모 꺼내기 (QuickMemo.swift)
 import Foundation
 import Capacitor
 import Security
@@ -14,7 +15,24 @@ public class DailyMemoNativePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "secureGet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "secureSet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "secureRemove", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "quickList", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "quickDone", returnType: CAPPluginReturnPromise),
     ]
+
+    public override func load() {
+        NotificationCenter.default.addObserver(forName: QuickInbox.changed, object: nil, queue: .main) { [weak self] _ in
+            self?.notifyListeners("quick", data: [:])
+        }
+    }
+
+    @objc func quickList(_ call: CAPPluginCall) {
+        call.resolve(["items": QuickInbox.list()])
+    }
+
+    @objc func quickDone(_ call: CAPPluginCall) {
+        for id in call.getArray("ids", String.self) ?? [] { QuickInbox.done(id) }
+        call.resolve()
+    }
 
     // 쿠키·캐시를 남기지 않는 세션 (WebDAV 응답이 캐시되면 동기화가 어긋난다)
     private lazy var session: URLSession = {

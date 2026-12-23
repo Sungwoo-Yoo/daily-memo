@@ -32,7 +32,7 @@ jobs:
           npx cap sync android
       - name: Build APK
         working-directory: mobile/android
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
       - name: Rename
         run: |
           V=$(node -p "require('./mobile/package.json').version")
@@ -76,20 +76,26 @@ jobs:
           script: |
             adb wait-for-device && adb shell getprop sys.boot_completed && echo '::notice title=device::에뮬레이터 부팅됨'
             adb install -r out/*.apk
+            adb install -r mobile/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w -e class com.dailymemo.app.QuickWidgetTest com.dailymemo.app.test/androidx.test.runner.AndroidJUnitRunner | tee widget.txt
+            grep -q 'OK (1 test)' widget.txt
+            adb exec-out run-as com.dailymemo.app cat cache/widget.png > device-widget.png
             adb shell am start -n com.dailymemo.app/.MainActivity
             NODE_PATH=/tmp/dt/node_modules node mobile/test/device.cjs
       - name: Device screenshot
         if: always()
         run: |
-          [ -f device-screenshot.png ] || exit 0
-          echo "=== IMG android.png $(wc -c < device-screenshot.png) ==="
-          base64 -w 120 device-screenshot.png | sed 's/^/IMG64 /'
-          echo "=== END ==="
+          for f in device-*.png; do
+            [ -f "$f" ] || continue
+            echo "=== IMG $f $(wc -c < "$f") ==="
+            base64 -w 120 "$f" | sed 's/^/IMG64 /'
+            echo "=== END ==="
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: device-test
-          path: device-screenshot.png
+          path: device-*.png
           if-no-files-found: ignore
 
   # iPhone · iPad: 시뮬레이터용으로 빌드하고, 앱 안의 시험(test/ios-selftest.js)을 돌린다

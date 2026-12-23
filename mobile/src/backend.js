@@ -5,7 +5,7 @@ import { App } from '@capacitor/app';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import * as vfs from './shims/fs.js';
 import crypto from './shims/crypto.js';
-import { isNative, nativeFetch, secure, REMEMBER_KEY } from './native.js';
+import { isNative, nativeFetch, secure, quickInbox, REMEMBER_KEY } from './native.js';
 import { Store } from '../../lib/store.js';
 import { syncOnce, testConnection } from '../../lib/sync.js';
 import { CloudSync, auth as cloudAuth } from '../../lib/cloud.js';
@@ -475,6 +475,36 @@ async function assetBase() {
   return Capacitor.convertFileSrc(uri).replace(/\/*$/, '/');
 }
 
+// 위젯 · 바로가기 · 공유로 적어 둔 빠른 메모를 메모에 합친다.
+// 저장까지 끝난 뒤에 지운다: 중간에 꺼지면 다음에 다시 합친다 (사라지는 것보다 두 번 들어가는 편이 낫다)
+let quickTaking = Promise.resolve();
+const quickTaken = new Set(); // 이번 실행에서 이미 넣은 것 (저장이 안 돼 지우지 못했을 때 또 넣지 않게)
+async function takeQuickNow(starting) {
+  // 화면이 떠 있으면 화면이 직접 넣는다 (편집 중인 글과 섞여도 안전). 아직이면 화면이 준비됐을 때 다시 부른다 (quick.onAdd)
+  const ui = listeners.get('quick:add') || [];
+  if (!starting && !ui.length) return;
+  for (const it of await quickInbox.list()) {
+    const text = String(it.text || '').trim();
+    if (!quickTaken.has(it.id) && text && /^\d{4}-\d\d-\d\d$/.test(it.date) && /^\d\d:\d\d$/.test(it.time)) {
+      if (starting) {
+        const esc = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
+        store.appendDaily(it.date, { html: `<div><b>${it.time}</b> ${esc}</div>`, md: `- **${it.time}** ${text.replace(/\n/g, '  \n  ')}\n` }, settings.defaultFormat);
+      } else {
+        for (const cb of ui) await cb({ date: it.date, time: it.time, text });
+        await Promise.all(flushers.map((cb) => cb()));
+      }
+      quickTaken.add(it.id);
+    }
+    await vfs.flush();
+    if (vfs.unsaved()) throw new Error('메모를 저장하지 못해 빠른 메모를 남겨 둡니다');
+    await quickInbox.done([it.id]);
+  }
+}
+function takeQuick(starting = false) {
+  quickTaking = quickTaking.then(() => takeQuickNow(starting)).catch((e) => console.warn('[빠른 메모]', e));
+  return quickTaking;
+}
+
 const ready = (async () => {
   await vfs.load([''], { errorHandler: (e) => console.warn('[저장소]', e) });
   settings = await loadSettings();
@@ -488,6 +518,8 @@ const ready = (async () => {
   store = new Store(DATA_DIR);
   store.extraRefs = () => JSON.stringify(settings.template);
   window.MEMO_ASSET_BASE = await assetBase().catch(() => '');
+  await takeQuick(true);
+  quickInbox.onChange(() => ready.then(() => takeQuick()));
   if (isNative && !WEB) {
     alarms = createAlarms({
       enabled: () => !!settings.alarms,
@@ -514,6 +546,7 @@ const ready = (async () => {
     if (settings.sync.enabled && !settings.cloud.enabled) runSync();
   });
   App.addListener('resume', () => {
+    takeQuick();
     if (cloud) cloud.reconnectNow();
     if (settings.sync.enabled && !settings.cloud.enabled) runSync();
     tickTodos();
@@ -682,7 +715,16 @@ export const api = {
     detect: call(() => []),
     onStatus: (cb) => on('sync:status', cb),
   },
-  quick: { submit: call(() => {}), cancel: call(() => {}), openMain: call(() => {}), onShown: () => {}, onAdd: () => {} },
+  quick: {
+    submit: call(() => {}),
+    cancel: call(() => {}),
+    openMain: call(() => {}),
+    onShown: () => {},
+    onAdd: (cb) => {
+      on('quick:add', cb);
+      ready.then(() => takeQuick()); // 켜지는 동안 적은 것
+    },
+  },
   cloud: {
     status: call(() => (cloud ? cloud.status() : { ...cloudStatus, server: settings.cloud.server, email: settings.cloud.email })),
     register: call(cloudCall(async ({ server, email, password, emailCode }) => {

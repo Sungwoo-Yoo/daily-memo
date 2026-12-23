@@ -6,13 +6,18 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
@@ -39,14 +44,17 @@ import okhttp3.internal.http.HttpMethod;
  * Daily Memo 휴대폰 기능 (mobile/src/native.js 에서 부른다)
  *  - request: 기기에서 직접 HTTP 요청 (WebDAV 의 PROPFIND/MKCOL 포함, CORS 없음)
  *  - secureGet/Set/Remove: 비밀번호·로그인 토큰을 Android Keystore 키로 암호화해서 저장
+ *  - quickList/quickDone: 위젯 · 공유로 적은 빠른 메모 꺼내기 (QuickInbox)
  */
 @CapacitorPlugin(name = "DailyMemoNative")
 public class NativePlugin extends Plugin {
 
     private OkHttpClient client;
+    private static WeakReference<NativePlugin> live = new WeakReference<>(null);
 
     @Override
     public void load() {
+        live = new WeakReference<>(this);
         client = new OkHttpClient.Builder()
                 .connectTimeout(20, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS)
@@ -186,6 +194,29 @@ public class NativePlugin extends Plugin {
     public void secureRemove(PluginCall call) {
         String k = call.getString("key");
         if (k != null) prefs().edit().remove(k).apply();
+        call.resolve();
+    }
+
+    // ---------------------------------------------------------------- 빠른 메모
+    // 앱이 뒤에 켜져 있으면 바로 가져가게 알린다 (꺼져 있으면 다음에 켤 때)
+    static void quickChanged() {
+        NativePlugin p = live.get();
+        if (p != null) p.notifyListeners("quick", new JSObject());
+    }
+
+    @PluginMethod
+    public void quickList(PluginCall call) {
+        JSArray items = new JSArray();
+        for (JSONObject o : QuickInbox.list(getContext())) items.put(o);
+        JSObject out = new JSObject();
+        out.put("items", items);
+        call.resolve(out);
+    }
+
+    @PluginMethod
+    public void quickDone(PluginCall call) {
+        JSONArray ids = call.getArray("ids", new JSArray());
+        for (int i = 0; i < ids.length(); i++) QuickInbox.done(getContext(), ids.optString(i));
         call.resolve();
     }
 }

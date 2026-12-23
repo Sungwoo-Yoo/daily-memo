@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="quick_paper">#23262D</color>
+    <color name="quick_field">#1B1D22</color>
+    <color name="quick_line">#3A3F49</color>
+    <color name="quick_ink">#E8E6E1</color>
+    <color name="quick_ink_soft">#AAA69E</color>
+    <color name="quick_accent">#FF8A5B</color>
+</resources>

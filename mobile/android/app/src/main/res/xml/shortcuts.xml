@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 앱 아이콘을 길게 누르면 나오는 메뉴 -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_quick"
+        android:shortcutId="quick"
+        android:shortcutLongLabel="@string/quick_label"
+        android:shortcutShortLabel="@string/quick_label">
+        <intent
+            android:action="com.dailymemo.app.QUICK"
+            android:targetClass="com.dailymemo.app.QuickMemoActivity"
+            android:targetPackage="com.dailymemo.app" />
+    </shortcut>
+</shortcuts>

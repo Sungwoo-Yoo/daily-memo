@@ -154,6 +154,9 @@ async function loadData(p) {
   return Buffer.from(r.data, 'base64');
 }
 
+// 아직 기기에 쓰지 못한 것이 있는지 (저장 공간이 없을 때 등)
+export const unsaved = () => pending.size > 0;
+
 export const has = (p) => files.has(norm(p));
 export const memoryData = (p) => files.get(norm(p))?.data || null;
 export const pendingCount = () => pending.size;

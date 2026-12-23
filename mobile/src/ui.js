@@ -47,6 +47,19 @@ function init() {
   const clickHelp = $('.help-click');
   if (clickHelp) clickHelp.textContent = '쓰는 중에는 링크를 누르면 아래에 "열기"가 나와요.';
 
+  // 도움말: 휴대폰에서 빠른 메모를 여는 법
+  const tips = $('.help-tips');
+  const PF = Capacitor.getPlatform();
+  if (tips && Capacitor.isNativePlatform()) {
+    const dt = document.createElement('dt');
+    const dd = document.createElement('dd');
+    dt.textContent = '앱을 열지 않고 적기';
+    dd.textContent = PF === 'android'
+      ? '홈 화면에 "빠른 메모" 위젯을 놓거나 앱 아이콘을 길게 누르세요. 다른 앱에서 글을 공유할 때 Daily Memo를 골라도 돼요.'
+      : '홈 화면의 앱 아이콘을 길게 누르고 "빠른 메모"를 고르세요.';
+    tips.prepend(dt, dd);
+  }
+
   PHONE.addEventListener('change', () => setDrawer(false));
 
   // 휴대폰 뒤로 가기: 열린 창 닫기 → 서랍 닫기 → 앱 내리기

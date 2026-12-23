@@ -80,3 +80,20 @@ export const secure = {
     await Native.secureRemove({ key });
   },
 };
+
+// ---------------------------------------------------------------- 빠른 메모 (위젯 · 바로가기 · 다른 앱의 공유)
+// 적은 글은 기기 쪽에 잠깐 쌓여 있다 → list 로 꺼내 메모에 넣고, 저장한 뒤 done 으로 지운다
+// (브라우저에서 시험할 때는 localStorage. 웹 버전에는 없다)
+const QUICK_TEST = 'dm-quick-inbox';
+const testInbox = () => (WEB ? [] : JSON.parse(localStorage.getItem(QUICK_TEST) || '[]'));
+export const quickInbox = {
+  list: async () => (isNative ? (await Native.quickList()).items || [] : testInbox()),
+  done: async (ids) => {
+    if (isNative) await Native.quickDone({ ids });
+    else if (!WEB) localStorage.setItem(QUICK_TEST, JSON.stringify(testInbox().filter((x) => !ids.includes(x.id))));
+  },
+  onChange: (cb) => {
+    if (isNative) Native.addListener('quick', cb);
+    else if (!WEB) window.addEventListener('dm-quick-test', cb);
+  },
+};

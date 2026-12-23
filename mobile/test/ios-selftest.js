@@ -120,6 +120,14 @@
       await window.api.sync.now();
       await sleep(1500);
       await send('1', { next: 'restart' });
+    } else if (phase === '3') {
+      const seen = () => document.querySelector('#editor').textContent.split('시뮬레이터 빠른 메모').length - 1;
+      await waitFor(() => seen() > 0, 60000);
+      step('빠른 메모 ' + seen());
+      await sleep(1500);
+      const date = document.querySelector('#editor').textContent.includes('시뮬레이터에서 쓴 메모');
+      ok(seen() === 1 && date, '빠른 메모가 오늘 메모에 한 번 추가됨 (' + seen() + ')');
+      await send('3', { done: true });
     } else {
       await waitFor(() => /시뮬레이터에서 쓴 메모/.test(document.querySelector('#editor').textContent), 20000);
       ok(document.querySelector('#editor').textContent.includes('시뮬레이터에서 쓴 메모'), '앱을 다시 켜도 메모 유지');

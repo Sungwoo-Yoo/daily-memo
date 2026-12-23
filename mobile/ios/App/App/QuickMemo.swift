@@ -84,6 +84,7 @@ final class QuickMemoController: UIViewController, UITextViewDelegate, UIAdaptiv
         navigationController?.navigationBar.tintColor = accent
         navigationItem.leftBarButtonItem = UIBarButtonItem(title: "취소", style: .plain, target: self, action: #selector(cancel))
         navigationItem.rightBarButtonItem = addButton
+        addButton.tintColor = accent // iOS 26 의 채워진 단추는 막대 색을 따르지 않는다
         addButton.isEnabled = false
 
         textView.font = .preferredFont(forTextStyle: .body)
@@ -118,7 +119,7 @@ final class QuickMemoController: UIViewController, UITextViewDelegate, UIAdaptiv
         if let t = UserDefaults.standard.string(forKey: "dmQuickTest"), !t.isEmpty, textView.text.isEmpty {
             textView.text = t
             textViewDidChange(textView)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in self?.save() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.save() }
         }
         #endif
     }

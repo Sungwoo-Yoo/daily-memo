@@ -191,7 +191,8 @@ function pickDevice() {
     phase = '3';
     try { simctl('terminate', d.udid, BUNDLE); } catch {}
     await new Promise((r) => setTimeout(r, 2000));
-    setTimeout(() => { try { simctl('io', d.udid, 'screenshot', `ios-${KIND}-quick.png`); } catch {} }, 11000);
+    // 입력창 화면: 언제 뜰지 몰라 여러 장 찍는다 (launch 가 멈춰도 찍히게 따로 돌린다)
+    require('child_process').spawn('sh', ['-c', 'for i in 1 2 3 4 5 6 7 8; do sleep 6; xcrun simctl io "$0" screenshot "ios-$1-quick$i.png"; done', d.udid, KIND], { stdio: 'ignore' }).unref();
     r3 = await launchUntil('3', '빠른 메모', 3 * 60 * 1000, ['-dmQuickTest', '시뮬레이터 빠른 메모']);
     if (!r1 || !r2 || !r3) {
       try {

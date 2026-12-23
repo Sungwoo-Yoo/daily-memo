@@ -1,7 +1,7 @@
 // 휴대폰 할 일 알림: 시간을 붙인 할 일(예: "15:00 회의")을 기기에 미리 예약해 둔다.
 // 앱이 꺼져 있어도 그 시간에 휴대폰이 알림을 띄운다 (서버를 거치지 않음).
 //  - 오늘부터 7일 안의 할 일 + 반복 할 일, 가까운 것부터 최대 50개 (iOS 는 앱마다 64개까지 예약 가능)
-//  - 할 일이 바뀔 때마다 이 앱이 예약한 것을 지우고 다시 예약한다
+//  - 할 일이 바뀔 때마다 다시 예약하고, 없어진 것만 취소한다
 import { LocalNotifications } from '@capacitor/local-notifications';
 
 const DAYS = 7;
@@ -24,14 +24,14 @@ function nid(key) {
 }
 
 // 예약할 목록 (순수 함수: 시험에서도 씀)
-export function planAlarms(todos, rules, Recur, now = new Date()) {
+export function planAlarms(todos, rules, Recur, now = new Date(), from = now.getTime() + 5000) {
   const out = [];
   const seen = new Set();
   const push = (id, text, date, time) => {
     const t = Recur.normTime(time);
     if (!t) return;
     const when = at(date, t);
-    if (when.getTime() <= now.getTime() + 5000) return;
+    if (when.getTime() <= from) return;
     const key = `${id}|${date}|${t}`;
     if (seen.has(key)) return;
     seen.add(key);
@@ -83,14 +83,20 @@ export function createAlarms({ enabled, readTodos, readRecurring, Recur, onOpen 
   async function apply() {
     const on = enabled();
     const perm = await LocalNotifications.checkPermissions().catch(() => ({ display: 'denied' }));
-    const old = await ours().catch(() => []);
+    const live = on && perm.display === 'granted';
+    const now = new Date();
+    const plan = live ? planAlarms(readTodos(), readRecurring(), Recur, now) : [];
+    // 곧 울릴 것과 방금 시각이 지난 것(절전 중이면 조금 늦게 울린다)은 건드리지 않는다.
+    // 다시 예약할 것도 미리 취소하지 않는다: schedule 이 같은 번호를 바꿔 넣으므로, 비는 틈이 없다
+    const keep = new Set(plan.map((p) => p.id));
+    if (live) for (const p of planAlarms(readTodos(), readRecurring(), Recur, now, now.getTime() - 15 * 60000)) if (p.at <= now.getTime() + 5000) keep.add(p.id);
+    const old = (await ours().catch(() => [])).filter((n) => !keep.has(Number(n.id)));
     if (old.length) await LocalNotifications.cancel({ notifications: old.map((n) => ({ id: n.id })) }).catch(() => {});
-    if (!on || perm.display !== 'granted') return { scheduled: 0 };
+    if (!live) return { scheduled: 0 };
     await setup();
     // 휴대폰 설정에서 나중에 허용할 수도 있어서 매번 확인
     const s = await LocalNotifications.checkExactNotificationSetting().catch(() => ({ exact_alarm: 'granted' }));
     const exact = s.exact_alarm === 'granted';
-    const plan = planAlarms(readTodos(), readRecurring(), Recur);
     if (!plan.length) return { scheduled: 0 };
     await LocalNotifications.schedule({
       notifications: plan.map((p) => ({

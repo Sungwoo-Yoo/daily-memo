@@ -121,11 +121,13 @@ const ok = (c, m) => {
     return { time, alarms: s.alarms };
   }).catch((e) => ({ error: e.message }));
   let alarmDump = '';
-  for (let i = 0; i < 15 && !alarmDump.includes('com.dailymemo.app'); i++) {
+  // 지난 기록이 아니라 지금 걸려 있는 알람을 본다
+  const pendingAlarm = () => /RTC_WAKEUP[^\n]*com\.dailymemo\.app/.test(alarmDump);
+  for (let i = 0; i < 15 && !pendingAlarm(); i++) {
     if (i) await new Promise((r) => setTimeout(r, 2000));
     alarmDump = (await device.shell('dumpsys alarm').catch(() => '')).toString();
   }
-  ok(al.alarms === true && alarmDump.includes('com.dailymemo.app'), '할 일 알림 예약 ' + JSON.stringify(al));
+  ok(al.alarms === true && pendingAlarm(), '할 일 알림 예약 ' + JSON.stringify(al));
   // 예약이 끝난 다음에 앱을 내린다 (에뮬레이터가 느리면 예약 전에 내려가 알림이 안 뜬 적이 있다)
   // 앱을 내려도 그 시간에 알림이 뜨는지
   await device.shell('input keyevent KEYCODE_HOME');
@@ -135,6 +137,18 @@ const ok = (c, m) => {
     shown = (await device.shell('dumpsys notification --noredact').catch(() => '')).toString().includes('에뮬레이터 알림 시험');
   }
   ok(shown, '앱을 내려도 시간에 알림이 뜸');
+  if (!shown) {
+    const pick = (s, re) => s.split('\n').filter((l) => re.test(l)).slice(-40).join('\n').slice(0, 6000);
+    const sh = async (c) => (await device.shell(c).catch((e) => e.message)).toString();
+    const grep = async (c, re) => console.log(`--- ${c}\n` + pick(await sh(c), re));
+    console.log('--- 예약했을 때\n' + pick(alarmDump, /dailymemo/));
+    await grep('dumpsys alarm', /dailymemo/);
+    await grep('dumpsys notification --noredact', /dailymemo/);
+    await grep('logcat -d -v time', /LocalNotif|Capacitor\/LN|TimedNotif|dailymemo.*(alarm|broadcast|freez|kill|ANR)|(Alarm|ActivityManager|Broadcast).*dailymemo/i);
+    await grep('appops get com.dailymemo.app', /./);
+    await grep('date', /./);
+    await grep('dumpsys activity activities', /ResumedActivity/);
+  }
   step('빠른 메모');
   // 앱이 뒤에 있을 때 다른 앱에서 공유 → 입력창 → 추가 → 앱을 올리면 오늘 메모에
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

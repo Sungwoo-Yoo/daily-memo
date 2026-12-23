@@ -17,6 +17,7 @@
 (데스크톱 1.2.5 에 들어간 항목, 모바일은 다음 버전에: 같은 기기에서 다시 로그인하면 예전 로그인 정리(deviceKey, 서버 필요).
 데스크톱만: i3 등에서 키링 찾기)
 
+- [x] (데스크톱 1.2.6) 윈도우 설치 화면에 그림 · 소개 넣기 (build/make-installer.cjs 로 만듦, build/installer.nsh)
 - [ ] 앱 스토어(Play · App Store)로 배포하게 되면: 앱 안에서 외부 결제로 보내는 버튼은 스토어 정책 확인 필요
 - [x] Microsoft Store 버전 (.appx) — 스토어 버전은 스토어가 업데이트 (docs/microsoft-store.md)
 - [x] 안 쓰는 이미지 정리: 설정의 단추로만 지움 (자동 정리 없음). 서버 `DELETE /v1/blobs` 필요 → 서버 먼저 배포.

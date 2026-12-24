@@ -12,6 +12,7 @@ const { syncOnce, testConnection, detectCloudFolders } = require('./lib/sync');
 const { runBackup } = require('./lib/backup');
 const { CloudSync, auth: cloudAuth } = require('./lib/cloud');
 const { scanImages, cleanImages } = require('./lib/images');
+const { quickEntry } = require('./lib/quick');
 const Recur = require('./src/js/recur');
 
 // 리눅스: Chromium 은 GNOME · KDE 같은 큰 데스크톱에서만 키링을 찾는다. i3 · sway 등에서는 키링이 켜져 있어도
@@ -858,12 +859,12 @@ async function addQuickMemo(text) {
   if (!text) return;
   const now = new Date();
   const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const entry = quickEntry({ time, text, device: process.platform });
   // 편집기가 떠 있으면 편집기에 직접 넣는다 (편집 중인 내용과 섞여도 안전)
   if (win && !win.isDestroyed() && !win.webContents.isLoading()) {
-    win.webContents.send('quick:add', { date: ymd(now), time, text });
+    win.webContents.send('quick:add', { date: ymd(now), ...entry });
   } else {
-    const esc = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
-    store.appendDaily(ymd(now), { html: `<div><b>${time}</b> ${esc}</div>`, md: `- **${time}** ${text.replace(/\n/g, '  \n  ')}\n` }, settings.defaultFormat);
+    store.appendDaily(ymd(now), entry, settings.defaultFormat);
     scheduleSyncSoon();
   }
 }

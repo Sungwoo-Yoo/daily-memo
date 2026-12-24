@@ -177,7 +177,7 @@ const ok = (c, m) => {
   await device.shell('am start -n com.dailymemo.app/.MainActivity');
   const has = (p, t) => p.waitForFunction((x) => document.querySelector('#editor').textContent.includes(x), t, { timeout: 20000 }).then(() => true, () => false);
   const count = (p, t) => p.evaluate((x) => document.querySelector('#editor').textContent.split(x).length - 1, t);
-  ok(await has(page2, 'QuickTitle'), '뒤에 있던 앱: 오늘 메모에 추가됨');
+  ok(await has(page2, '· 안드로이드 QuickTitle'), '뒤에 있던 앱: 오늘 메모에 시각 · 기기와 함께 추가됨');
   // 앱이 꺼져 있을 때: 글자를 직접 입력 → 앱을 켜면 오늘 메모에, 한 번만
   await device.shell('am force-stop com.dailymemo.app');
   await sleep(1500);
@@ -191,7 +191,7 @@ const ok = (c, m) => {
   await device.shell('am start -n com.dailymemo.app/.MainActivity');
   const page3 = await connect('빠른 메모 뒤 WebView 연결');
   await page3.waitForSelector('#note-title', { timeout: 60000 });
-  ok(await has(page3, 'ColdQuick') && (await count(page3, 'ColdQuick')) === 1 && (await count(page3, 'QuickTitle')) === 1, '꺼져 있던 앱: 켜면 한 번만 추가됨');
+  ok(await has(page3, '· 안드로이드 ColdQuick') && (await count(page3, 'ColdQuick')) === 1 && (await count(page3, 'QuickTitle')) === 1, '꺼져 있던 앱: 켜면 한 번만 추가됨');
   await sleep(1000);
   ok(!/\.json/.test((await device.shell('run-as com.dailymemo.app ls no_backup/quick-inbox')).toString()), '합친 뒤에는 보관함이 빔');
   ok((await device.shell('dumpsys appwidget')).toString().includes('com.dailymemo.app/.QuickWidget') || (await device.shell('dumpsys appwidget')).toString().includes('com.dailymemo.app.QuickWidget'), '위젯 목록에 있음');

@@ -127,6 +127,8 @@
       await sleep(1500);
       const date = document.querySelector('#editor').textContent.includes('시뮬레이터에서 쓴 메모');
       ok(seen() === 1 && date, '빠른 메모가 오늘 메모에 한 번 추가됨 (' + seen() + ')');
+      const line = (/\d\d:\d\d · \S+ 시뮬레이터 빠른 메모/.exec(document.querySelector('#editor').textContent) || [''])[0];
+      ok(/· (아이폰|아이패드) /.test(line), '적은 시각 · 기기: ' + line);
       await send('3', { done: true });
     } else {
       await waitFor(() => /시뮬레이터에서 쓴 메모/.test(document.querySelector('#editor').textContent), 20000);

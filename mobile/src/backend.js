@@ -12,6 +12,7 @@ import { CloudSync, auth as cloudAuth } from '../../lib/cloud.js';
 import { scanImages, cleanImages } from '../../lib/images.js';
 import Recur from '../../src/js/recur.js';
 import { createAlarms } from './alarms.js';
+import { quickEntry } from '../../lib/quick.js';
 
 // 기기에서는 HTTP 를 기기가 직접 보낸다 (CORS · WebDAV 메서드 문제 없음)
 if (isNative) globalThis.fetch = nativeFetch;
@@ -479,6 +480,8 @@ async function assetBase() {
 // 저장까지 끝난 뒤에 지운다: 중간에 꺼지면 다음에 다시 합친다 (사라지는 것보다 두 번 들어가는 편이 낫다)
 let quickTaking = Promise.resolve();
 const quickTaken = new Set(); // 이번 실행에서 이미 넣은 것 (저장이 안 돼 지우지 못했을 때 또 넣지 않게)
+// iPad 의 웹뷰는 자신을 Macintosh 라고 하기도 한다
+const quickDevice = () => (PLATFORM === 'ios' ? (/iPad|Macintosh/.test(navigator.userAgent) ? 'ipad' : 'iphone') : PLATFORM);
 async function takeQuickNow(starting) {
   // 화면이 떠 있으면 화면이 직접 넣는다 (편집 중인 글과 섞여도 안전). 아직이면 화면이 준비됐을 때 다시 부른다 (quick.onAdd)
   const ui = listeners.get('quick:add') || [];
@@ -486,11 +489,11 @@ async function takeQuickNow(starting) {
   for (const it of await quickInbox.list()) {
     const text = String(it.text || '').trim();
     if (!quickTaken.has(it.id) && text && /^\d{4}-\d\d-\d\d$/.test(it.date) && /^\d\d:\d\d$/.test(it.time)) {
+      const entry = quickEntry({ time: it.time, text, device: quickDevice() });
       if (starting) {
-        const esc = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
-        store.appendDaily(it.date, { html: `<div><b>${it.time}</b> ${esc}</div>`, md: `- **${it.time}** ${text.replace(/\n/g, '  \n  ')}\n` }, settings.defaultFormat);
+        store.appendDaily(it.date, entry, settings.defaultFormat);
       } else {
-        for (const cb of ui) await cb({ date: it.date, time: it.time, text });
+        for (const cb of ui) await cb({ date: it.date, ...entry });
         await Promise.all(flushers.map((cb) => cb()));
       }
       quickTaken.add(it.id);

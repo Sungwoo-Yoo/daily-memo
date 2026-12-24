@@ -1059,9 +1059,7 @@ function editTodo(t, span) {
 // =====================================================================
 // 빠른 메모 (전역 단축키 창에서 들어옴)
 // =====================================================================
-async function onQuickAdd({ date, time, text }) {
-  const html = `<div><b>${time}</b> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
-  const md = `- **${time}** ${text.replace(/\n/g, '  \n  ')}\n`;
+async function onQuickAdd({ date, html, md }) {
   if (current.kind === 'daily' && current.date === date) {
     // 열려 있는 메모에 직접 넣는다 → 편집 중인 내용과 충돌하지 않음
     if (isMd()) {

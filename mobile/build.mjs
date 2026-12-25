@@ -36,12 +36,22 @@ html = html.replace(
   '<meta charset="UTF-8" />\n  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />'
 );
 html = html.replace('<link rel="stylesheet" href="styles.css" />', '<link rel="stylesheet" href="styles.css" />\n  <link rel="stylesheet" href="mobile.css" />');
+// 웹 주소를 메신저에 보냈을 때 로고가 보이게 (그림은 소개 사이트의 것)
+const OG = `
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Daily Memo" />
+  <meta property="og:title" content="Daily Memo 웹" />
+  <meta property="og:description" content="브라우저에서 바로 쓰는 메모장" />
+  <meta property="og:image" content="https://dailymemo.org/img/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />`;
 if (WEB) {
   // 웹: 보안 정책(CSP)은 서버의 Caddy 가 헤더로 보낸다 (이미지 저장소 주소를 서버 설정에서 넣어야 해서)
   html = html.replace(`<meta http-equiv="Content-Security-Policy" content="${csp}" />`, '');
   if (html.includes('Content-Security-Policy')) throw new Error('웹 빌드에서 CSP meta 를 빼지 못했어요');
   html = html.replace('<link rel="stylesheet" href="mobile.css" />', '<link rel="stylesheet" href="mobile.css" />\n  <link rel="stylesheet" href="web.css" />');
-  html = html.replace('<title>Daily Memo</title>', '<title>Daily Memo 웹</title>\n  <meta name="robots" content="noindex" />');
+  html = html.replace('<title>Daily Memo</title>', '<title>Daily Memo 웹</title>\n  <meta name="robots" content="noindex" />' + OG);
 }
 const firstScript = html.indexOf('<script');
 if (firstScript < 0) throw new Error('index.html 에 script 가 없어요');

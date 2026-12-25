@@ -24,6 +24,14 @@ if (process.platform === 'linux' && !app.commandLine.hasSwitch('password-store')
   }
 }
 
+// 제목 줄: 윈도우와 리눅스 데스크톱에서는 따로 두지 않고 앱 화면 맨 윗줄에 창 단추만 얹는다 (맥은 createWindow 참고).
+// i3 · sway 처럼 창을 바둑판으로 나누는 환경은 창 단추가 필요 없고 테두리를 직접 그리므로 그대로 둔다
+const OVERLAY = process.platform === 'win32'
+  || (process.platform === 'linux'
+    && (process.env.XDG_CURRENT_DESKTOP || '').split(':').some((d) => /^(gnome.*|unity|x-cinnamon|cinnamon|deepin|pantheon|xfce|ukui|kde|mate|budgie|lxqt|lxde|cosmic)$/i.test(d)));
+const TITLE_H = 48;
+const titleBarOverlay = (dark) => ({ color: '#00000000', symbolColor: dark ? '#c9ccd3' : '#4a4842', height: TITLE_H });
+
 const USER_DIR = app.getPath('userData');
 const SETTINGS_FILE = path.join(USER_DIR, 'settings.json');
 const ASSETS = path.join(__dirname, 'assets');
@@ -76,6 +84,7 @@ function publicSettings(s) {
     lock: { ...lock, hasPin: !!hash },
     cloud: { enabled: s.cloud.enabled, server: s.cloud.server, email: s.cloud.email, canSave: safeStorage.isEncryptionAvailable() },
     canAutoInstall: canAutoInstall(),
+    titleOverlay: OVERLAY,
     version: app.getVersion(),
   };
 }
@@ -773,7 +782,20 @@ async function installUpdate(password) {
 
 // ---------------------------------------------------------------- 창
 const APP_URL = pathToFileURL(path.join(__dirname, 'src', 'index.html')).href;
+const isDark = () => (settings.theme === 'system' ? nativeTheme.shouldUseDarkColors : settings.theme === 'dark');
+// 메뉴 줄 대신: 왼쪽 위 로고를 누르면 나오는 메뉴
+function popupAppMenu() {
+  Menu.buildFromTemplate([
+    { label: '빠른 메모', accelerator: settings.quickShortcut || undefined, registerAccelerator: false, click: showQuick },
+    { type: 'separator' },
+    { role: 'reload', label: '새로 고침' },
+    { role: 'togglefullscreen', label: '전체 화면' },
+    { type: 'separator' },
+    { role: 'quit', label: '종료' },
+  ]).popup({ window: win, x: 12, y: TITLE_H - 6 });
+}
 function createWindow() {
+  nativeTheme.themeSource = settings.theme;
   win = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -784,6 +806,8 @@ function createWindow() {
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1d22' : '#fbfaf7',
     // 맥: 회색 제목 막대를 없애고 신호등 단추(닫기·최소화·확대)를 사이드바 윗줄에 얹는다
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 16, y: 19 } } : {}),
+    ...(OVERLAY ? { titleBarStyle: 'hidden', titleBarOverlay: titleBarOverlay(isDark()) } : {}),
+    autoHideMenuBar: true, // 파일 · 편집 · 보기 줄은 숨긴다 (단축키는 그대로, 메뉴는 로고를 누르면)
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -1061,6 +1085,11 @@ function registerIpc() {
   };
 
   ipcMain.handle('settings:get', () => publicSettings(settings));
+  ipcMain.handle('window:menu', () => { if (win) popupAppMenu(); });
+  ipcMain.handle('window:theme', (_e, theme) => {
+    nativeTheme.themeSource = settings.theme; // 로고 메뉴 · 오른쪽 클릭 메뉴 · 대화 상자도 같은 밝기로
+    if (OVERLAY && win && !win.isDestroyed()) win.setTitleBarOverlay(titleBarOverlay(theme === 'dark'));
+  });
   ipcMain.handle('settings:set', (_e, patchIn) => {
     // 화면에서만 쓰는 값과 잠금 PIN 은 여기서 바꾸지 않는다 (lock:set 으로만)
     const { copyData, canAutoInstall: _a, version: _v, cloud: _c, ...patch } = patchIn; // 클라우드는 cloud:* 로만

@@ -5,6 +5,7 @@ const on = (ch) => (cb) => ipcRenderer.on(ch, (_e, ...a) => cb(...a));
 
 contextBridge.exposeInMainWorld('api', {
   platform: process.platform,
+  win: { menu: inv('window:menu'), theme: inv('window:theme') },
   settings: { get: inv('settings:get'), set: inv('settings:set') },
   daily: {
     list: inv('daily:list'),

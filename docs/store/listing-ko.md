@@ -65,7 +65,7 @@ Microsoft Store 에 처음 올라왔어요. 스토어에서 설치하면 업데�
 - 범주: 생산성 (Productivity)
 - 저작권: © 2026 하루랩
 - 웹사이트: https://dailymemo.org
-- 지원 연락처: (사업자 연락 이메일 — 사업자 정보 확정 후 입력)
+- 지원 연락처: contact@dailymemo.org
 - 개인정보 처리방침: https://dailymemo.org/privacy/
 - 가격: 무료. 클라우드 구독은 dailymemo.org 결제 페이지에서 받습니다
   (스토어 정책상 게임이 아닌 데스크톱 앱은 자체 결제를 쓸 수 있음 — 제출 전에 최신 정책을 한 번 더 확인)

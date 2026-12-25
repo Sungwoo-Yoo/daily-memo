@@ -17,18 +17,8 @@
    - `Package/Identity/Publisher` (예: `CN=ABCD1234-...`)
    - `Package/Properties/PublisherDisplayName` (예: `하루랩`)
 
-이 세 값을 `package.json` 의 `build.appx` 에 넣습니다 (비밀 값이 아니라 공개되는 값이에요):
-
-```json
-"appx": {
-  "identityName": "Package/Identity/Name 값",
-  "publisher": "Package/Identity/Publisher 값",
-  "publisherDisplayName": "PublisherDisplayName 값",
-  ...
-}
-```
-
-지금 들어 있는 `00000Store.DailyMemo` · `CN=00000000-…` 는 자리표시 값이라 그대로 제출하면 거절됩니다.
+이 세 값은 `package.json` 의 `build.appx` 에 들어 있습니다 (비밀 값이 아니라 공개되는 값이에요).
+스토어의 값과 한 글자라도 다르면 패키지를 올릴 때 거절됩니다. 이름 끝의 `-` 도 스토어가 준 그대로입니다.
 
 ## 2. 패키지 만들기
 

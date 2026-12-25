@@ -75,6 +75,7 @@ function effectiveTheme() {
 function applyTheme() {
   const t = effectiveTheme();
   document.documentElement.dataset.theme = t;
+  if (api.win) api.win.theme(t); // 창 단추 색도 같이
   $('#btn-theme').replaceChildren(icon(t === 'dark' ? 'sun' : 'moon'));
   $('#btn-theme').title = t === 'dark' ? '밝은 화면으로' : '어두운 화면으로';
   $('#btn-theme').setAttribute('aria-label', $('#btn-theme').title);
@@ -2061,6 +2062,17 @@ function shiftMonth(n) {
 (async function init() {
   settings = await api.settings.get();
   document.body.classList.add('platform-' + api.platform);
+  // 윈도우 · 리눅스: 제목 줄과 메뉴 줄이 없는 대신 로고가 메뉴 단추
+  document.body.classList.toggle('title-overlay', !!settings.titleOverlay);
+  if (api.win && api.platform !== 'darwin') {
+    const logo = $('.brand-mark');
+    Object.assign(logo, { title: '메뉴', tabIndex: 0 });
+    logo.setAttribute('role', 'button');
+    logo.setAttribute('aria-label', '메뉴');
+    logo.classList.add('is-menu');
+    logo.onclick = () => api.win.menu();
+    logo.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); api.win.menu(); } };
+  }
   takeImeResume();
   applyTheme();
   applyEditorDefaults();

@@ -87,6 +87,14 @@ const ok = (c, m) => {
   await page.waitForTimeout(1500);
   step('앱 다시 켜기');
   await device.shell('am force-stop org.dailymemo.app');
+  // 강제 종료 소식(PACKAGE_RESTARTED)이 다 전해진 다음에 켠다. 막 부팅한 에뮬레이터에서는 20초 넘게 늦기도 하는데,
+  // 안드로이드는 그때 이 앱의 알람을 모두 지우므로 아래에서 새로 예약한 알림까지 사라진다
+  const waited = Date.now();
+  const barrier = await Promise.race([
+    device.shell('am wait-for-broadcast-barrier').then((b) => b.toString().trim().split('\n').pop(), (e) => e.message),
+    new Promise((r) => setTimeout(() => r('시간 초과'), 120000)),
+  ]);
+  console.log(`  강제 종료 소식 기다림 ${Date.now() - waited}ms ${barrier.slice(0, 120)}`);
   await new Promise((r) => setTimeout(r, 2000));
   await device.shell('am start -n org.dailymemo.app/.MainActivity');
   const page2 = await connect('WebView 다시 연결');
@@ -143,6 +151,8 @@ const ok = (c, m) => {
     const [now, pid, alarms] = (await device.shell('date +%T; echo =; pidof org.dailymemo.app; echo =; dumpsys alarm').catch(() => '==')).toString().split('=\n');
     trail.push(`${(now || '').trim()} 앱 ${(pid || '').trim() || '꺼짐'} · 예약 ${/RTC_WAKEUP[^\n]*org\.dailymemo\.app/.test(alarms || '') ? '있음' : '없음'}`);
   }
+  const ev = (await device.shell('logcat -d -v time -b system,events').catch(() => '')).toString().split('\n').filter((l) => /dailymemo/.test(l) && /force.?stop|am_kill|am_proc_start|am_proc_died/i.test(l));
+  console.log('--- 앱 시작 · 종료\n' + ev.map((l) => l.slice(0, 200)).join('\n'));
   ok(shown, '앱을 내려도 시간에 알림이 뜸');
   if (!shown) {
     const pick = (s, re) => s.split('\n').filter((l) => re.test(l)).slice(-60).map((l) => l.slice(0, 220)).join('\n');
@@ -150,12 +160,16 @@ const ok = (c, m) => {
     const grep = async (c, re) => console.log(`--- ${c}\n` + pick(await sh(c), re));
     console.log('--- 알림 목록 크기 ' + polls.join(' '));
     console.log('--- 시간별\n' + trail.join('\n'));
-    const uid = (/userId=(\d+)/.exec(await sh('dumpsys package org.dailymemo.app')) || [])[1] || '';
+    // 강제 종료 소식(PACKAGE_RESTARTED)이 늦게 도착하면 그 앱의 알람이 기록 없이 지워진다
+    const bc = (await sh('dumpsys activity broadcasts history')).split('\n');
+    bc.forEach((l, i) => { if (/PACKAGE_RESTARTED|QUERY_PACKAGE_RESTART|BOOT_COMPLETED/.test(l)) console.log('· ' + bc.slice(i, i + 12).map((x) => x.trim().slice(0, 150)).join(' | ')); });
+    const uid = (/(?:userId|appId|uid)=(\d+)/.exec(await sh('dumpsys package org.dailymemo.app')) || [])[1] || '';
     const short = 'u0a' + (Number(uid) - 10000);
     const full = await sh('dumpsys alarm');
     const at = full.search(/Removal history/i);
     console.log(`--- dumpsys alarm 크기 ${full.length} uid ${uid} ${short}`);
-    console.log('--- 지워진 알람 기록\n' + (at < 0 ? '없음' : full.slice(at, at + 5000)));
+    console.log('--- 지워진 알람 기록\n' + (at < 0 ? '없음' : (new RegExp(`\\n    ${short}:\\n[\\s\\S]*?(?=\\n    \\S|\\n\\n)`).exec(full.slice(at)) || ['이 앱의 기록 없음'])[0]));
+    await grep('logcat -d -v time -b system,main,events', /dailymemo|AlarmManager|u0a\d+.*alarm|am_(pss|proc|uid|freeze|kill)|TimeDetector|time_zone|setCurrentTime/i);
     console.log('--- uid 로 찾기\n' + pick(full, new RegExp(`${short}|${uid}`)));
     await grep('logcat -d -v time -s AlarmManager NotificationService AndroidRuntime ActivityManager:W BroadcastQueue', /./);
     console.log('--- 예약했을 때\n' + pick(alarmDump, /dailymemo/));

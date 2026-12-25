@@ -73,6 +73,31 @@ jobs:
           ! unzip -p "$A" assets/public/index.html | grep -q selftest
           $BT/aapt2 dump badging "$A" | head -3
           sha256sum "$A" | tee out/SHA256SUMS.txt
+      # 플레이스토어용 AAB: 구독 버튼이 없는 빌드 (DM_STORE=1). 릴리스 페이지에는 올리지 않고
+      # Actions → 이 실행 → Artifacts → play-store 에서 받아 Play Console 에 올린다
+      - name: Build Play Store bundle
+        working-directory: mobile
+        env:
+          DM_STORE: 1
+          B64: ${{ secrets.DM_KEYSTORE_B64 }}
+          DM_KEYSTORE_PASSWORD: ${{ secrets.DM_KEYSTORE_PASSWORD }}
+          DM_KEY_ALIAS: ${{ secrets.DM_KEY_ALIAS }}
+          DM_KEY_PASSWORD: ${{ secrets.DM_KEY_PASSWORD }}
+        run: |
+          node build.mjs
+          npx cap sync android
+          export DM_KEYSTORE="$RUNNER_TEMP/release.p12"
+          echo "$B64" | base64 -d > "$DM_KEYSTORE"
+          (cd android && ./gradlew --no-daemon bundleRelease)
+          rm -f "$DM_KEYSTORE"
+          mkdir -p ../store
+          cp android/app/build/outputs/bundle/release/app-release.aab "../store/DailyMemo-$V-play-store.aab"
+          bash test/check-aab.sh "../store/DailyMemo-$V-play-store.aab"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: play-store
+          path: store/*.aab
+          if-no-files-found: error
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}

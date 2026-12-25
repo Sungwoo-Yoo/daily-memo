@@ -76,7 +76,7 @@ await build({
     buffer: 'buffer',
   },
   inject: [shim('globals.js')],
-  define: { __APP_VERSION__: JSON.stringify(pkg.version), __WEB__: JSON.stringify(WEB), global: 'globalThis' },
+  define: { __APP_VERSION__: JSON.stringify(pkg.version), __WEB__: JSON.stringify(WEB), __STORE__: JSON.stringify(!WEB && process.env.DM_STORE === '1'), global: 'globalThis' },
   logLevel: 'warning',
 });
 console.log(WEB ? 'www-web/ 준비 완료' : 'www/ 준비 완료', (fs.statSync(path.join(OUT, 'mobile.js')).size / 1024).toFixed(0) + 'KB');

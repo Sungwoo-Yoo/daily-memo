@@ -33,6 +33,14 @@ jobs:
       - name: Build APK
         working-directory: mobile/android
         run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+      # 플레이스토어용 AAB 도 만들어지는지 (구독 버튼 없는 빌드, 시험용 키). 시험할 www/ 는 그대로 되돌린다
+      - name: Build Play Store bundle
+        working-directory: mobile
+        run: |
+          DM_STORE=1 node build.mjs && npx cap sync android
+          (cd android && ./gradlew --no-daemon bundleRelease)
+          bash test/check-aab.sh android/app/build/outputs/bundle/release/app-release.aab
+          node build.mjs && npx cap sync android
       - name: Rename
         run: |
           V=$(node -p "require('./mobile/package.json').version")

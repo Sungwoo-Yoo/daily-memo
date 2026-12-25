@@ -24,6 +24,7 @@ const CLOUD_DIR = USER_DIR + '/cloud';
 const PLATFORM = Capacitor.getPlatform(); // 'android' | 'ios' | 'web'
 // 웹 버전(구독자용, 서버의 /app/): 이 서버의 클라우드 계정으로만 쓴다
 const WEB = typeof __WEB__ !== 'undefined' && __WEB__;
+// __STORE__ = 앱 스토어용(DM_STORE=1 로 빌드): 스토어 규정상 앱 안에서 바깥 결제 페이지로 보내지 않는다 → 구독 버튼 없음
 const webServer = () => location.origin;
 const VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.0.0';
 
@@ -803,10 +804,13 @@ export const api = {
       return useCloudAccount(r);
     })),
     oauthCancel: call(() => (oauthPending.clear(), true)),
-    billing: call(cloudCall(() => cloudAuth.billing(cloudAccount()))),
+    billing: call(cloudCall(async () => {
+      const r = await cloudAuth.billing(cloudAccount());
+      return __STORE__ ? { ...r, enabled: false } : r; // 결제 상태는 보이고 버튼만 숨긴다
+    })),
     // 결제 페이지 열기. 웹: 클릭하는 순간 새 탭을 먼저 열어 둔다 (주소를 받은 뒤 열면 팝업 차단됨)
     //                    앱: 앱 밖 주소로 이동하면 Capacitor 가 기본 브라우저로 연다
-    subscribe: (...a) => {
+    subscribe: __STORE__ ? undefined : (...a) => {
       const win = WEB ? window.open('', '_blank') : null;
       if (win) win.opener = null;
       return call(cloudCall(async () => {

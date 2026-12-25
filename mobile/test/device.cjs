@@ -150,12 +150,13 @@ const ok = (c, m) => {
     const grep = async (c, re) => console.log(`--- ${c}\n` + pick(await sh(c), re));
     console.log('--- 알림 목록 크기 ' + polls.join(' '));
     console.log('--- 시간별\n' + trail.join('\n'));
-    const uid = (/userId=(\d+)/.exec(await sh('dumpsys package org.dailymemo.app')) || [])[1] || '';
+    const uid = (/(?:userId|appId|uid)=(\d+)/.exec(await sh('dumpsys package org.dailymemo.app')) || [])[1] || '';
     const short = 'u0a' + (Number(uid) - 10000);
     const full = await sh('dumpsys alarm');
     const at = full.search(/Removal history/i);
     console.log(`--- dumpsys alarm 크기 ${full.length} uid ${uid} ${short}`);
-    console.log('--- 지워진 알람 기록\n' + (at < 0 ? '없음' : full.slice(at, at + 5000)));
+    console.log('--- 지워진 알람 기록\n' + (at < 0 ? '없음' : (new RegExp(`\\n    ${short}:\\n[\\s\\S]*?(?=\\n    \\S|\\n\\n)`).exec(full.slice(at)) || ['이 앱의 기록 없음'])[0]));
+    await grep('logcat -d -v time -b system,main,events', /dailymemo|AlarmManager|u0a\d+.*alarm|am_(pss|proc|uid|freeze|kill)|TimeDetector|time_zone|setCurrentTime/i);
     console.log('--- uid 로 찾기\n' + pick(full, new RegExp(`${short}|${uid}`)));
     await grep('logcat -d -v time -s AlarmManager NotificationService AndroidRuntime ActivityManager:W BroadcastQueue', /./);
     console.log('--- 예약했을 때\n' + pick(alarmDump, /dailymemo/));

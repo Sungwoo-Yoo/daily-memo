@@ -28,7 +28,7 @@ const clFmtDate = (t) => {
   const d = new Date(t);
   return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`;
 };
-const clFmtBytes = (n) => (n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + 'KB' : (n / 1024 / 1024).toFixed(1) + 'MB');
+const clFmtBytes = (n) => (n >= 1024 ** 3 ? +(n / 1024 ** 3).toFixed(1) + 'GB' : n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + 'KB' : (n / 1024 / 1024).toFixed(1) + 'MB');
 
 function clPlanText(u) {
   if (!u) return '';

@@ -413,6 +413,22 @@ function updateCount() {
   $('#char-count').textContent = n ? `${n.toLocaleString()}자` : '';
 }
 
+// 웹 버전에서 구독이 끝났을 때: 웹은 서버에서 받은 것을 보여 주기만 하므로 고쳐도 남길 곳이 없다.
+// 적게 두었다가 탭을 닫을 때 잃지 않게 보기만 할 수 있게 한다 (cloud-ui.js 가 상태에 맞춰 부른다)
+let readOnly = false;
+function setReadOnly(on) {
+  if (readOnly === on) return;
+  readOnly = on;
+  document.body.classList.toggle('read-only', on);
+  editor.contentEditable = String(!on);
+  mdSrc.readOnly = on;
+  $('#pinned-title').readOnly = on;
+}
+function readOnlyStop() {
+  if (readOnly) toast('구독이 끝나 웹에서는 보기만 할 수 있어요');
+  return readOnly;
+}
+
 function markDirty() {
   dirty = true;
   setSaveState('저장 중…');
@@ -491,6 +507,7 @@ async function flush({ force = false, forceSnapshot = false } = {}) {
 }
 
 async function newPinned() {
+  if (readOnlyStop()) return;
   await flush({ force: true });
   const n = await api.pinned.write({ id: uid('p'), title: '새 메모', format: settings.defaultFormat, content: '' });
   pinned = await api.pinned.list();
@@ -501,6 +518,7 @@ async function newPinned() {
 }
 
 async function deletePinned() {
+  if (readOnlyStop()) return;
   if (current.kind !== 'pinned') return;
   const p = pinned.find((x) => x.id === current.id);
   const id = current.id;
@@ -516,6 +534,7 @@ async function deletePinned() {
 
 // 형식 바꾸기 (서식 ↔ 마크다운)
 async function toggleFormat() {
+  if (readOnlyStop()) return;
   const toMd = !isMd();
   const target = current;
   const msg = toMd
@@ -592,6 +611,7 @@ function buildToolbar() {
 }
 
 function runCmd(cmd) {
+  if (readOnlyStop()) return;
   if (cmd === 'image') {
     saveSelection();
     return $('#img-file').click();
@@ -866,6 +886,7 @@ function onMdKeydown(e) {
 
 // ---------------------------------------------------------------- 이미지
 async function insertImageFile(file) {
+  if (readOnlyStop()) return;
   if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return toast('PNG/JPG/GIF/WEBP 이미지만 넣을 수 있어요');
   if (file.size > 60 * 1024 * 1024) return toast('60MB 이하 이미지만 넣을 수 있어요');
   const { bytes, ext } = await compressImage(file);
@@ -981,12 +1002,14 @@ function saveTodos() {
   return todoChain;
 }
 function addTodo(input) {
+  if (readOnlyStop()) return;
   const { time, text } = Recur.splitTime(input);
   if (!text) return;
   todos.push({ id: uid('t'), text, done: false, date: viewDate(), created: Date.now(), ...(time ? { time } : {}) });
   saveTodos();
 }
 function toggleTodo(id, D, wasDone) {
+  if (readOnlyStop()) return;
   const t = todos.find((x) => x.id === id);
   if (!t) return;
   t.done = !wasDone;
@@ -997,6 +1020,7 @@ function toggleTodo(id, D, wasDone) {
 }
 // 할 일 지우기 (하나 또는 완료한 것 모두). 바로 지우고 "실행 취소"를 준다
 function removeTodos(ids) {
+  if (readOnlyStop()) return;
   const gone = todos.filter((x) => ids.includes(x.id)).map((t) => ({ ...t }));
   if (!gone.length) return;
   const rep = gone.filter((t) => t.ruleId);
@@ -1016,7 +1040,7 @@ function removeTodos(ids) {
 const removeTodo = (id) => removeTodos([id]);
 
 function editTodo(t, span) {
-  if (todoEditing) return;
+  if (todoEditing || readOnlyStop()) return;
   todoEditing = true;
   span.textContent = (t.time ? t.time + ' ' : '') + t.text; // 시간도 글자로 고칠 수 있게
   span.contentEditable = 'true';
@@ -1125,7 +1149,7 @@ async function openHistory() {
 }
 
 async function restoreHistory() {
-  if (!historySel) return;
+  if (!historySel || readOnlyStop()) return;
   const v = historySel;
   if (!(await ask({ title: '이 버전으로 되돌릴까요?', text: '지금 내용도 버전 기록에 남아서 다시 돌아올 수 있어요.', ok: '되돌리기' }))) return;
   $('#history-dlg').close();
@@ -1155,6 +1179,7 @@ async function openTrash() {
         el('button', {
           class: 'ghost-btn danger', type: 'button', text: '영구 삭제',
           onclick: async () => {
+            if (readOnlyStop()) return;
             if (!(await ask({ title: `"${t.title}"을(를) 영구 삭제할까요?`, text: '되돌릴 수 없어요.', ok: '영구 삭제', danger: true }))) return;
             await api.trash.purge(t.id);
             openTrash();
@@ -1167,6 +1192,7 @@ async function openTrash() {
 }
 
 async function restoreTrash(id) {
+  if (readOnlyStop()) return;
   await flush({ force: true });
   const r = await api.trash.restore(id);
   $('#trash-dlg').close();
@@ -1803,6 +1829,7 @@ function bindEvents() {
     const rect = li.getBoundingClientRect();
     if (e.clientX - rect.left > 0) return; // 네모는 li 왼쪽 바깥(패딩 영역)에 있다
     e.preventDefault();
+    if (readOnlyStop()) return;
     li.dataset.done = li.dataset.done === '1' ? '0' : '1';
     markDirty();
   });
@@ -1845,6 +1872,7 @@ function bindEvents() {
   mdPreview.addEventListener('click', (e) => {
     const c = e.target.closest('input[type=checkbox][data-task]');
     if (c) {
+      if (readOnlyStop()) return e.preventDefault();
       mdSrc.value = toggleMdTask(mdSrc.value, Number(c.dataset.task), c.checked);
       onMdInput();
       renderPreview();
@@ -1906,6 +1934,7 @@ function bindEvents() {
   $('#history-restore').addEventListener('click', restoreHistory);
   $('#btn-trash').addEventListener('click', openTrash);
   $('#trash-empty').addEventListener('click', async () => {
+    if (readOnlyStop()) return;
     if (!(await ask({ title: '휴지통을 비울까요?', text: '안에 있는 메모가 모두 지워지고 되돌릴 수 없어요.', ok: '모두 지우기', danger: true }))) return;
     await api.trash.purge('*');
     openTrash();

@@ -1,5 +1,5 @@
 'use strict';
-/* global api, Recur, settings, current, todos, saveTodos, renderTodos, viewDate, dailyDates, pinned, flush,
+/* global readOnlyStop, api, Recur, settings, current, todos, saveTodos, renderTodos, viewDate, dailyDates, pinned, flush,
    openDaily, openPinned, renderPinned, mdToRich, renderMd, sanitize, el, $, $$, toast, isImeKey, uid, parseYmd,
    addDays, todayStr, WEEK, noteTitle, editor, mdSrc, focusEditor, todosFor, imeResume */
 /* exported openRecur, skipRecur, templateFor, renderTags, scheduleRefs, tagSearch, decorateRefs,
@@ -52,6 +52,7 @@ function renderRecur() {
 }
 
 async function addRule() {
+  if (readOnlyStop()) return;
   const { time: t1, text } = Recur.splitTime($('#recur-text').value);
   if (!text) {
     $('#recur-text').focus();
@@ -87,6 +88,7 @@ async function addRule() {
 }
 
 async function deleteRule(id) {
+  if (readOnlyStop()) return;
   rules = rules.filter((r) => r.id !== id);
   await api.recurring.set(rules);
   // 앞으로 남은 (안 끝낸) 것만 지우고 지난 기록은 둔다
@@ -236,6 +238,7 @@ async function openLink(name) {
   const low = name.toLowerCase();
   const p = pinned.find((x) => (x.title || '').trim().toLowerCase() === low || x.id === name);
   if (p) return openPinned(p.id);
+  if (readOnlyStop()) return;
   if (!(await ask({ title: `"${name}" 메모를 만들까요?`, text: '이 이름의 메모가 아직 없어요. 자주 보는 메모에 새로 만들어요.', ok: '만들기' }))) return;
   await flush({ force: true });
   const n = await api.pinned.write({ id: uid('p'), title: name.slice(0, 80), format: settings.defaultFormat, content: '' });

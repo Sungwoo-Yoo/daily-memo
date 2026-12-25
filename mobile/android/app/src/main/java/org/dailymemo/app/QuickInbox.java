@@ -1,4 +1,4 @@
-package com.dailymemo.app;
+package org.dailymemo.app;
 
 import android.content.Context;
 

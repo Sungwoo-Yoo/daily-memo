@@ -8,8 +8,8 @@
         android:shortcutLongLabel="@string/quick_label"
         android:shortcutShortLabel="@string/quick_label">
         <intent
-            android:action="com.dailymemo.app.QUICK"
-            android:targetClass="com.dailymemo.app.QuickMemoActivity"
-            android:targetPackage="com.dailymemo.app" />
+            android:action="org.dailymemo.app.QUICK"
+            android:targetClass="org.dailymemo.app.QuickMemoActivity"
+            android:targetPackage="org.dailymemo.app" />
     </shortcut>
 </shortcuts>

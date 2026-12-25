@@ -48,7 +48,7 @@ enum QuickInbox {
 }
 
 final class QuickMemoController: UIViewController, UITextViewDelegate, UIAdaptivePresentationControllerDelegate {
-    static let shortcutType = "com.dailymemo.app.quick"
+    static let shortcutType = "org.dailymemo.app.quick"
     private static var window: UIWindow?
 
     private let textView = UITextView()

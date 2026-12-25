@@ -12,7 +12,7 @@ const WEB = process.argv[2] === '--web';
 const BOOT = process.argv[2] === '--boot';
 const TARGET = WEB ? process.argv[3] : process.argv[2];
 let KIND = (WEB ? process.argv[4] : process.argv[3]) || 'iphone';
-const BUNDLE = 'com.dailymemo.app';
+const BUNDLE = 'org.dailymemo.app';
 const SHOT = `ios-${KIND}.png`;
 if (!TARGET && !BOOT) throw new Error('App.app 경로 (또는 --web 주소) 가 필요해요');
 

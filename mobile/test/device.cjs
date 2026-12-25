@@ -29,16 +29,16 @@ const ok = (c, m) => {
   const connect = async (label) => {
     for (let i = 1; i <= 3; i++) {
       step(`${label} (${i})`);
-      const pid = (await device.shell('pidof com.dailymemo.app').catch(() => '')).toString().trim();
+      const pid = (await device.shell('pidof org.dailymemo.app').catch(() => '')).toString().trim();
       console.log('  앱 pid', pid || '없음');
       const wv = await Promise.race([
-        device.webView({ pkg: 'com.dailymemo.app' }, { timeout: 60000 }).catch(() => null),
+        device.webView({ pkg: 'org.dailymemo.app' }, { timeout: 60000 }).catch(() => null),
         new Promise((r) => setTimeout(() => r(null), 70000)),
       ]);
       if (wv) return wv.page();
-      await device.shell('am force-stop com.dailymemo.app');
+      await device.shell('am force-stop org.dailymemo.app');
       await new Promise((r) => setTimeout(r, 2000));
-      await device.shell('am start -n com.dailymemo.app/.MainActivity');
+      await device.shell('am start -n org.dailymemo.app/.MainActivity');
       await new Promise((r) => setTimeout(r, 5000));
     }
     throw new Error(label + ': WebView 를 찾지 못함');
@@ -86,17 +86,17 @@ const ok = (c, m) => {
   await page.evaluate(() => window.api.sync.now());
   await page.waitForTimeout(1500);
   step('앱 다시 켜기');
-  await device.shell('am force-stop com.dailymemo.app');
+  await device.shell('am force-stop org.dailymemo.app');
   await new Promise((r) => setTimeout(r, 2000));
-  await device.shell('am start -n com.dailymemo.app/.MainActivity');
+  await device.shell('am start -n org.dailymemo.app/.MainActivity');
   const page2 = await connect('WebView 다시 연결');
   await page2.waitForFunction(() => document.querySelector('#editor') && /에뮬레이터에서 쓴 메모/.test(document.querySelector('#editor').textContent), null, { timeout: 60000 }).catch(() => {});
   ok((await page2.textContent('#editor')).includes('에뮬레이터에서 쓴 메모'), '앱을 다시 켜도 메모 유지');
   const s = await page2.evaluate(() => window.api.settings.get());
   ok(s.sync.enabled && s.sync.webdav.password === 'pw-secret' && s.sync.encryption.passphrase === '같은비번', '보안 저장소의 비밀번호 유지');
-  const raw = (await device.shell('run-as com.dailymemo.app cat files/settings.json')).toString();
+  const raw = (await device.shell('run-as org.dailymemo.app cat files/settings.json')).toString();
   ok(raw.includes('"webdav"') && !raw.includes('pw-secret') && !raw.includes('같은비번'), 'settings.json 에 비밀번호 없음');
-  const prefs = (await device.shell('run-as com.dailymemo.app cat shared_prefs/daily-memo-secure.xml')).toString();
+  const prefs = (await device.shell('run-as org.dailymemo.app cat shared_prefs/daily-memo-secure.xml')).toString();
   ok(prefs.length > 50 && !prefs.includes('pw-secret'), '보안 저장소는 암호화되어 있음');
   // 켜자마자 한 동기화: 수정 시각이 그대로라 다시 올리는 것이 없어야 한다
   await page2.waitForFunction(() => window.__dm && window.__dm.syncHistory.length > 0, null, { timeout: 60000 }).catch(() => {});
@@ -105,8 +105,8 @@ const ok = (c, m) => {
 
   step('할 일 알림');
   // 알림 · 정확한 알람 권한은 사람이 누르는 대신 미리 허용해 둔다
-  await device.shell('pm grant com.dailymemo.app android.permission.POST_NOTIFICATIONS').catch(() => {});
-  await device.shell('appops set com.dailymemo.app SCHEDULE_EXACT_ALARM allow').catch(() => {});
+  await device.shell('pm grant org.dailymemo.app android.permission.POST_NOTIFICATIONS').catch(() => {});
+  await device.shell('appops set org.dailymemo.app SCHEDULE_EXACT_ALARM allow').catch(() => {});
   const al = await page2.evaluate(async () => {
     const pad = (n) => String(n).padStart(2, '0');
     const d = new Date(Date.now() + 120000); // 2분 뒤 (분 단위라 1~2분 뒤에 울림)
@@ -145,7 +145,7 @@ const ok = (c, m) => {
     await grep('dumpsys alarm', /dailymemo/);
     await grep('dumpsys notification --noredact', /dailymemo/);
     await grep('logcat -d -v time', /LocalNotif|Capacitor\/LN|TimedNotif|dailymemo.*(alarm|broadcast|freez|kill|ANR)|(Alarm|ActivityManager|Broadcast).*dailymemo/i);
-    await grep('appops get com.dailymemo.app', /./);
+    await grep('appops get org.dailymemo.app', /./);
     await grep('date', /./);
     await grep('dumpsys activity activities', /ResumedActivity/);
   }
@@ -168,34 +168,34 @@ const ok = (c, m) => {
     return false;
   };
   const quick = async (args) => { await device.shell('am start -W ' + args); await sleep(2500); };
-  await quick(`-a android.intent.action.SEND -t text/plain --es android.intent.extra.SUBJECT 'QuickTitle' --es android.intent.extra.TEXT 'https://example.com/a?b=1' -n com.dailymemo.app/.QuickMemoActivity`);
+  await quick(`-a android.intent.action.SEND -t text/plain --es android.intent.extra.SUBJECT 'QuickTitle' --es android.intent.extra.TEXT 'https://example.com/a?b=1' -n org.dailymemo.app/.QuickMemoActivity`);
   fs.writeFileSync('device-quick.png', await device.screenshot());
   const shareUi = await ui();
   ok(shareUi.includes('QuickTitle') && shareUi.includes('example.com'), '공유한 글이 입력창에');
   ok(await tap('quick_save'), '추가 누름');
   await sleep(1500);
-  await device.shell('am start -n com.dailymemo.app/.MainActivity');
+  await device.shell('am start -n org.dailymemo.app/.MainActivity');
   const has = (p, t) => p.waitForFunction((x) => document.querySelector('#editor').textContent.includes(x), t, { timeout: 20000 }).then(() => true, () => false);
   const count = (p, t) => p.evaluate((x) => document.querySelector('#editor').textContent.split(x).length - 1, t);
   ok(await has(page2, '· 안드로이드 QuickTitle'), '뒤에 있던 앱: 오늘 메모에 시각 · 기기와 함께 추가됨');
   // 앱이 꺼져 있을 때: 글자를 직접 입력 → 앱을 켜면 오늘 메모에, 한 번만
-  await device.shell('am force-stop com.dailymemo.app');
+  await device.shell('am force-stop org.dailymemo.app');
   await sleep(1500);
-  await quick('-a com.dailymemo.app.QUICK -n com.dailymemo.app/.QuickMemoActivity');
+  await quick('-a org.dailymemo.app.QUICK -n org.dailymemo.app/.QuickMemoActivity');
   await device.shell('input text ColdQuick');
   await sleep(1000);
   ok(await tap('quick_save'), '꺼진 앱에서 적기');
   await sleep(1500);
-  const inbox = (await device.shell('run-as com.dailymemo.app ls no_backup/quick-inbox')).toString();
+  const inbox = (await device.shell('run-as org.dailymemo.app ls no_backup/quick-inbox')).toString();
   ok(/\.json/.test(inbox), '앱을 켜기 전에는 기기에 보관 ' + inbox.trim());
-  await device.shell('am start -n com.dailymemo.app/.MainActivity');
+  await device.shell('am start -n org.dailymemo.app/.MainActivity');
   const page3 = await connect('빠른 메모 뒤 WebView 연결');
   await page3.waitForSelector('#note-title', { timeout: 60000 });
   ok(await has(page3, '· 안드로이드 ColdQuick') && (await count(page3, 'ColdQuick')) === 1 && (await count(page3, 'QuickTitle')) === 1, '꺼져 있던 앱: 켜면 한 번만 추가됨');
   await sleep(1000);
-  ok(!/\.json/.test((await device.shell('run-as com.dailymemo.app ls no_backup/quick-inbox')).toString()), '합친 뒤에는 보관함이 빔');
-  ok((await device.shell('dumpsys appwidget')).toString().includes('com.dailymemo.app/.QuickWidget') || (await device.shell('dumpsys appwidget')).toString().includes('com.dailymemo.app.QuickWidget'), '위젯 목록에 있음');
-  ok((await device.shell('dumpsys shortcut com.dailymemo.app')).toString().includes('id=quick'), '아이콘 길게 누르기 메뉴에 있음');
+  ok(!/\.json/.test((await device.shell('run-as org.dailymemo.app ls no_backup/quick-inbox')).toString()), '합친 뒤에는 보관함이 빔');
+  ok((await device.shell('dumpsys appwidget')).toString().includes('org.dailymemo.app/.QuickWidget') || (await device.shell('dumpsys appwidget')).toString().includes('org.dailymemo.app.QuickWidget'), '위젯 목록에 있음');
+  ok((await device.shell('dumpsys shortcut org.dailymemo.app')).toString().includes('id=quick'), '아이콘 길게 누르기 메뉴에 있음');
   await page3.waitForTimeout(1000);
 
   step('마무리');

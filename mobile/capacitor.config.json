@@ -1,5 +1,5 @@
 {
-  "appId": "com.dailymemo.app",
+  "appId": "org.dailymemo.app",
   "appName": "Daily Memo",
   "webDir": "www",
   "android": {

@@ -1,4 +1,4 @@
-package com.dailymemo.app;
+package org.dailymemo.app;
 
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
@@ -12,7 +12,7 @@ public class QuickWidget extends AppWidgetProvider {
 
     static RemoteViews views(Context c) {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.quick_widget);
-        Intent i = new Intent(c, QuickMemoActivity.class).setAction("com.dailymemo.app.QUICK").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Intent i = new Intent(c, QuickMemoActivity.class).setAction("org.dailymemo.app.QUICK").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         v.setOnClickPendingIntent(R.id.quick_widget, PendingIntent.getActivity(c, 0, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         return v;
     }

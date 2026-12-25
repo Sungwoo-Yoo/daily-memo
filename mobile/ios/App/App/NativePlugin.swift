@@ -91,7 +91,7 @@ public class DailyMemoNativePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     // ---------------------------------------------------------------- 보안 저장소 (키체인)
-    private let service = "com.dailymemo.app.secure"
+    private let service = "org.dailymemo.app.secure"
 
     private func query(_ key: String) -> [String: Any] {
         [

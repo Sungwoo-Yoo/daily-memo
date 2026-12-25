@@ -531,6 +531,12 @@ body.quick { background: transparent; overflow: hidden; }
   display: flex; align-items: center; gap: 10px; padding: 7px 14px; background: var(--accent-soft); border-bottom: 1px solid var(--line); font-size: 13px;
 }
 #plan-bar .primary-btn { padding: 4px 12px; }
+#plan-bar button { flex-shrink: 0; }
+#plan-bar button[hidden] { display: none; }
+
+/* 웹에서 구독이 끝났을 때: 고치는 단추를 숨긴다 */
+body.read-only :is(#toolbar, #todo-form, #todo-repeat, #todo-clear, #btn-new-pinned, #btn-delete-pinned, .todo .x) { display: none; }
+body.read-only :is(#btn-format, .todo .box, .todo .txt) { pointer-events: none; }
 #update-bar .primary-btn { padding: 4px 12px; }
 
 /* ------------------------------------------------ 잠금 화면 */

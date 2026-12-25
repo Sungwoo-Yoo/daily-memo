@@ -493,7 +493,7 @@ function registerCloudIpc() {
   }));
   ipcMain.handle('cloud:me', cloudCall(async () => {
     const r = await cloudAuth.me(cloudAccount());
-    if (cloud) cloud.user = r.user;
+    if (cloud) cloud.setUser(r.user);
     return r;
   }));
   ipcMain.handle('cloud:password', cloudCall(async ({ current, password }) => {

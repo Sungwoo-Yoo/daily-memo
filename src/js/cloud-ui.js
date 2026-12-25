@@ -12,11 +12,16 @@ const CL_STATE = {
   online: '클라우드 · 실시간',
   connecting: '클라우드 연결 중…',
   offline: '클라우드 · 오프라인',
-  readonly: '구독 만료 · 읽기 전용',
+  get readonly() { return isWeb() ? '구독 만료 · 읽기 전용' : '구독 만료 · 이 기기에 저장'; },
   loggedout: '클라우드 · 다시 로그인',
   error: '클라우드 오류',
   off: '클라우드',
 };
+
+// 웹은 구독이 끝나면 보기만 한다. 앱은 기기에 파일로 저장하므로 계속 쓸 수 있다
+const isWeb = () => api.platform === 'web';
+const webExpired = () => isWeb() && cloudActive()
+  && (cloudState.state === 'readonly' || (cloudState.state !== 'online' && !!cloudState.user && !cloudState.user.active)); // 만료된 채 연결이 끊긴 때도
 
 const cloudActive = () => !!(settings && settings.cloud && settings.cloud.enabled);
 const clFmtDate = (t) => {
@@ -28,7 +33,7 @@ const clFmtBytes = (n) => (n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) +
 function clPlanText(u) {
   if (!u) return '';
   const until = clFmtDate(u.planUntil);
-  if (!u.active) return `만료됨 (${until}) · 읽기 전용`;
+  if (!u.active) return `만료됨 (${until})` + (isWeb() ? ' · 읽기 전용' : '');
   return `${u.plan === 'trial' ? '무료 체험' : '구독 중'} · ${until}까지`;
 }
 
@@ -39,8 +44,12 @@ function cloudChip() {
   if ((s.state === 'offline' || s.state === 'readonly') && s.pending) text += ` · 대기 ${s.pending}`;
   const lines = [`${settings.cloud.email} · ${settings.cloud.server}`];
   if (s.state === 'online') lines.push('모든 기기와 실시간으로 맞추는 중');
-  if (s.state === 'offline') lines.push('연결이 끊겨 이 기기에만 저장 중이에요. 다시 연결되면 자동으로 올라가요.', '클릭: 지금 다시 연결');
-  if (s.state === 'readonly') lines.push('구독이 끝나 다른 기기와 맞추지 않아요. 메모는 이 기기에 그대로 저장돼요.');
+  if (s.state === 'offline') lines.push(isWeb()
+    ? '연결이 끊겨 아직 클라우드에 올리지 못했어요. 다시 연결될 때까지 이 탭을 닫지 마세요.'
+    : '연결이 끊겨 이 기기에만 저장 중이에요. 다시 연결되면 자동으로 올라가요.', '클릭: 지금 다시 연결');
+  if (s.state === 'readonly') lines.push(isWeb()
+    ? '구독이 끝나 웹에서는 보기만 할 수 있어요. 앱을 설치하면 계속 쓸 수 있어요.'
+    : '구독이 끝나 다른 기기와 맞추지 않아요. 메모는 이 기기에 그대로 저장돼요.');
   if (s.state === 'loggedout' && !s.error) lines.push('다른 곳에서 로그아웃되었어요. 클릭해서 다시 로그인하세요.');
   if (s.error && s.state !== 'online') lines.push(s.error);
   return { state: s.state, text, title: lines.join('\n') };
@@ -428,6 +437,18 @@ let planBillingChecked = false;
 function renderPlanBar() {
   const bar = $('#plan-bar');
   if (!bar) return;
+  setReadOnly(webExpired());
+  $('#plan-close').hidden = webExpired();
+  if (webExpired()) {
+    if (!clBilling && !planBillingChecked && api.cloud.billing) {
+      planBillingChecked = true; // "구독하기" 를 보일지 (결제를 받는 서버인지)
+      clRefreshBilling().catch(() => {}).then(renderPlanBar);
+    }
+    bar.hidden = false;
+    $('#plan-text').textContent = '구독이 끝나 웹에서는 보기만 할 수 있어요. 컴퓨터 · 휴대폰 앱을 설치해 로그인하면 지금까지의 메모를 받아 계속 쓸 수 있어요.';
+    $('#plan-go').textContent = clBilling && clBilling.enabled ? '구독하기' : '자세히';
+    return;
+  }
   const u = cloudState.user;
   const sub = clBilling && clBilling.subscription;
   const auto = sub && (sub.status === 'active' || sub.status === 'past_due');
@@ -449,7 +470,7 @@ function renderPlanBar() {
   const what = u.plan === 'trial' ? '무료 체험' : '구독';
   const when = days <= 1 ? '내일 안에' : `${days}일 뒤`;
   const tip = api.platform === 'web'
-    ? '끝나면 기기끼리 맞추지 않아요. 컴퓨터 · 휴대폰 앱을 설치해 로그인해 두면 메모가 그 기기에 저장돼요.'
+    ? '끝나면 웹에서는 보기만 할 수 있어요. 컴퓨터 · 휴대폰 앱을 설치해 로그인해 두면 메모가 그 기기에 저장돼요.'
     : '끝나도 메모는 이 기기에 그대로 있어요. 쓰는 기기마다 앱을 한 번씩 열어 동기화해 두세요.';
   $('#plan-text').textContent = `클라우드 ${what}이 ${when} 끝나요 (${clFmtDate(u.planUntil)}). ${tip}`;
   $('#plan-go').textContent = clBilling && clBilling.enabled ? '구독하기' : '자세히';
@@ -655,6 +676,7 @@ function bindCloud() {
   $('#cl-admin').addEventListener('click', clOpenAdmin);
   // 결제 페이지에서 돌아오면 구독 기간 · 결제 상태 새로고침
   window.addEventListener('focus', () => {
+    if (cloudState.state === 'readonly' && !$('#cloud-dlg').open) clRefreshMe(); // 다시 구독하고 돌아왔을 때
     if (clView === 'account' && $('#cloud-dlg').open) {
       if (/^브라우저에서 결제/.test($('#cl-msg').textContent)) clMsg('');
       clRefreshMe();
@@ -681,7 +703,9 @@ function bindCloud() {
     renderPlanBar();
     if (clView === 'account' && $('#cloud-dlg').open) clRenderAccount();
     if (s.state === 'loggedout' && was !== 'loggedout') toast(s.error || '클라우드에서 로그아웃되었어요. 다시 로그인해 주세요.');
-    if (s.state === 'readonly' && was !== 'readonly') toast('클라우드 구독이 끝나 읽기 전용이 됐어요. 메모는 이 기기에 그대로 저장돼요.');
+    if (s.state === 'readonly' && was !== 'readonly') {
+      toast(isWeb() ? '구독이 끝나 웹에서는 보기만 할 수 있어요.' : '클라우드 구독이 끝나 다른 기기와 맞추지 않아요. 메모는 이 기기에 그대로 저장돼요.');
+    }
   });
   api.onSettingsChanged((s) => {
     settings = s;
@@ -697,5 +721,9 @@ async function initCloud() {
   renderSync();
   renderPlanBar();
   // 켜 둔 채로 날이 바뀌는 경우
-  setInterval(renderPlanBar, 3600_000);
+  setInterval(() => {
+    const u = cloudState.user;
+    if (cloudActive() && u && u.active && u.planUntil <= Date.now()) clRefreshMe(); // 켜 둔 사이에 끝났는지
+    renderPlanBar();
+  }, 3600_000);
 }

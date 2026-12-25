@@ -754,7 +754,7 @@ export const api = {
     })),
     me: call(cloudCall(async () => {
       const r = await cloudAuth.me(cloudAccount());
-      if (cloud) cloud.user = r.user;
+      if (cloud) cloud.setUser(r.user);
       return r;
     })),
     password: call(cloudCall(async ({ current, password }) => {

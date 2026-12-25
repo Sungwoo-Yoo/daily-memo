@@ -376,6 +376,7 @@ function cloudSignedOut() {
   emit('settings:changed', publicSettings(settings));
   return publicSettings(settings);
 }
+const OAUTH_KEY = 'dm-oauth'; // 웹: 로그인하러 다녀오는 동안 비밀값을 두는 곳 (이 탭의 sessionStorage)
 const oauthPending = new Map(); // 소셜 로그인 진행 중: id -> { server, secret, ticket, kdf, account }
 const needCloud = () => {
   if (!cloud) throw new Error('Daily Memo 클라우드에 로그인해야 공유할 수 있어요.');
@@ -763,25 +764,24 @@ export const api = {
     sessions: call(cloudCall(() => cloudAuth.sessions(cloudAccount()))),
     providers: call(cloudCall(({ server }) => cloudAuth.providers({ server: WEB ? webServer() : server }))),
     emailCode: call(cloudCall(({ server, email }) => cloudAuth.emailCode({ server: WEB ? webServer() : server, email }))),
-    // 소셜 로그인. 웹: 클릭하는 순간 새 탭을 열어 둔다 (팝업 차단 방지) · 앱: 기본 브라우저로
-    oauthStart: (arg) => {
-      const win = WEB ? window.open('', '_blank') : null;
-      if (win) win.opener = null;
-      return call(cloudCall(async ({ server, provider }) => {
-        try {
-          const b = cloudAuth.oauthBegin({ server: WEB ? webServer() : server, provider, device: deviceName() });
-          const id = Math.random().toString(36).slice(2);
-          oauthPending.clear();
-          oauthPending.set(id, b);
-          if (win) win.location.href = b.url;
-          else window.location.href = b.url; // 웹에서 새 탭이 막혔으면 이 탭에서 · 앱은 Capacitor 가 브라우저로
-          return { id };
-        } catch (e) {
-          if (win) win.close();
-          throw e;
-        }
-      }))(arg);
-    },
+    // 소셜 로그인. 웹: 이 탭에서 다녀온다 (비밀값은 이 탭에만 두고, 돌아오면 oauthResume) · 앱: 기본 브라우저로
+    oauthStart: call(cloudCall(async ({ server, provider }) => {
+      const b = cloudAuth.oauthBegin({ server: WEB ? webServer() : server, provider, device: deviceName(), web: WEB });
+      const id = Math.random().toString(36).slice(2);
+      oauthPending.clear();
+      oauthPending.set(id, b);
+      if (WEB) sessionStorage.setItem(OAUTH_KEY, JSON.stringify({ id, server: b.server, secret: b.secret }));
+      window.location.href = b.url; // 앱은 Capacitor 가 브라우저로 연다
+      return { id };
+    })),
+    oauthResume: call(cloudCall(async () => {
+      const o = JSON.parse(sessionStorage.getItem(OAUTH_KEY) || 'null');
+      sessionStorage.removeItem(OAUTH_KEY);
+      if (!o || o.server !== webServer()) return { id: null };
+      oauthPending.clear();
+      oauthPending.set(o.id, { server: o.server, secret: o.secret });
+      return { id: o.id };
+    })),
     oauthPoll: call(cloudCall(async ({ id }) => {
       const o = oauthPending.get(id);
       if (!o) return { status: 'expired' };

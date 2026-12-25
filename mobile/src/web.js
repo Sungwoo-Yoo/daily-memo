@@ -36,6 +36,15 @@ function lockGate(dlg) {
   });
 }
 
+// 소셜 로그인을 마치고 같은 탭으로 돌아왔을 때: 바로 메모 잠금 비밀번호로 이어진다
+async function resumeLogin(how) {
+  const r = await window.api.cloud.oauthResume();
+  if (how === 'cancel') return clMsg('로그인을 취소했어요.', true);
+  if (how !== 'done') return clMsg('로그인하지 못했어요. 잠시 뒤 다시 시도해 주세요.', true);
+  if (!r.ok || !r.id) return clMsg('로그인을 시작한 탭이 아니에요. 여기서 다시 로그인해 주세요.', true);
+  clOauthWait(Promise.resolve(r), '소셜', true);
+}
+
 async function init() {
   document.body.classList.add('is-web');
   document.title = 'Daily Memo 웹';
@@ -48,11 +57,16 @@ async function init() {
   const dlg = $('#cloud-dlg');
   lockGate(dlg);
 
+  // 소셜 로그인을 마치고 돌아온 것인지 (서버가 /app/?login=… 으로 보낸다)
+  const back = new URLSearchParams(location.search).get('login');
+  if (back) history.replaceState(null, '', location.pathname);
+
   const s = await window.api.settings.get();
   const gate = () => {
     if (typeof openCloud !== 'function') return setTimeout(gate, 50);
     openCloud();
     $('#cl-title').textContent = 'Daily Memo 웹';
+    if (back) resumeLogin(back);
   };
   if (!s.cloud.enabled) {
     document.body.classList.add('web-signed-out');

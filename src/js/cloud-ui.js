@@ -214,7 +214,7 @@ function clOauthWait(started, name, now) {
       if (!q.ok) return clOauthFail(q.error);
       if (q.status === 'expired') return clOauthFail('로그인 시간이 지났어요. 다시 시도해 주세요.');
       if (q.status === 'done') {
-        Object.assign(me, { step: q.account === 'new' ? 'new' : 'unlock', email: q.email });
+        Object.assign(me, { step: q.account === 'new' ? 'new' : 'unlock', email: q.email, name: q.name || me.name });
         clRenderSocial();
         setTimeout(() => $('#cl-lock').focus(), 30);
       }

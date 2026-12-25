@@ -87,6 +87,14 @@ const ok = (c, m) => {
   await page.waitForTimeout(1500);
   step('앱 다시 켜기');
   await device.shell('am force-stop org.dailymemo.app');
+  // 강제 종료 소식(PACKAGE_RESTARTED)이 다 전해진 다음에 켠다. 막 부팅한 에뮬레이터에서는 20초 넘게 늦기도 하는데,
+  // 안드로이드는 그때 이 앱의 알람을 모두 지우므로 아래에서 새로 예약한 알림까지 사라진다
+  const waited = Date.now();
+  const barrier = await Promise.race([
+    device.shell('am wait-for-broadcast-barrier').then((b) => b.toString().trim().split('\n').pop(), (e) => e.message),
+    new Promise((r) => setTimeout(() => r('시간 초과'), 120000)),
+  ]);
+  console.log(`  강제 종료 소식 기다림 ${Date.now() - waited}ms ${barrier.slice(0, 120)}`);
   await new Promise((r) => setTimeout(r, 2000));
   await device.shell('am start -n org.dailymemo.app/.MainActivity');
   const page2 = await connect('WebView 다시 연결');

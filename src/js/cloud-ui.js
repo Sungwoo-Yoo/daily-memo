@@ -191,8 +191,11 @@ async function clSendCode() {
 let clSocial = null; // { id, name, step: 'wait' | 'unlock' | 'new', email }
 function clOauthStart(p) {
   const server = $('#cl-server').value.trim();
-  const started = api.cloud.oauthStart({ server, provider: p.id }); // 웹: 클릭하는 순간 새 탭을 연다
-  clSocial = { name: p.name, step: 'wait' };
+  clOauthWait(api.cloud.oauthStart({ server, provider: p.id }), p.name);
+}
+// started: { ok, id } 를 주는 약속. 웹은 로그인하고 돌아온 뒤 여기서부터 이어진다 (mobile/src/web.js)
+function clOauthWait(started, name, now) {
+  clSocial = { name, step: 'wait' };
   const me = clSocial;
   clShow('social');
   clMsg('');
@@ -202,7 +205,8 @@ function clOauthStart(p) {
     me.id = r.id;
     const until = Date.now() + 14 * 60_000;
     while (clSocial === me && me.step === 'wait') {
-      await new Promise((res) => setTimeout(res, 2000));
+      if (!now) await new Promise((res) => setTimeout(res, 2000));
+      now = false;
       if (clSocial !== me) return;
       if (Date.now() > until) return clOauthFail('로그인 시간이 지났어요. 다시 시도해 주세요.');
       const q = await api.cloud.oauthPoll({ id: me.id });

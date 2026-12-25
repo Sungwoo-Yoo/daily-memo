@@ -422,6 +422,16 @@ const cloudCall = (fn) => async (_e, ...a) => {
 };
 
 const oauthPending = new Map(); // id -> { server, secret, ticket, kdf, account }
+// 브라우저 뒤에 있는 앱 창을 앞으로 (윈도우는 focus 만으로는 작업 표시줄만 깜빡인다)
+function raiseMain() {
+  showMain();
+  if (!win || win.isDestroyed()) return;
+  win.setAlwaysOnTop(true);
+  win.focus();
+  win.setAlwaysOnTop(false);
+  if (process.platform === 'darwin') app.focus({ steal: true });
+}
+
 function registerCloudIpc() {
   ipcMain.handle('cloud:status', () => (cloud ? cloud.status() : { ...cloudStatus, server: settings.cloud.server, email: settings.cloud.email }));
   ipcMain.handle('cloud:register', cloudCall(async ({ server, email, password, emailCode }) => {
@@ -443,7 +453,10 @@ function registerCloudIpc() {
     const o = oauthPending.get(id);
     if (!o) return { status: 'expired' };
     const r = await cloudAuth.oauthPoll(o);
-    if (r.status === 'done') Object.assign(o, { ticket: r.ticket, kdf: r.kdf, account: r.account });
+    if (r.status === 'done') {
+      Object.assign(o, { ticket: r.ticket, kdf: r.kdf, account: r.account });
+      raiseMain(); // 브라우저에서 돌아오지 않아도 앱이 앞으로 나와 바로 이어서 하게
+    }
     if (r.status !== 'pending' && r.status !== 'done') oauthPending.delete(id);
     return { status: r.status, account: r.account, email: r.email, name: r.name };
   }));

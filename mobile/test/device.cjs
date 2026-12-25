@@ -143,6 +143,8 @@ const ok = (c, m) => {
     const [now, pid, alarms] = (await device.shell('date +%T; echo =; pidof org.dailymemo.app; echo =; dumpsys alarm').catch(() => '==')).toString().split('=\n');
     trail.push(`${(now || '').trim()} 앱 ${(pid || '').trim() || '꺼짐'} · 예약 ${/RTC_WAKEUP[^\n]*org\.dailymemo\.app/.test(alarms || '') ? '있음' : '없음'}`);
   }
+  const ev = (await device.shell('logcat -d -v time -b system,events').catch(() => '')).toString().split('\n').filter((l) => /dailymemo/.test(l) && /force.?stop|am_kill|am_proc_start|am_proc_died/i.test(l));
+  console.log('--- 앱 시작 · 종료\n' + ev.map((l) => l.slice(0, 200)).join('\n'));
   ok(shown, '앱을 내려도 시간에 알림이 뜸');
   if (!shown) {
     const pick = (s, re) => s.split('\n').filter((l) => re.test(l)).slice(-60).map((l) => l.slice(0, 220)).join('\n');
@@ -150,6 +152,9 @@ const ok = (c, m) => {
     const grep = async (c, re) => console.log(`--- ${c}\n` + pick(await sh(c), re));
     console.log('--- 알림 목록 크기 ' + polls.join(' '));
     console.log('--- 시간별\n' + trail.join('\n'));
+    // 강제 종료 소식(PACKAGE_RESTARTED)이 늦게 도착하면 그 앱의 알람이 기록 없이 지워진다
+    const bc = (await sh('dumpsys activity broadcasts history')).split('\n');
+    bc.forEach((l, i) => { if (/PACKAGE_RESTARTED|QUERY_PACKAGE_RESTART|BOOT_COMPLETED/.test(l)) console.log('· ' + bc.slice(i, i + 12).map((x) => x.trim().slice(0, 150)).join(' | ')); });
     const uid = (/(?:userId|appId|uid)=(\d+)/.exec(await sh('dumpsys package org.dailymemo.app')) || [])[1] || '';
     const short = 'u0a' + (Number(uid) - 10000);
     const full = await sh('dumpsys alarm');

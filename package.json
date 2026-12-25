@@ -1,7 +1,7 @@
 {
   "name": "daily-memo",
   "productName": "Daily Memo",
-  "version": "1.2.7",
+  "version": "1.2.8",
   "description": "달력 기반 데일리 메모장 (Windows / macOS / Linux, 로컬 + 외부 저장소 동기화)",
   "main": "main.js",
   "author": "Daily Memo",

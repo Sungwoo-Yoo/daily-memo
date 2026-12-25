@@ -132,12 +132,16 @@ const ok = (c, m) => {
   // 앱을 내려도 그 시간에 알림이 뜨는지
   await device.shell('input keyevent KEYCODE_HOME');
   let shown = false;
+  const trail = []; // 예약이 언제 사라졌는지, 그때 앱이 살아 있었는지
   const polls = []; // 실패했을 때 보려고: 알림 목록을 제대로 읽었는지 (adb 가 끊겨도 '안 뜸' 으로 보인다)
   for (let i = 0; i < 30 && !shown; i++) {
     await new Promise((r) => setTimeout(r, 6000));
     const dump = (await device.shell('dumpsys notification --noredact').catch((e) => 'ERR ' + e.message)).toString();
     polls.push(dump.startsWith('ERR') ? dump.slice(0, 60) : dump.length);
     shown = dump.includes('에뮬레이터 알림 시험');
+    if (shown) break;
+    const [now, pid, alarms] = (await device.shell('date +%T; echo =; pidof org.dailymemo.app; echo =; dumpsys alarm').catch(() => '==')).toString().split('=\n');
+    trail.push(`${(now || '').trim()} 앱 ${(pid || '').trim() || '꺼짐'} · 예약 ${/RTC_WAKEUP[^\n]*org\.dailymemo\.app/.test(alarms || '') ? '있음' : '없음'}`);
   }
   ok(shown, '앱을 내려도 시간에 알림이 뜸');
   if (!shown) {
@@ -145,7 +149,15 @@ const ok = (c, m) => {
     const sh = async (c) => (await device.shell(c).catch((e) => e.message)).toString();
     const grep = async (c, re) => console.log(`--- ${c}\n` + pick(await sh(c), re));
     console.log('--- 알림 목록 크기 ' + polls.join(' '));
-    console.log('--- dumpsys alarm 크기 ' + (await sh('dumpsys alarm')).length);
+    console.log('--- 시간별\n' + trail.join('\n'));
+    const uid = (/userId=(\d+)/.exec(await sh('dumpsys package org.dailymemo.app')) || [])[1] || '';
+    const short = 'u0a' + (Number(uid) - 10000);
+    const full = await sh('dumpsys alarm');
+    const at = full.search(/Removal history/i);
+    console.log(`--- dumpsys alarm 크기 ${full.length} uid ${uid} ${short}`);
+    console.log('--- 지워진 알람 기록\n' + (at < 0 ? '없음' : full.slice(at, at + 5000)));
+    console.log('--- uid 로 찾기\n' + pick(full, new RegExp(`${short}|${uid}`)));
+    await grep('logcat -d -v time -s AlarmManager NotificationService AndroidRuntime ActivityManager:W BroadcastQueue', /./);
     console.log('--- 예약했을 때\n' + pick(alarmDump, /dailymemo/));
     await grep('dumpsys alarm', /dailymemo/);
     await grep('dumpsys notification --noredact', /dailymemo/);

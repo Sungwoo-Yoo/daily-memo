@@ -123,7 +123,7 @@ async function shareCreate() {
   });
   btn.disabled = false;
   if (!r.ok) {
-    if (r.code === 'plan_expired') return shareMsg('구독 중일 때 링크를 만들 수 있어요. 설정 → Daily Memo 클라우드에서 구독해 주세요.', true);
+    if (r.code === 'plan_expired') return shareMsg('구독 중일 때 링크를 만들 수 있어요.' + (api.cloud.subscribe ? ' 설정 → Daily Memo 클라우드에서 구독해 주세요.' : ''), true);
     return shareMsg(r.error, true);
   }
   shareMap.set(key, r.share);

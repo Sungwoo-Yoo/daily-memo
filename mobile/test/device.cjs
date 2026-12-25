@@ -122,7 +122,7 @@ const ok = (c, m) => {
   }).catch((e) => ({ error: e.message }));
   let alarmDump = '';
   // 지난 기록이 아니라 지금 걸려 있는 알람을 본다
-  const pendingAlarm = () => /RTC_WAKEUP[^\n]*com\.dailymemo\.app/.test(alarmDump);
+  const pendingAlarm = () => /RTC_WAKEUP[^\n]*org\.dailymemo\.app/.test(alarmDump);
   for (let i = 0; i < 15 && !pendingAlarm(); i++) {
     if (i) await new Promise((r) => setTimeout(r, 2000));
     alarmDump = (await device.shell('dumpsys alarm').catch(() => '')).toString();
@@ -158,7 +158,7 @@ const ok = (c, m) => {
   };
   const tap = async (id) => {
     for (let i = 0; i < 10; i++) {
-      const m = new RegExp(`resource-id="com\\.dailymemo\\.app:id/${id}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`).exec(await ui());
+      const m = new RegExp(`resource-id="org\\.dailymemo\\.app:id/${id}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`).exec(await ui());
       if (m) {
         await device.shell(`input tap ${(+m[1] + +m[3]) / 2 | 0} ${(+m[2] + +m[4]) / 2 | 0}`);
         return true;

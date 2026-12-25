@@ -132,15 +132,20 @@ const ok = (c, m) => {
   // 앱을 내려도 그 시간에 알림이 뜨는지
   await device.shell('input keyevent KEYCODE_HOME');
   let shown = false;
+  const polls = []; // 실패했을 때 보려고: 알림 목록을 제대로 읽었는지 (adb 가 끊겨도 '안 뜸' 으로 보인다)
   for (let i = 0; i < 30 && !shown; i++) {
     await new Promise((r) => setTimeout(r, 6000));
-    shown = (await device.shell('dumpsys notification --noredact').catch(() => '')).toString().includes('에뮬레이터 알림 시험');
+    const dump = (await device.shell('dumpsys notification --noredact').catch((e) => 'ERR ' + e.message)).toString();
+    polls.push(dump.startsWith('ERR') ? dump.slice(0, 60) : dump.length);
+    shown = dump.includes('에뮬레이터 알림 시험');
   }
   ok(shown, '앱을 내려도 시간에 알림이 뜸');
   if (!shown) {
-    const pick = (s, re) => s.split('\n').filter((l) => re.test(l)).slice(-40).join('\n').slice(0, 6000);
+    const pick = (s, re) => s.split('\n').filter((l) => re.test(l)).slice(-60).map((l) => l.slice(0, 220)).join('\n');
     const sh = async (c) => (await device.shell(c).catch((e) => e.message)).toString();
     const grep = async (c, re) => console.log(`--- ${c}\n` + pick(await sh(c), re));
+    console.log('--- 알림 목록 크기 ' + polls.join(' '));
+    console.log('--- dumpsys alarm 크기 ' + (await sh('dumpsys alarm')).length);
     console.log('--- 예약했을 때\n' + pick(alarmDump, /dailymemo/));
     await grep('dumpsys alarm', /dailymemo/);
     await grep('dumpsys notification --noredact', /dailymemo/);

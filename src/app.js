@@ -1,5 +1,5 @@
 'use strict';
-/* global compressImage, api, $, $$, ymd, parseYmd, addDays, todayStr, uid, el, toast, sanitize, isImeKey, escapeHtml, WEEK,
+/* global compressImage, api, $, $$, ymd, parseYmd, addDays, todayStr, uid, dayId, dayOfId, popMenu, el, toast, sanitize, isImeKey, escapeHtml, WEEK,
    relLabel, fmtTime, renderMd, htmlToMd, mdToRich, toggleMdTask */
 
 // =====================================================================
@@ -42,6 +42,15 @@ let composing = false;
 let imeResume = null; // 한글 입력기 복구로 화면을 다시 불러왔을 때 이어갈 상태
 let lastToday = todayStr();
 const openTree = new Set();
+
+// 날짜 아래에 더한 메모(sub)와 그냥 자주 보는 메모는 한 목록(pinned)에 있다
+const noteDate = (c) => (c.kind === 'daily' ? c.date : dayOfId(c.id));
+const subNotes = (date) => pinned.filter((p) => dayOfId(p.id) === date);
+const noteDays = () => new Set([...dailyDates, ...pinned.map((p) => dayOfId(p.id)).filter(Boolean)]);
+const dayLabel = (date) => {
+  const d = parseYmd(date);
+  return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()} (${WEEK[d.getDay()]})`;
+};
 
 const editor = $('#editor');
 const navKey = { role: 'button', tabindex: 0 };
@@ -153,7 +162,8 @@ async function renderCalendar() {
   const box = $('#cal-days');
   box.replaceChildren();
   const today = todayStr();
-  const sel = current.kind === 'daily' ? current.date : null;
+  const sel = noteDate(current);
+  const days = noteDays();
   // 앞으로 할 일이 잡혀 있는 날 표시
   const todoDays = new Set(todos.filter((t) => !t.done && todoDate(t) > today).map(todoDate));
   const withNotes = [];
@@ -167,19 +177,19 @@ async function renderCalendar() {
     if (d.getDay() === 6) cls.push('sat');
     if (s === today) cls.push('today');
     if (s === sel) cls.push('selected');
-    if (dailyDates.has(s)) {
+    if (days.has(s)) {
       cls.push('has');
       withNotes.push(s);
     }
     if (todoDays.has(s)) cls.push('todo');
-    box.append(el('button', { class: cls.join(' '), type: 'button', text: d.getDate(), 'data-date': s, title: s, 'aria-label': `${d.getMonth() + 1}월 ${d.getDate()}일${dailyDates.has(s) ? ', 메모 있음' : ''}`, 'aria-current': s === sel ? 'date' : null, onclick: () => openDaily(s) }));
+    box.append(el('button', { class: cls.join(' '), type: 'button', text: d.getDate(), 'data-date': s, title: s, 'aria-label': `${d.getMonth() + 1}월 ${d.getDate()}일${days.has(s) ? ', 메모 있음' : ''}`, 'aria-current': s === sel ? 'date' : null, onclick: () => openDaily(s), oncontextmenu: (e) => dayMenu(e, s) }));
   }
   // 마우스를 올리면 첫 줄 미리보기
   if (withNotes.length) {
     const prev = await api.daily.previews(withNotes);
     for (const [d, text] of Object.entries(prev)) {
       const b = box.querySelector(`[data-date="${d}"]`);
-      if (b) b.title = `${d}\n${text}`;
+      if (b) b.title = [d, text, ...subNotes(d).map((p) => '· ' + p.title)].filter(Boolean).join('\n');
     }
   }
 }
@@ -190,14 +200,15 @@ async function renderCalendar() {
 function renderPinned() {
   const ul = $('#pinned-list');
   ul.replaceChildren();
-  if (!pinned.length) {
+  const list = pinned.filter((p) => !dayOfId(p.id));
+  if (!list.length) {
     ul.append(el('li', { class: 'empty', text: '날짜와 상관없이 두고 볼 메모예요. + 를 눌러 만들어 보세요' }));
     return;
   }
-  for (const p of pinned) {
+  for (const p of list) {
     const active = current.kind === 'pinned' && current.id === p.id;
     ul.append(
-      el('li', { class: 'nav-item' + (active ? ' active' : ''), ...navKey, 'aria-current': active ? 'page' : null, onclick: () => openPinned(p.id), title: p.title },
+      el('li', { class: 'nav-item' + (active ? ' active' : ''), ...navKey, 'aria-current': active ? 'page' : null, onclick: () => openPinned(p.id), oncontextmenu: (e) => noteMenu(e, p), title: p.title },
         icon('star', 'ico'),
         el('span', { class: 'label', text: p.title || '제목 없음' }),
         p.format === 'md' ? el('span', { class: 'sub', text: '마크다운' }) : null)
@@ -205,12 +216,26 @@ function renderPinned() {
   }
 }
 
+// 오른쪽 단추 메뉴 (휴대폰에서는 길게 누르기)
+function dayMenu(e, date) {
+  popMenu(e, [{ text: '이 날에 메모 추가', run: () => newPinned(date) }]);
+}
+function noteMenu(e, p) {
+  const date = dayOfId(p.id);
+  popMenu(e, [
+    { text: '이름 바꾸기', run: () => renameNote(p.id) },
+    ...(date ? [{ text: '이 날에 메모 추가', run: () => newPinned(date) }] : []),
+    { text: '삭제', danger: true, run: () => deletePinned(p.id) },
+  ]);
+}
+
 function renderTree() {
   const tree = $('#tree');
   if ($('#search').value.trim()) return; // 검색 중에는 검색 결과를 보여준다
   tree.replaceChildren();
-  const dates = [...dailyDates].sort().reverse();
-  $('#daily-count').textContent = dates.length ? `${dates.length}` : '';
+  const dates = [...noteDays()].sort().reverse();
+  const count = (list) => list.reduce((n, d) => n + dailyDates.has(d) + subNotes(d).length, 0);
+  $('#daily-count').textContent = count(dates) || '';
   if (!dates.length) {
     tree.append(el('div', { class: 'empty', text: '메모를 적으면 날짜별로 여기에 모여요' }));
     return;
@@ -224,24 +249,31 @@ function renderTree() {
     if (!ym.has(m)) ym.set(m, []);
     ym.get(m).push(d);
   }
-  const sel = current.kind === 'daily' ? current.date : todayStr();
+  const sel = noteDate(current) || todayStr();
   for (const [y, months] of groups) {
-    const total = [...months.values()].reduce((a, b) => a + b.length, 0);
+    const total = count([...months.values()].flat());
     const yd = el('details', { open: openTree.has(y) || sel.startsWith(y) },
       el('summary', {}, `${y}년`, el('span', { class: 'n', text: total })));
     yd.addEventListener('toggle', () => (yd.open ? openTree.add(y) : openTree.delete(y)));
     for (const [m, days] of months) {
       const md = el('details', { class: 'month', open: openTree.has(m) || sel.startsWith(m) },
-        el('summary', {}, `${Number(m.slice(5))}월`, el('span', { class: 'n', text: days.length })));
+        el('summary', {}, `${Number(m.slice(5))}월`, el('span', { class: 'n', text: count(days) })));
       md.addEventListener('toggle', () => (md.open ? openTree.add(m) : openTree.delete(m)));
       for (const d of days) {
         const dt = parseYmd(d);
         const active = current.kind === 'daily' && current.date === d;
         md.append(
-          el('div', { class: 'nav-item' + (active ? ' active' : ''), ...navKey, 'aria-current': active ? 'date' : null, onclick: () => openDaily(d) },
+          el('div', { class: 'nav-item' + (active ? ' active' : ''), ...navKey, 'aria-current': active ? 'date' : null, onclick: () => openDaily(d), oncontextmenu: (e) => dayMenu(e, d) },
             el('span', { class: 'label', text: `${dt.getDate()}일 (${WEEK[dt.getDay()]})` }),
             d === todayStr() ? el('span', { class: 'sub', text: '오늘' }) : null)
         );
+        for (const p of subNotes(d)) {
+          const on = current.kind === 'pinned' && current.id === p.id;
+          md.append(
+            el('div', { class: 'nav-item sub-note' + (on ? ' active' : ''), ...navKey, 'aria-current': on ? 'page' : null, title: p.title, onclick: () => openPinned(p.id), oncontextmenu: (e) => noteMenu(e, p) },
+              el('span', { class: 'label', text: p.title || '제목 없음' }))
+          );
+        }
       }
       yd.append(md);
     }
@@ -262,7 +294,7 @@ async function runSearch() {
     for (const x of list) {
       if (x.kind === 'pinned') {
         tree.append(el('div', { class: 'nav-item result', ...navKey, onclick: () => openPinned(x.id) },
-          el('span', { class: 'label', text: '★ ' + (x.title || '제목 없음') }), el('span', { class: 'snippet', text: x.snippet })));
+          el('span', { class: 'label', text: (x.date ? dayLabel(x.date) + ' ' : '★ ') + (x.title || '제목 없음') }), el('span', { class: 'snippet', text: x.snippet })));
       } else {
         const dt = parseYmd(x.date);
         tree.append(el('div', { class: 'nav-item result', ...navKey, onclick: () => openDaily(x.date) },
@@ -276,18 +308,11 @@ async function runSearch() {
   const results = await api.daily.search(q);
   if ($('#search').value.trim() !== q) return; // 그 사이 검색어가 바뀜
   tree.replaceChildren();
-  const pq = q.toLowerCase();
-  for (const p of pinned.filter((p) => (p.title || '').toLowerCase().includes(pq))) {
-    tree.append(
-      el('div', { class: 'nav-item', ...navKey, onclick: () => openPinned(p.id) },
-        icon('star', 'ico'), el('span', { class: 'label', text: p.title }))
-    );
-  }
   for (const r of results) {
-    const dt = parseYmd(r.date);
+    const name = r.id ? r.title || '제목 없음' : '';
     tree.append(
-      el('div', { class: 'nav-item result', ...navKey, onclick: () => openDaily(r.date) },
-        el('span', { class: 'label', text: `${dt.getFullYear()}. ${dt.getMonth() + 1}. ${dt.getDate()} (${WEEK[dt.getDay()]})` }),
+      el('div', { class: 'nav-item result', ...navKey, onclick: () => (r.id ? openPinned(r.id) : openDaily(r.date)) },
+        el('span', { class: 'label', text: r.date ? `${dayLabel(r.date)} ${name}`.trim() : '★ ' + name }),
         el('span', { class: 'snippet', text: r.snippet }))
     );
   }
@@ -341,10 +366,7 @@ async function openNote(target, read, show) {
     if (seq === openSeq) opening = null;
   }
 }
-const navDate = () => {
-  const c = opening || current;
-  return c.kind === 'daily' ? c.date : null;
-};
+const navDate = () => noteDate(opening || current);
 const shiftDay = (n) => navDate() && openDaily(addDays(navDate(), n));
 
 function openDaily(date, { keepScroll = false } = {}) {
@@ -371,8 +393,18 @@ function openDaily(date, { keepScroll = false } = {}) {
 }
 
 function openPinned(id, { keepScroll = false } = {}) {
-  return openNote({ kind: 'pinned', id }, () => api.pinned.read(id), (n) => {
-    $('#note-kicker').textContent = '자주 보는 메모';
+  const date = dayOfId(id);
+  const read = async () => {
+    if (date) await pullTodos(api.todos.ensure(date));
+    return api.pinned.read(id);
+  };
+  return openNote({ kind: 'pinned', id }, read, (n) => {
+    if (date) {
+      const d = parseYmd(date);
+      viewMonth = { y: d.getFullYear(), m: d.getMonth() };
+      $('#note-kicker').replaceChildren(el('button', { type: 'button', class: 'kicker-day', title: '이 날 메모로 가기', onclick: () => openDaily(date) },
+        icon('left'), `${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEK[d.getDay()]}요일`));
+    } else $('#note-kicker').textContent = '자주 보는 메모';
     $('#note-title').hidden = true;
     const ti = $('#pinned-title');
     ti.hidden = false;
@@ -473,6 +505,7 @@ async function flush({ force = false, forceSnapshot = false } = {}) {
           p.title = title;
           p.format = format;
           renderPinned();
+          renderTree();
         }
       }
       // 같은 메모가 아직 열려 있을 때만 기준 갱신
@@ -506,30 +539,36 @@ async function flush({ force = false, forceSnapshot = false } = {}) {
   flushing = null;
 }
 
-async function newPinned() {
+// date 를 주면 그 날짜 아래에, 없으면 자주 보는 메모에 만든다
+async function newPinned(date) {
   if (readOnlyStop()) return;
   await flush({ force: true });
-  const n = await api.pinned.write({ id: uid('p'), title: '새 메모', format: settings.defaultFormat, content: '' });
+  const n = await api.pinned.write({ id: date ? dayId(date) : uid('p'), title: '새 메모', format: settings.defaultFormat, content: '' });
   pinned = await api.pinned.list();
-  await openPinned(n.id);
+  await renameNote(n.id);
+}
+
+// 메모를 열고 제목 칸에 커서를 둔다
+async function renameNote(id) {
+  if (readOnlyStop()) return;
+  if (current.kind !== 'pinned' || current.id !== id) await openPinned(id);
+  if (current.id !== id) return;
   const ti = $('#pinned-title');
   ti.focus();
   ti.select();
 }
 
-async function deletePinned() {
+async function deletePinned(id) {
   if (readOnlyStop()) return;
-  if (current.kind !== 'pinned') return;
-  const p = pinned.find((x) => x.id === current.id);
-  const id = current.id;
+  const p = pinned.find((x) => x.id === id);
   if (!(await ask({ title: `"${p ? p.title : '메모'}" 메모를 휴지통으로 옮길까요?`, text: '30일 동안 휴지통에서 복원할 수 있어요.', ok: '휴지통으로', danger: true }))) return;
-  if (current.kind !== 'pinned' || current.id !== id) return;
   await flush({ force: true });
   await api.pinned.remove(id);
   pinned = await api.pinned.list();
-  dirty = false;
   toast('휴지통으로 옮겼어요');
-  openDaily(todayStr());
+  if (current.kind !== 'pinned' || current.id !== id) return renderSide();
+  dirty = false;
+  openDaily(dayOfId(id) || todayStr());
 }
 
 // 형식 바꾸기 (서식 ↔ 마크다운)
@@ -917,7 +956,7 @@ function imageFromTransfer(dt) {
 // 할 일 (날짜와 연결, 안 끝낸 일은 다음 날로)
 // =====================================================================
 const todoDate = (t) => t.date || ymd(new Date(t.created || Date.now()));
-const viewDate = () => (current.kind === 'daily' ? current.date : todayStr());
+const viewDate = () => noteDate(current) || todayStr();
 const doneDateOf = (t) => t.doneDate || (t.doneAt ? ymd(new Date(t.doneAt)) : todoDate(t));
 
 // D 날짜에 보이는 할 일과 그날 기준 완료 여부
@@ -1231,7 +1270,8 @@ async function exportAllNotes() {
   }
   for (const p of await api.pinned.list()) {
     const n = await api.pinned.read(p.id);
-    items.push({ kind: 'pinned', title: n.title || '메모', markdown: `# ${n.title}\n\n` + (n.format === 'md' ? n.content : htmlToMd(n.content)) });
+    const day = dayOfId(p.id);
+    items.push({ kind: day ? 'daily' : 'pinned', title: `${day ? day + ' ' : ''}${n.title || '메모'}`, markdown: `# ${n.title}\n\n` + (n.format === 'md' ? n.content : htmlToMd(n.content)) });
   }
   const r = await api.exportAll(items);
   if (r.ok) toast(`${r.count}개 메모를 내보냈어요`);
@@ -1554,7 +1594,7 @@ async function reloadAll(changedFiles) {
   await pullTodos(api.todos.get());
   if (current.kind === 'pinned' && !pinned.some((p) => p.id === current.id)) {
     dirty = false;
-    current = { kind: 'daily', date: todayStr() };
+    current = { kind: 'daily', date: noteDate(current) || todayStr() };
     return openDaily(current.date);
   }
   const mine = current.kind === 'daily' ? `daily/${current.date}.` : `pinned/${current.id}.json`;
@@ -1927,8 +1967,9 @@ function bindEvents() {
   });
   $('#btn-prev-day').addEventListener('click', () => shiftDay(-1));
   $('#btn-next-day').addEventListener('click', () => shiftDay(1));
-  $('#btn-new-pinned').addEventListener('click', newPinned);
-  $('#btn-delete-pinned').addEventListener('click', deletePinned);
+  $('#btn-new-pinned').addEventListener('click', () => newPinned());
+  $('#btn-add-note').addEventListener('click', () => newPinned(noteDate(current)));
+  $('#btn-delete-pinned').addEventListener('click', () => current.kind === 'pinned' && deletePinned(current.id));
   $('#btn-format').addEventListener('click', toggleFormat);
   $('#btn-history').addEventListener('click', openHistory);
   $('#history-restore').addEventListener('click', restoreHistory);
@@ -2029,7 +2070,7 @@ function bindEvents() {
       e.preventDefault();
       openSettings();
     }
-    if (e.altKey && current.kind === 'daily' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+    if (e.altKey && noteDate(current) && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
       e.preventDefault();
       shiftDay(e.code === 'ArrowLeft' ? -1 : 1);
     }

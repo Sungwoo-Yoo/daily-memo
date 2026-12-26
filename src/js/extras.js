@@ -1,5 +1,5 @@
 'use strict';
-/* global readOnlyStop, api, Recur, settings, current, todos, saveTodos, renderTodos, viewDate, dailyDates, pinned, flush,
+/* global readOnlyStop, api, Recur, settings, current, todos, saveTodos, renderTodos, viewDate, dailyDates, noteDate, subNotes, dayLabel, pinned, flush,
    openDaily, openPinned, renderPinned, mdToRich, renderMd, sanitize, el, $, $$, toast, isImeKey, uid, parseYmd,
    addDays, todayStr, WEEK, noteTitle, editor, mdSrc, focusEditor, todosFor, imeResume */
 /* exported openRecur, skipRecur, templateFor, renderTags, scheduleRefs, tagSearch, decorateRefs,
@@ -296,12 +296,7 @@ async function renderBacklinks() {
   box.replaceChildren(
     el('div', { class: 'bl-head', text: `이 메모를 언급한 메모 ${list.length}개` }),
     ...list.map((x) => {
-      const label = x.kind === 'daily'
-        ? (() => {
-          const d = parseYmd(x.date);
-          return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()} (${WEEK[d.getDay()]})`;
-        })()
-        : x.title || '제목 없음';
+      const label = [x.date && dayLabel(x.date), x.kind === 'pinned' && (x.title || '제목 없음')].filter(Boolean).join(' ');
       return el('button', { type: 'button', class: 'bl-item', text: label, onclick: () => (x.kind === 'daily' ? openDaily(x.date) : openPinned(x.id)) });
     })
   );
@@ -344,7 +339,8 @@ async function openRange(mode, anchor) {
   for (const d of dates) {
     const own = todosFor(d).filter((x) => !x.carried);
     const has = dailyDates.has(d);
-    if (!has && !own.length) continue;
+    const subs = subNotes(d);
+    if (!has && !own.length && !subs.length) continue;
     shown++;
     const dt = parseYmd(d);
     const sec = el('section', { class: 'range-day' + (d === todayStr() ? ' today' : '') },
@@ -357,9 +353,16 @@ async function openRange(mode, anchor) {
       sec.append(el('ul', { class: 'range-todos' },
         ...own.map(({ t, done }) => el('li', { class: done ? 'done' : '' }, done ? '✓ ' : '☐ ', t.time ? `${t.time} ` : '', t.text))));
     }
-    if (has) {
-      const r = await api.daily.read(d);
+    for (const p of [...(has ? [null] : []), ...subs]) {
+      const r = p ? await api.pinned.read(p.id) : await api.daily.read(d);
       if (seq !== rangeSeq) return; // 그 사이 다른 주·달로 넘겼다
+      if (!r) continue;
+      if (p) {
+        sec.append(el('h4', {}, el('button', { type: 'button', class: 'range-date', title: '이 메모 열기', onclick: () => {
+          $('#range-dlg').close();
+          openPinned(p.id);
+        } }, r.title || '제목 없음')));
+      }
       const doc = el('div', { class: 'doc range-doc' });
       if (r.format === 'md') doc.innerHTML = renderMd(r.content);
       else doc.innerHTML = sanitize(r.content);
@@ -383,7 +386,7 @@ function shiftRange(n) {
 }
 
 function bindRange() {
-  $('#btn-range').addEventListener('click', () => openRange(range.mode, current.kind === 'daily' ? current.date : todayStr()));
+  $('#btn-range').addEventListener('click', () => openRange(range.mode, noteDate(current) || todayStr()));
   $('#range-mode').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-v]');
     if (b) openRange(b.dataset.v);

@@ -30,7 +30,7 @@ function init() {
 
   // 서랍에서 메모를 고르면 닫는다
   $('#sidebar').addEventListener('click', (e) => {
-    if (!PHONE.matches) return;
+    if (!PHONE.matches || e.target.closest('.fold')) return; // 접기 화살표는 목록을 그대로 둔다
     if (e.target.closest('#cal-days button, #pinned-list .nav-item, #tree .nav-item, #btn-today, #btn-new-pinned')) {
       setTimeout(() => setDrawer(false), 120);
     }

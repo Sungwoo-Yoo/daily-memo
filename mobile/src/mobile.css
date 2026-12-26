@@ -58,6 +58,9 @@ body.is-mobile .icon-btn { min-width: 40px; min-height: 40px; }
 body.is-mobile .icon-btn .i { width: 20px; height: 20px; }
 body.is-mobile .ghost-btn, body.is-mobile .primary-btn, body.is-mobile .seg:not(.small) button { min-height: 36px; }
 body.is-mobile .nav-item { min-height: 40px; }
+body.is-mobile .fold { left: 0; width: 30px; font-size: 12px; }
+body.is-mobile #tree .month .nav-item { padding-left: 32px; }
+body.is-mobile #tree .month .sub-note { padding-left: 48px; }
 body.is-mobile .side-foot { gap: 0; padding: 6px 8px; }
 body.is-mobile .side-foot .icon-btn { flex: none; min-width: 38px; }
 body.is-mobile .side-foot .spacer { display: none; }

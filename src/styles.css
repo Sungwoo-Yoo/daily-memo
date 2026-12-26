@@ -177,6 +177,11 @@ button { cursor: pointer; }
 #tree .month { padding-left: 12px; }
 #tree .month .nav-item { padding-left: 26px; }
 #tree .month .sub-note { padding-left: 42px; }
+#tree .month .nav-item { position: relative; }
+.fold { position: absolute; left: 4px; top: 0; bottom: 0; width: 22px; padding: 0; border: 0; background: none; color: var(--ink-3); font-size: 10px; cursor: pointer; }
+.fold::before { content: "▸"; display: inline-block; transition: transform .15s; }
+.fold[aria-expanded="true"]::before { transform: rotate(90deg); }
+.fold:hover { color: var(--ink); }
 .snippet { display: block; font-size: 11px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .result { display: block; }
 

@@ -42,6 +42,23 @@ let composing = false;
 let imeResume = null; // 한글 입력기 복구로 화면을 다시 불러왔을 때 이어갈 상태
 let lastToday = todayStr();
 const openTree = new Set();
+// 추가 메모를 접어 둔 날짜 (이 기기에서만 기억한다)
+let foldedDays = new Set();
+try {
+  foldedDays = new Set(JSON.parse(localStorage.getItem('foldedDays') || '[]'));
+} catch {
+  /* 못 읽으면 모두 펼친다 */
+}
+function foldDay(date, on) {
+  if (foldedDays.has(date) === on) return;
+  if (on) foldedDays.add(date);
+  else foldedDays.delete(date);
+  try {
+    localStorage.setItem('foldedDays', JSON.stringify([...foldedDays]));
+  } catch {
+    /* 저장 못 해도 지금 화면에서는 접힌다 */
+  }
+}
 
 // 날짜 아래에 더한 메모(sub)와 그냥 자주 보는 메모는 한 목록(pinned)에 있다
 const noteDate = (c) => (c.kind === 'daily' ? c.date : dayOfId(c.id));
@@ -262,12 +279,20 @@ function renderTree() {
       for (const d of days) {
         const dt = parseYmd(d);
         const active = current.kind === 'daily' && current.date === d;
+        const subs = subNotes(d);
+        const folded = foldedDays.has(d);
         md.append(
           el('div', { class: 'nav-item' + (active ? ' active' : ''), ...navKey, 'aria-current': active ? 'date' : null, onclick: () => openDaily(d), oncontextmenu: (e) => dayMenu(e, d) },
+            subs.length ? el('button', { type: 'button', class: 'fold', 'data-fold': d, 'aria-expanded': String(!folded), 'aria-label': '추가한 메모', title: folded ? '펼치기' : '접기', onclick: (e) => {
+              e.stopPropagation(); // 날짜 메모는 열지 않는다
+              foldDay(d, !folded);
+              renderTree();
+              $(`#tree [data-fold="${d}"]`).focus({ preventScroll: true });
+            } }) : null,
             el('span', { class: 'label', text: `${dt.getDate()}일 (${WEEK[dt.getDay()]})` }),
-            d === todayStr() ? el('span', { class: 'sub', text: '오늘' }) : null)
+            el('span', { class: 'sub', text: [folded && subs.length ? `+${subs.length}` : '', d === todayStr() ? '오늘' : ''].filter(Boolean).join(' ') }))
         );
-        for (const p of subNotes(d)) {
+        for (const p of folded ? [] : subs) {
           const on = current.kind === 'pinned' && current.id === p.id;
           md.append(
             el('div', { class: 'nav-item sub-note' + (on ? ' active' : ''), ...navKey, 'aria-current': on ? 'page' : null, title: p.title, onclick: () => openPinned(p.id), oncontextmenu: (e) => noteMenu(e, p) },
@@ -400,6 +425,7 @@ function openPinned(id, { keepScroll = false } = {}) {
   };
   return openNote({ kind: 'pinned', id }, read, (n) => {
     if (date) {
+      if (!keepScroll) foldDay(date, false); // 고른 메모가 목록에 보이게
       const d = parseYmd(date);
       viewMonth = { y: d.getFullYear(), m: d.getMonth() };
       $('#note-kicker').replaceChildren(el('button', { type: 'button', class: 'kicker-day', title: '이 날 메모로 가기', onclick: () => openDaily(date) },

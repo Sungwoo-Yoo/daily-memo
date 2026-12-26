@@ -31,11 +31,12 @@ const ok = (c, m) => {
       step(`${label} (${i})`);
       const pid = (await device.shell('pidof org.dailymemo.app').catch(() => '')).toString().trim();
       console.log('  앱 pid', pid || '없음');
-      const wv = await Promise.race([
-        device.webView({ pkg: 'org.dailymemo.app' }, { timeout: 60000 }).catch(() => null),
+      // 찾은 뒤 page() 에서 끝없이 멈춘 적도 있어 둘을 함께 기다린다
+      const p = await Promise.race([
+        device.webView({ pkg: 'org.dailymemo.app' }, { timeout: 60000 }).then((wv) => wv.page()).catch(() => null),
         new Promise((r) => setTimeout(() => r(null), 70000)),
       ]);
-      if (wv) return wv.page();
+      if (p) return p;
       await device.shell('am force-stop org.dailymemo.app');
       await new Promise((r) => setTimeout(r, 2000));
       await device.shell('am start -n org.dailymemo.app/.MainActivity');
@@ -97,7 +98,9 @@ const ok = (c, m) => {
   console.log(`  강제 종료 소식 기다림 ${Date.now() - waited}ms ${barrier.slice(0, 120)}`);
   await new Promise((r) => setTimeout(r, 2000));
   await device.shell('am start -n org.dailymemo.app/.MainActivity');
-  const page2 = await connect('WebView 다시 연결');
+  let page2 = await connect('WebView 다시 연결');
+  const appPid = async () => (await device.shell('pidof org.dailymemo.app').catch(() => '')).toString().trim();
+  const pid2 = await appPid();
   await page2.waitForFunction(() => document.querySelector('#editor') && /에뮬레이터에서 쓴 메모/.test(document.querySelector('#editor').textContent), null, { timeout: 60000 }).catch(() => {});
   ok((await page2.textContent('#editor')).includes('에뮬레이터에서 쓴 메모'), '앱을 다시 켜도 메모 유지');
   const s = await page2.evaluate(() => window.api.settings.get());
@@ -183,6 +186,17 @@ const ok = (c, m) => {
   step('빠른 메모');
   // 앱이 뒤에 있을 때 다른 앱에서 공유 → 입력창 → 추가 → 앱을 올리면 오늘 메모에
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // 알림을 기다리는 동안 에뮬레이터의 구글 서비스가 꺼지며 앱까지 함께 꺼진 적이 있다 → 다시 켜서 '뒤에 있는 앱' 으로 만든다
+  if (page2.isClosed() || (await appPid()) !== pid2) {
+    console.log('  기다리는 사이 앱이 꺼졌음 → 다시 켬');
+    await device.shell('am start -n org.dailymemo.app/.MainActivity');
+    await sleep(3000);
+    page2 = await connect('꺼진 앱 다시 연결');
+    await page2.waitForSelector('#note-title', { timeout: 60000 });
+    await sleep(2000);
+    await device.shell('input keyevent KEYCODE_HOME');
+    await sleep(1000);
+  }
   const ui = async () => {
     await device.shell('uiautomator dump /sdcard/u.xml').catch(() => '');
     return (await device.shell('cat /sdcard/u.xml').catch(() => '')).toString();

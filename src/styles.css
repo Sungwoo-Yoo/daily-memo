@@ -176,6 +176,7 @@ button { cursor: pointer; }
 #tree summary .n { margin-left: auto; font-size: 11px; color: var(--ink-3); font-weight: 400; }
 #tree .month { padding-left: 12px; }
 #tree .month .nav-item { padding-left: 26px; }
+#tree .month .sub-note { padding-left: 42px; }
 .snippet { display: block; font-size: 11px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .result { display: block; }
 
@@ -421,6 +422,12 @@ body.mode-md #toolbar button[data-cmd].on { background: transparent; }
 }
 .menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 6px; }
 .menu button:hover { background: var(--bg-hover); }
+.menu.pop { position: fixed; right: auto; top: 0; left: 0; z-index: 100; min-width: 150px; }
+.menu.pop button:focus-visible { outline: none; background: var(--bg-hover); }
+.menu .danger { color: var(--err); }
+.kicker-day { display: inline-flex; align-items: center; gap: 2px; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.kicker-day .i { width: 12px; height: 12px; margin-left: -2px; }
+.kicker-day:hover { text-decoration: underline; }
 
 /* 할 일 (날짜 연결) */
 .todo-day { font-size: 11px; font-weight: 600; color: var(--ink-3); }
@@ -504,6 +511,7 @@ body.quick { background: transparent; overflow: hidden; }
 .range-body { max-height: 72vh; overflow-y: auto; margin-top: 10px; padding-right: 6px; }
 .range-day { padding: 12px 0 16px; border-bottom: 1px solid var(--line); }
 .range-day h3 { margin: 0 0 6px; font-size: 14px; }
+.range-day h4 { margin: 12px 0 4px; font-size: 13px; }
 .range-day.today .range-date { color: var(--accent); }
 .range-date { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; color: var(--ink); }
 .range-date:hover { color: var(--accent); text-decoration: underline; }
@@ -535,7 +543,7 @@ body.quick { background: transparent; overflow: hidden; }
 #plan-bar button[hidden] { display: none; }
 
 /* 웹에서 구독이 끝났을 때: 고치는 단추를 숨긴다 */
-body.read-only :is(#toolbar, #todo-form, #todo-repeat, #todo-clear, #btn-new-pinned, #btn-delete-pinned, .todo .x) { display: none; }
+body.read-only :is(#toolbar, #todo-form, #todo-repeat, #todo-clear, #btn-new-pinned, #btn-add-note, #btn-delete-pinned, .todo .x) { display: none; }
 body.read-only :is(#btn-format, .todo .box, .todo .txt) { pointer-events: none; }
 #update-bar .primary-btn { padding: 4px 12px; }
 

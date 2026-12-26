@@ -128,6 +128,7 @@
           <span class="day-nav">
             <button class="icon-btn" id="btn-prev-day" title="이전 날 (Alt + ←)" aria-label="이전 날"><svg class="i" aria-hidden="true"><use href="#i-left"></use></svg></button>
             <button class="icon-btn" id="btn-next-day" title="다음 날 (Alt + →)" aria-label="다음 날"><svg class="i" aria-hidden="true"><use href="#i-right"></use></svg></button>
+            <button class="icon-btn" id="btn-add-note" title="이 날에 메모 추가" aria-label="이 날에 메모 추가"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg></button>
           </span>
         </div>
         <input id="pinned-title" class="title-input" maxlength="80" aria-label="메모 제목" placeholder="제목" hidden />
@@ -677,6 +678,7 @@
     <div class="help-cols">
       <dl class="help-tips">
         <dt>쓰면 바로 저장돼요</dt><dd>저장 단추가 없어요. 이전 내용은 <b>기록</b>에서, 지운 메모는 <b>휴지통</b>에서 30일 동안 되찾을 수 있어요.</dd>
+        <dt>하루에 메모를 여러 개</dt><dd>날짜 옆 <b>+</b>를 누르거나 왼쪽 날짜를 오른쪽 단추로 누르세요. 이름을 붙인 메모가 그 날짜 아래에 생겨요.</dd>
         <dt>할 일에 시간을 붙이면 알려 줘요</dt><dd><code>15:00 회의</code>처럼 적으세요. 안 끝낸 할 일은 다음 날로 넘어가요. 글자를 누르면 고칠 수 있어요.</dd>
         <dt><code>#태그</code>로 모으기</dt><dd>메모 어디에든 <code>#업무</code>처럼 적으면 왼쪽 태그 목록에 생기고, 누르면 그 메모만 모아 보여 줘요.</dd>
         <dt><code>[[메모 이름]]</code>으로 잇기</dt><dd>다른 메모로 가는 링크가 돼요. 날짜도 돼요: <code>[[2026-01-01]]</code>. <span class="help-click">서식 메모에서는 <kbd data-mod>Ctrl</kbd>을 누른 채 클릭하세요.</span></dd>

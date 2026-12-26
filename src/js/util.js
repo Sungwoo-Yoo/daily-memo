@@ -1,5 +1,5 @@
 'use strict';
-/* exported $, $$, pad, ymd, parseYmd, addDays, todayStr, uid, el, icon, toast, ask, sanitize, isImeKey, escapeHtml, WEEK, relLabel, fmtTime, toView, fromView */
+/* exported $, $$, pad, ymd, parseYmd, addDays, todayStr, uid, dayId, dayOfId, el, icon, toast, popMenu, ask, sanitize, isImeKey, escapeHtml, WEEK, relLabel, fmtTime, toView, fromView */
 
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 const $ = (s, root = document) => root.querySelector(s);
@@ -17,6 +17,10 @@ const addDays = (s, n) => {
 };
 const todayStr = () => ymd(new Date());
 const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+// 날짜 아래에 더한 메모: 자주 보는 메모와 같은 방식으로 저장하고, 날짜는 id 에 넣는다 (d2026-12-26-xxxx).
+// id 는 바뀌지 않으므로 이 기능을 모르는 예전 앱이 고쳐도 날짜를 잃지 않는다 (예전 앱에는 자주 보는 메모로 보인다). lib/store.js 의 dayOfId 와 같다
+const dayId = (date) => uid(`d${date}-`);
+const dayOfId = (id) => (/^d(\d{4}-\d{2}-\d{2})-/.exec(id || '') || [])[1] || null;
 const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const fmtTime = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
@@ -76,6 +80,48 @@ function hideToast() {
       /* 이미 닫힘 */
     }
   }, 250);
+}
+
+// 오른쪽 단추 메뉴. items: [{ text, run, danger }]
+function popMenu(e, items) {
+  e.preventDefault();
+  const back = document.activeElement;
+  const close = (refocus) => {
+    m.remove();
+    document.removeEventListener('pointerdown', outside, true);
+    window.removeEventListener('blur', gone);
+    window.removeEventListener('resize', gone);
+    document.removeEventListener('scroll', gone, true);
+    if (refocus && back && back.isConnected) back.focus();
+  };
+  const gone = () => close();
+  const outside = (ev) => !m.contains(ev.target) && close();
+  const m = el('div', { class: 'menu pop', role: 'menu' }, ...items.map((x) =>
+    el('button', { type: 'button', role: 'menuitem', class: x.danger ? 'danger' : null, text: x.text, onclick: () => {
+      close();
+      x.run();
+    } })));
+  if (popMenu.close) popMenu.close();
+  popMenu.close = gone;
+  document.body.append(m);
+  m.style.left = Math.max(4, Math.min(e.clientX, innerWidth - m.offsetWidth - 4)) + 'px';
+  m.style.top = Math.max(4, Math.min(e.clientY, innerHeight - m.offsetHeight - 4)) + 'px';
+  m.addEventListener('contextmenu', (ev) => ev.preventDefault());
+  m.addEventListener('keydown', (ev) => {
+    const all = [...m.children];
+    const i = all.indexOf(document.activeElement);
+    if (ev.key === 'ArrowDown') all[(i + 1) % all.length].focus();
+    else if (ev.key === 'ArrowUp') all[(i - 1 + all.length) % all.length].focus();
+    else if (ev.key === 'Escape' || ev.key === 'Tab') close(true);
+    else return;
+    ev.preventDefault();
+    ev.stopPropagation();
+  });
+  document.addEventListener('pointerdown', outside, true);
+  window.addEventListener('blur', gone);
+  window.addEventListener('resize', gone);
+  document.addEventListener('scroll', gone, true);
+  m.firstChild.focus({ preventScroll: true });
 }
 
 // 확인 창. 고르면 true, 취소 · Esc 면 false

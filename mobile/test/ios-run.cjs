@@ -194,26 +194,28 @@ function pickDevice() {
     // 입력창 화면: 언제 뜰지 몰라 여러 장 찍는다 (launch 가 멈춰도 찍히게 따로 돌린다)
     require('child_process').spawn('sh', ['-c', 'for i in 1 2 3 4 5 6 7 8; do sleep 6; xcrun simctl io "$0" screenshot "ios-$1-quick$i.png"; done', d.udid, KIND], { stdio: 'ignore' }).unref();
     r3 = await launchUntil('3', '빠른 메모', 3 * 60 * 1000, ['-dmQuickTest', '시뮬레이터 빠른 메모']);
-    // 어두운 화면으로 켤 때 흰 화면이 끼지 않는지: 켜지는 동안 여러 장 찍어 평균 밝기를 잰다 (밝은 바탕은 약 250, 어두운 바탕은 약 30)
+    // 어두운 화면으로 켤 때 흰 화면이 끼지 않는지: 켜기 전부터 녹화해서 바뀐 장면마다 평균 밝기를 본다
+    // (screenshot 은 launch 가 끝난 뒤에야 찍혀 켜지는 순간을 놓친다. 밝은 바탕은 약 250, 어두운 바탕은 약 30)
     if (KIND === 'iphone') {
-      const levels = [];
+      let frames = [];
+      let why = '';
       try {
-        simctl('terminate', d.udid, BUNDLE);
-      } catch {}
-      try {
+        try { simctl('terminate', d.udid, BUNDLE); } catch {}
         simctl('ui', d.udid, 'appearance', 'dark');
         await new Promise((r) => setTimeout(r, 4000));
-        simctl('launch', d.udid, BUNDLE);
-        for (let i = 0; i < 12; i++) {
-          simctl('io', d.udid, 'screenshot', `ios-dark${i}.png`);
-          execFileSync('sips', ['-z', '1', '1', '-s', 'format', 'bmp', `ios-dark${i}.png`, '--out', `dark${i}.bmp`], { stdio: 'ignore' });
-          const b = fs.readFileSync(`dark${i}.bmp`);
-          const o = b.readUInt32LE(10);
-          levels.push(Math.round((b[o] + b[o + 1] + b[o + 2]) / 3));
-          if (i !== 1) fs.rmSync(`ios-dark${i}.png`);
-        }
-      } catch (e) { note('어두운 화면 시험: ' + e.message.split('\n')[0]); }
-      lines.push((levels.length === 12 && Math.max(...levels) < 110 ? '✓ ' : '✗ ') + '어두운 화면으로 켤 때 흰 화면 없음 (밝기 ' + levels.join(' ') + ')');
+        const rec = require('child_process').spawn('xcrun', ['simctl', 'io', d.udid, 'recordVideo', '--codec', 'h264', '--force', 'dark.mp4'], { stdio: 'ignore' });
+        const done = new Promise((r) => rec.on('exit', r));
+        await new Promise((r) => setTimeout(r, 4000));
+        execFileSync('xcrun', ['simctl', 'launch', d.udid, BUNDLE], { stdio: 'ignore', timeout: 90000 });
+        await new Promise((r) => setTimeout(r, 6000));
+        rec.kill('SIGINT');
+        await Promise.race([done, new Promise((r) => setTimeout(r, 20000))]);
+        const out = execFileSync('swift', [path.join(__dirname, 'ios-frames.swift'), 'dark.mp4', 'ios-dark'], { encoding: 'utf8', timeout: 180000 });
+        frames = out.trim().split('\n').map((l) => l.split(' ').map(Number)).filter((x) => x.length === 4);
+      } catch (e) { why = ' ' + String(e.stderr || e.message).split('\n').slice(0, 3).join(' | '); }
+      const white = frames.filter(([, ...rgb]) => Math.min(...rgb) > 200);
+      const mark = frames.some(([, ...rgb]) => Math.max(...rgb) - 26 < 14 && Math.min(...rgb) > 24); // 어두운 바탕에 심볼만
+      lines.push((frames.length > 2 && !white.length && mark ? '✓ ' : '✗ ') + `어두운 화면으로 켤 때 흰 화면 없음 (장면 ${frames.length}개, 시작 화면 ${mark ? '보임' : '못 찾음'}: ${frames.slice(0, 40).map((x) => x[0] + 's=' + Math.round((x[1] + x[2] + x[3]) / 3)).join(' ')})${why}`);
     }
     if (!r1 || !r2 || !r3) {
       try {

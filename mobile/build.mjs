@@ -20,6 +20,7 @@ fs.mkdirSync(OUT, { recursive: true });
 for (const f of ['app.js', 'styles.css']) fs.copyFileSync(path.join(SRC, f), path.join(OUT, f));
 for (const d of ['js', 'vendor']) fs.cpSync(path.join(SRC, d), path.join(OUT, d), { recursive: true });
 fs.copyFileSync(path.join(here, 'src', 'mobile.css'), path.join(OUT, 'mobile.css'));
+fs.copyFileSync(path.join(here, 'src', 'first-theme.js'), path.join(OUT, 'first-theme.js'));
 if (WEB) {
   fs.copyFileSync(path.join(here, 'src', 'web.css'), path.join(OUT, 'web.css'));
   fs.copyFileSync(path.join(here, 'src', 'sw.js'), path.join(OUT, 'sw.js'));
@@ -56,6 +57,9 @@ if (WEB) {
 const firstScript = html.indexOf('<script');
 if (firstScript < 0) throw new Error('index.html 에 script 가 없어요');
 html = html.slice(0, firstScript) + '<script src="mobile.js"></script>\n' + html.slice(firstScript);
+// 밝기는 화면을 그리기 전에 (head 의 맨 앞쪽)
+html = html.replace('<link rel="stylesheet" href="styles.css" />', '<script src="first-theme.js"></script>\n  <link rel="stylesheet" href="styles.css" />');
+if (!html.includes('first-theme.js')) throw new Error('index.html 에 styles.css 가 없어요');
 // CI 의 iOS 시뮬레이터 시험용 묶음에만 (test/ios-selftest.js)
 if (process.env.DM_SELFTEST) {
   fs.copyFileSync(path.join(here, 'test', 'ios-selftest.js'), path.join(OUT, 'selftest.js'));

@@ -5,7 +5,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 
 const ROOT = path.join(__dirname, '..');
-const BRAND = '#d0542a', SOFT = '#f2c9b6', PAPER = '#fbfaf7';
+const BRAND = '#d0542a', SOFT = '#f2c9b6', PAPER = '#fbfaf7', PAPER_DARK = '#1b1d22';
 // 64x64 칸 안의 그림 (배경 제외): 뒤로 비스듬한 장, 귀 접힌 앞장, 글줄 셋
 const ART = `
   <rect x="20" y="15" width="30" height="38" rx="3" fill="${SOFT}" transform="rotate(8 35 34)"/>
@@ -30,9 +30,9 @@ const template = svg(`
     <rect x="20" y="15" width="30" height="38" rx="3" fill="none" stroke="#000" stroke-width="3.5" transform="rotate(8 35 34)"/>
     <path d="M18 13h17l9 9v28a3 3 0 0 1-3 3H18a3 3 0 0 1-3-3V16a3 3 0 0 1 3-3z" fill="#000" mask="url(#m)"/>
   </g>`);
-const splash = (w, h) => {
+const splash = (w, h, paper = PAPER) => {
   const s = Math.min(w, h) * 0.3;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${PAPER}"/>
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${paper}"/>
     <svg x="${(w - s) / 2}" y="${(h - s) / 2}" width="${s}" height="${s}" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="${BRAND}"/>${centered(1)}</svg></svg>`;
 };
 
@@ -66,14 +66,16 @@ for (const [d, k] of Object.entries({ mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, x
 const IOS = 'mobile/ios/App/App/Assets.xcassets';
 jobs.push([`${IOS}/AppIcon.appiconset/AppIcon-512@2x.png`, iosIcon, 1024, 'opaque']);
 for (const f of ['splash-2732x2732.png', 'splash-2732x2732-1.png', 'splash-2732x2732-2.png'])
-  jobs.push([`${IOS}/Splash.imageset/${f}`, null, [2732, 2732], 'opaque']);
+  jobs.push([`${IOS}/Splash.imageset/${f}`, null, [2732, 2732], 'opaque'],
+    [`${IOS}/Splash.imageset/${f.replace('splash', 'splash-dark')}`, splash(2732, 2732, PAPER_DARK), [2732, 2732], 'opaque']);
 const splashDir = path.join(ROOT, RES);
 if (fs.existsSync(splashDir)) {
   for (const dir of fs.readdirSync(splashDir).filter((d) => d.startsWith('drawable'))) {
     const f = path.join(splashDir, dir, 'splash.png');
     if (!fs.existsSync(f)) continue;
     const b = fs.readFileSync(f);
-    jobs.push([path.relative(ROOT, f), null, [b.readUInt32BE(16), b.readUInt32BE(20)]]);
+    const wh = [b.readUInt32BE(16), b.readUInt32BE(20)];
+    jobs.push([path.relative(ROOT, f), dir.includes('-night') ? splash(...wh, PAPER_DARK) : null, wh]);
   }
 }
 

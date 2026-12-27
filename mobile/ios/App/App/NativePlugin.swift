@@ -155,5 +155,12 @@ public class DailyMemoNativePlugin: CAPPlugin, CAPBridgedPlugin {
 class MainViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(DailyMemoNativePlugin())
+        // 웹 화면이 그려지기 전의 바탕: 시작 화면(Splash)과 같은 색으로 해서 흰 화면이 번쩍이지 않게
+        let paper = UIColor { $0.userInterfaceStyle == .dark
+            ? UIColor(red: 27 / 255, green: 29 / 255, blue: 34 / 255, alpha: 1)
+            : UIColor(red: 251 / 255, green: 250 / 255, blue: 247 / 255, alpha: 1) }
+        webView?.isOpaque = false
+        webView?.backgroundColor = paper
+        webView?.scrollView.backgroundColor = paper
     }
 }

@@ -194,6 +194,27 @@ function pickDevice() {
     // 입력창 화면: 언제 뜰지 몰라 여러 장 찍는다 (launch 가 멈춰도 찍히게 따로 돌린다)
     require('child_process').spawn('sh', ['-c', 'for i in 1 2 3 4 5 6 7 8; do sleep 6; xcrun simctl io "$0" screenshot "ios-$1-quick$i.png"; done', d.udid, KIND], { stdio: 'ignore' }).unref();
     r3 = await launchUntil('3', '빠른 메모', 3 * 60 * 1000, ['-dmQuickTest', '시뮬레이터 빠른 메모']);
+    // 어두운 화면으로 켤 때 흰 화면이 끼지 않는지: 켜지는 동안 여러 장 찍어 평균 밝기를 잰다 (밝은 바탕은 약 250, 어두운 바탕은 약 30)
+    if (KIND === 'iphone') {
+      const levels = [];
+      try {
+        simctl('terminate', d.udid, BUNDLE);
+      } catch {}
+      try {
+        simctl('ui', d.udid, 'appearance', 'dark');
+        await new Promise((r) => setTimeout(r, 4000));
+        simctl('launch', d.udid, BUNDLE);
+        for (let i = 0; i < 12; i++) {
+          simctl('io', d.udid, 'screenshot', `ios-dark${i}.png`);
+          execFileSync('sips', ['-z', '1', '1', '-s', 'format', 'bmp', `ios-dark${i}.png`, '--out', `dark${i}.bmp`], { stdio: 'ignore' });
+          const b = fs.readFileSync(`dark${i}.bmp`);
+          const o = b.readUInt32LE(10);
+          levels.push(Math.round((b[o] + b[o + 1] + b[o + 2]) / 3));
+          if (i !== 1) fs.rmSync(`ios-dark${i}.png`);
+        }
+      } catch (e) { note('어두운 화면 시험: ' + e.message.split('\n')[0]); }
+      lines.push((levels.length === 12 && Math.max(...levels) < 110 ? '✓ ' : '✗ ') + '어두운 화면으로 켤 때 흰 화면 없음 (밝기 ' + levels.join(' ') + ')');
+    }
     if (!r1 || !r2 || !r3) {
       try {
         const log = execFileSync('xcrun', ['simctl', 'spawn', d.udid, 'log', 'show', '--last', '10m', '--style', 'compact', '--predicate', 'process == "App"'], { encoding: 'utf8', maxBuffer: 64 << 20 });

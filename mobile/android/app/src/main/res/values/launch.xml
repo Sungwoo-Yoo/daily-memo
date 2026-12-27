@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 시작 화면과, 웹 화면이 그려지기 전의 바탕 -->
+    <color name="launch_bg">#FBFAF7</color>
+</resources>

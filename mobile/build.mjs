@@ -54,7 +54,7 @@ const OG = `
 const ICONS = `
   <link rel="icon" href="logo.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-  <meta name="apple-mobile-web-app-title" content="Daily Memo" />`;
+  <meta name="apple-mobile-web-app-title" content="Daily Memo 웹" />`;
 if (WEB) {
   // 웹: 보안 정책(CSP)은 서버의 Caddy 가 헤더로 보낸다 (이미지 저장소 주소를 서버 설정에서 넣어야 해서)
   html = html.replace(`<meta http-equiv="Content-Security-Policy" content="${csp}" />`, '');

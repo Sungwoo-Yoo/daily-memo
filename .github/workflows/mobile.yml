@@ -115,7 +115,7 @@ jobs:
       - name: Test tools + boot simulators
         run: |
           mkdir -p /tmp/dt && cd /tmp/dt && npm init -y >/dev/null && npm i --no-audit --no-fund webdav-server@2
-          cd "$GITHUB_WORKSPACE" && NODE_PATH=/tmp/dt/node_modules node mobile/test/ios-run.cjs --boot iphone ipad
+          cd "$GITHUB_WORKSPACE" && NODE_PATH=/tmp/dt/node_modules node mobile/test/ios-run.cjs --boot iphone
       - working-directory: mobile
         run: |
           npm ci
@@ -151,7 +151,7 @@ jobs:
         if: always()
         timeout-minutes: 16
         run: |
-          # iPhone 시뮬레이터를 꺼서 자원을 비운다 (둘 다 켜 두면 iPad 쪽 launch 가 멈추거나 화면이 이상해지는 일이 있었다)
+          # iPhone 을 끄고 나서 iPad 를 켠다 (둘을 같이 켜 두면 느려져 launch 가 멈춘다. iPad 는 ios-run.cjs 가 켠다)
           for u in $(xcrun simctl list devices booted | grep iPhone | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}'); do xcrun simctl shutdown "$u" || true; done
           NODE_PATH=/tmp/dt/node_modules node mobile/test/ios-run.cjs "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app" ipad
       # 캡처를 작게 줄여 로그에도 남긴다 (Artifacts 를 받기 어려울 때 로그에서 꺼내 볼 수 있게)

@@ -155,8 +155,8 @@ function pickDevice() {
         try {
           execFileSync('xcrun', ['simctl', 'launch', d.udid, BUNDLE, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 });
         } catch (e) {
+          // 명령만 멈추고 앱은 뒤늦게 뜨기도 한다 → 바로 포기하지 않고 아래에서 소식을 기다린다
           note('launch 실패/멈춤: ' + String(e.message).split('\n')[0]);
-          continue;
         }
         const quiet = await new Promise((res) => {
           const t0 = Date.now();
@@ -206,8 +206,11 @@ function pickDevice() {
         const rec = require('child_process').spawn('xcrun', ['simctl', 'io', d.udid, 'recordVideo', '--codec', 'h264', '--force', 'dark.mp4'], { stdio: 'ignore' });
         const done = new Promise((r) => rec.on('exit', r));
         await new Promise((r) => setTimeout(r, 4000));
+        delete reports['3'];
         execFileSync('xcrun', ['simctl', 'launch', d.udid, BUNDLE], { stdio: 'ignore', timeout: 90000 });
-        await new Promise((r) => setTimeout(r, 6000));
+        // 메모 화면이 다 뜰 때까지 (앱이 소식을 보낼 때까지) 녹화한다
+        if (!(await waitReport('3', 60000))) why = ' 앱이 다 켜지지 않음';
+        await new Promise((r) => setTimeout(r, 1500));
         rec.kill('SIGINT');
         await Promise.race([done, new Promise((r) => setTimeout(r, 20000))]);
         const out = execFileSync('swift', [path.join(__dirname, 'ios-frames.swift'), 'dark.mp4', 'ios-dark'], { encoding: 'utf8', timeout: 180000 });
@@ -215,7 +218,7 @@ function pickDevice() {
       } catch (e) { why = ' ' + String(e.stderr || e.message).split('\n').slice(0, 3).join(' | '); }
       const white = frames.filter(([, ...rgb]) => Math.min(...rgb) > 200);
       const mark = frames.some(([, ...rgb]) => Math.max(...rgb) - 26 < 14 && Math.min(...rgb) > 24); // 어두운 바탕에 심볼만
-      lines.push((frames.length > 2 && !white.length && mark ? '✓ ' : '✗ ') + `어두운 화면으로 켤 때 흰 화면 없음 (장면 ${frames.length}개, 시작 화면 ${mark ? '보임' : '못 찾음'}: ${frames.slice(0, 40).map((x) => x[0] + 's=' + Math.round((x[1] + x[2] + x[3]) / 3)).join(' ')})${why}`);
+      lines.push((frames.length > 2 && !white.length && mark && !why ? '✓ ' : '✗ ') + `어두운 화면으로 켤 때 흰 화면 없음 (장면 ${frames.length}개, 시작 화면 ${mark ? '보임' : '못 찾음'}: ${frames.slice(0, 40).map((x) => x[0] + 's=' + Math.round((x[1] + x[2] + x[3]) / 3)).join(' ')})${why}`);
     }
     if (!r1 || !r2 || !r3) {
       try {

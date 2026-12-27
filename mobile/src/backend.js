@@ -656,6 +656,7 @@ export const api = {
   index: {
     tags: call(() => store.listTags()),
     tag: call((tag) => store.notesWithTag(tag)),
+    year: call((year) => store.yearStats(year)),
     backlinks: call((target) => store.backlinks(target)),
   },
   backup: { now: unsupported('백업'), open: call(() => false), onDone: (cb) => on('backup:done', cb) },

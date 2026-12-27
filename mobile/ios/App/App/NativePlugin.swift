@@ -153,6 +153,8 @@ public class DailyMemoNativePlugin: CAPPlugin, CAPBridgedPlugin {
 
 // 앱 화면: Capacitor 화면에 위 플러그인을 붙인다 (CapacitorView.swift 가 이걸 띄운다)
 class MainViewController: CAPBridgeViewController {
+    private var loading: NSKeyValueObservation?
+
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(DailyMemoNativePlugin())
         // 웹 화면이 그려지기 전의 바탕: 시작 화면(Splash)과 같은 색으로 해서 흰 화면이 번쩍이지 않게
@@ -162,5 +164,31 @@ class MainViewController: CAPBridgeViewController {
         webView?.isOpaque = false
         webView?.backgroundColor = paper
         webView?.scrollView.backgroundColor = paper
+        keepSplash()
+    }
+
+    // 웹 화면이 준비될 때까지 시작 그림을 그대로 둔다 (그 사이 로고가 사라졌다 다시 나타나지 않게).
+    // 웹 화면의 첫 장면(#launch)이 같은 그림을 같은 자리에 그리므로, 다 읽으면 그냥 치운다.
+    private func keepSplash() {
+        guard let web = webView else { return }
+        let splash = UIImageView(image: UIImage(named: "Splash"))
+        splash.contentMode = .scaleAspectFill
+        splash.clipsToBounds = true
+        splash.frame = web.bounds
+        splash.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        web.addSubview(splash)
+        var done = false
+        let remove = { [weak self] in
+            if done { return }
+            done = true
+            self?.loading = nil
+            splash.removeFromSuperview()
+        }
+        loading = web.observe(\.estimatedProgress, options: [.new]) { view, _ in
+            guard view.estimatedProgress >= 1 else { return }
+            // 읽은 화면이 실제로 그려진 다음에
+            view.evaluateJavaScript("1") { _, _ in DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: remove) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: remove) // 무슨 일이 있어도 치운다
     }
 }

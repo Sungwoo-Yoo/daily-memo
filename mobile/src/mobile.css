@@ -164,7 +164,15 @@ body.is-mobile .todo .x { opacity: 1; }
   #editor { padding-bottom: 30vh; box-sizing: border-box; }
 }
 
-/* ------------------------------------------------ 시작 화면 (launch.js): 시스템 시작 그림과 같은 바탕 · 크기 · 자리 */
-#launch { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: var(--bg); transition: opacity .3s ease-out; }
-#launch svg { width: 15vmax; height: 15vmax; }
+/* ------------------------------------------------ 시작 화면 (launch.js): 시스템 시작 그림(빈 종이)과 같은 바탕 · 크기 · 자리 */
+/* 색은 build/launch-mark.cjs 의 COLORS 와 같게 */
+#launch { --launch-front: #d0542a; --launch-back: #f2c9b6; --launch-line: #fbfaf7; position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: var(--bg); transition: opacity .32s ease-out; }
+[data-theme="dark"] #launch { --launch-front: #e0673c; --launch-back: #6e4031; --launch-line: #fff6f0; }
+#launch svg { width: 15vmax; height: 15vmax; transition: transform .32s ease-out; }
+#launch .ln { stroke-dasharray: 1 2; stroke-dashoffset: 1.2; animation: launch-write .26s cubic-bezier(.4, 0, .2, 1) forwards; }
+#launch .ln:nth-of-type(4) { animation-delay: .12s; }
+#launch .ln:nth-of-type(5) { animation-delay: .32s; }
+#launch .ln:nth-of-type(6) { animation-delay: .52s; }
+@keyframes launch-write { to { stroke-dashoffset: 0; } }
 #launch.out { opacity: 0; pointer-events: none; }
+#launch.out svg { transform: scale(1.06); }

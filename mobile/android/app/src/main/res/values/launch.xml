@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 시작 화면과, 웹 화면이 그려지기 전의 바탕 -->
+    <!-- 시작 화면 (build/launch-mark.cjs 의 COLORS), launch_bg 는 웹 화면이 그려지기 전의 바탕이기도 하다 -->
     <color name="launch_bg">#FBFAF7</color>
+    <color name="launch_front">#D0542A</color>
+    <color name="launch_back">#F2C9B6</color>
 </resources>

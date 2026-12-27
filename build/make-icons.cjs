@@ -4,8 +4,10 @@ const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
 
+const LAUNCH = require('./launch-mark.cjs');
+
 const ROOT = path.join(__dirname, '..');
-const BRAND = '#d0542a', SOFT = '#f2c9b6', PAPER = '#fbfaf7', PAPER_DARK = '#1b1d22';
+const BRAND = '#d0542a', SOFT = '#f2c9b6', PAPER = '#fbfaf7';
 // 64x64 칸 안의 그림 (배경 제외): 뒤로 비스듬한 장, 귀 접힌 앞장, 글줄 셋
 const ART = `
   <rect x="20" y="15" width="30" height="38" rx="3" fill="${SOFT}" transform="rotate(8 35 34)"/>
@@ -30,13 +32,13 @@ const template = svg(`
     <rect x="20" y="15" width="30" height="38" rx="3" fill="none" stroke="#000" stroke-width="3.5" transform="rotate(8 35 34)"/>
     <path d="M18 13h17l9 9v28a3 3 0 0 1-3 3H18a3 3 0 0 1-3-3V16a3 3 0 0 1 3-3z" fill="#000" mask="url(#m)"/>
   </g>`);
-// 크게 보일 때 접힌 귀에 실금이 비치지 않게
-const seamless = (s) => s.replace('<path d="M21 30', `<path d="M37 15l6.6 6.6" stroke="${SOFT}" stroke-width=".5"/>$&`);
-const splash = (w, h, paper = PAPER) => {
-  // 폰 화면 높이의 약 15% (앱 안에서 이어 보여 주는 로고 #launch 와 같은 크기: mobile/src/mobile.css)
+// 시작 그림: 빈 종이 심볼 (글줄은 앱 안에서 써진다)
+const splash = (w, h, theme = 'light') => {
+  const c = LAUNCH.COLORS[theme];
+  // 폰 화면 높이의 15% (앱 안의 #launch 와 같은 크기: mobile/src/mobile.css)
   const s = Math.max(w, h) * 0.15;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${paper}"/>
-    <svg x="${(w - s) / 2}" y="${(h - s) / 2}" width="${s}" height="${s}" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="${BRAND}"/>${seamless(centered(1))}</svg></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${c.bg}"/>
+    ${LAUNCH.mark(c, false).replace('<svg ', `<svg x="${(w - s) / 2}" y="${(h - s) / 2}" width="${s}" height="${s}" `)}</svg>`;
 };
 
 const jobs = [
@@ -70,7 +72,7 @@ const IOS = 'mobile/ios/App/App/Assets.xcassets';
 jobs.push([`${IOS}/AppIcon.appiconset/AppIcon-512@2x.png`, iosIcon, 1024, 'opaque']);
 for (const f of ['splash-2732x2732.png', 'splash-2732x2732-1.png', 'splash-2732x2732-2.png'])
   jobs.push([`${IOS}/Splash.imageset/${f}`, null, [2732, 2732], 'opaque'],
-    [`${IOS}/Splash.imageset/${f.replace('splash', 'splash-dark')}`, splash(2732, 2732, PAPER_DARK), [2732, 2732], 'opaque']);
+    [`${IOS}/Splash.imageset/${f.replace('splash', 'splash-dark')}`, splash(2732, 2732, 'dark'), [2732, 2732], 'opaque']);
 const splashDir = path.join(ROOT, RES);
 if (fs.existsSync(splashDir)) {
   for (const dir of fs.readdirSync(splashDir).filter((d) => d.startsWith('drawable'))) {
@@ -78,7 +80,7 @@ if (fs.existsSync(splashDir)) {
     if (!fs.existsSync(f)) continue;
     const b = fs.readFileSync(f);
     const wh = [b.readUInt32BE(16), b.readUInt32BE(20)];
-    jobs.push([path.relative(ROOT, f), dir.includes('-night') ? splash(...wh, PAPER_DARK) : null, wh]);
+    jobs.push([path.relative(ROOT, f), dir.includes('-night') ? splash(...wh, 'dark') : null, wh]);
   }
 }
 

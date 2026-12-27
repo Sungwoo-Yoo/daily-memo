@@ -30,10 +30,13 @@ const template = svg(`
     <rect x="20" y="15" width="30" height="38" rx="3" fill="none" stroke="#000" stroke-width="3.5" transform="rotate(8 35 34)"/>
     <path d="M18 13h17l9 9v28a3 3 0 0 1-3 3H18a3 3 0 0 1-3-3V16a3 3 0 0 1 3-3z" fill="#000" mask="url(#m)"/>
   </g>`);
+// 크게 보일 때 접힌 귀에 실금이 비치지 않게
+const seamless = (s) => s.replace('<path d="M21 30', `<path d="M37 15l6.6 6.6" stroke="${SOFT}" stroke-width=".5"/>$&`);
 const splash = (w, h, paper = PAPER) => {
-  const s = Math.min(w, h) * 0.3;
+  // 폰 화면 높이의 약 15% (앱 안에서 이어 보여 주는 로고 #launch 와 같은 크기: mobile/src/mobile.css)
+  const s = Math.max(w, h) * 0.15;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${paper}"/>
-    <svg x="${(w - s) / 2}" y="${(h - s) / 2}" width="${s}" height="${s}" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="${BRAND}"/>${centered(1)}</svg></svg>`;
+    <svg x="${(w - s) / 2}" y="${(h - s) / 2}" width="${s}" height="${s}" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="${BRAND}"/>${seamless(centered(1))}</svg></svg>`;
 };
 
 const jobs = [

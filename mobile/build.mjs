@@ -60,6 +60,13 @@ html = html.slice(0, firstScript) + '<script src="mobile.js"></script>\n' + html
 // 밝기는 화면을 그리기 전에 (head 의 맨 앞쪽)
 html = html.replace('<link rel="stylesheet" href="styles.css" />', '<script src="first-theme.js"></script>\n  <link rel="stylesheet" href="styles.css" />');
 if (!html.includes('first-theme.js')) throw new Error('index.html 에 styles.css 가 없어요');
+// 앱: 시작 그림의 로고를 앱 안에서 이어 보여 준다 (src/launch.js 가 치운다)
+if (!WEB) {
+  const logo = fs.readFileSync(path.join(here, '..', 'build', 'logo.svg'), 'utf8').replace('<path d="M21 30', '<path d="M37 15l6.6 6.6" stroke="#f2c9b6" stroke-width=".5"/>$&'); // 접힌 귀에 실금이 비치지 않게
+  if (!logo.includes('stroke-width=".5"')) throw new Error('logo.svg 의 접힌 귀를 찾지 못했어요');
+  html = html.replace('<body>', `<body>\n<div id="launch" aria-hidden="true">${logo.trim()}</div>`);
+  if (!html.includes('id="launch"')) throw new Error('index.html 에 <body> 가 없어요');
+}
 // CI 의 iOS 시뮬레이터 시험용 묶음에만 (test/ios-selftest.js)
 if (process.env.DM_SELFTEST) {
   fs.copyFileSync(path.join(here, 'test', 'ios-selftest.js'), path.join(OUT, 'selftest.js'));

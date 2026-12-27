@@ -163,3 +163,8 @@ body.is-mobile .todo .x { opacity: 1; }
   #editor-wrap { padding: 14px 18px 0; }
   #editor { padding-bottom: 30vh; box-sizing: border-box; }
 }
+
+/* ------------------------------------------------ 시작 화면 (launch.js): 시스템 시작 그림과 같은 바탕 · 크기 · 자리 */
+#launch { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: var(--bg); transition: opacity .3s ease-out; }
+#launch svg { width: 15vmax; height: 15vmax; }
+#launch.out { opacity: 0; pointer-events: none; }

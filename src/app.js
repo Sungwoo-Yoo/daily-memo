@@ -101,6 +101,7 @@ function effectiveTheme() {
 function applyTheme() {
   const t = effectiveTheme();
   document.documentElement.dataset.theme = t;
+  localStorage.setItem('theme', settings.theme); // 다음에 켤 때 첫 화면부터 이 밝기로 (mobile/src/first-theme.js)
   if (api.win) api.win.theme(t); // 창 단추 색도 같이
   $('#btn-theme').replaceChildren(icon(t === 'dark' ? 'sun' : 'moon'));
   $('#btn-theme').title = t === 'dark' ? '밝은 화면으로' : '어두운 화면으로';

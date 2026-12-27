@@ -25,6 +25,9 @@ fs.copyFileSync(path.join(here, 'src', 'first-theme.js'), path.join(OUT, 'first-
 if (WEB) {
   fs.copyFileSync(path.join(here, 'src', 'web.css'), path.join(OUT, 'web.css'));
   fs.copyFileSync(path.join(here, 'src', 'sw.js'), path.join(OUT, 'sw.js'));
+  // 탭 아이콘, 휴대폰 "홈 화면에 추가" 아이콘
+  fs.copyFileSync(path.join(here, '..', 'build', 'logo.svg'), path.join(OUT, 'logo.svg'));
+  fs.copyFileSync(path.join(here, 'src', 'apple-touch-icon.png'), path.join(OUT, 'apple-touch-icon.png'));
 }
 
 // 2) index.html: 휴대폰 화면 설정, 클라우드 연결 허용, mobile.js 를 맨 먼저
@@ -48,12 +51,16 @@ const OG = `
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />`;
+const ICONS = `
+  <link rel="icon" href="logo.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-title" content="Daily Memo" />`;
 if (WEB) {
   // 웹: 보안 정책(CSP)은 서버의 Caddy 가 헤더로 보낸다 (이미지 저장소 주소를 서버 설정에서 넣어야 해서)
   html = html.replace(`<meta http-equiv="Content-Security-Policy" content="${csp}" />`, '');
   if (html.includes('Content-Security-Policy')) throw new Error('웹 빌드에서 CSP meta 를 빼지 못했어요');
   html = html.replace('<link rel="stylesheet" href="mobile.css" />', '<link rel="stylesheet" href="mobile.css" />\n  <link rel="stylesheet" href="web.css" />');
-  html = html.replace('<title>Daily Memo</title>', '<title>Daily Memo 웹</title>\n  <meta name="robots" content="noindex" />' + OG);
+  html = html.replace('<title>Daily Memo</title>', '<title>Daily Memo 웹</title>\n  <meta name="robots" content="noindex" />' + ICONS + OG);
 }
 const firstScript = html.indexOf('<script');
 if (firstScript < 0) throw new Error('index.html 에 script 가 없어요');

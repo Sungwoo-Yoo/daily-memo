@@ -23,7 +23,7 @@ contextBridge.exposeInMainWorld('api', {
   },
   todos: { get: inv('todos:get'), set: inv('todos:set'), ensure: inv('todos:ensure') },
   recurring: { get: inv('recurring:get'), set: inv('recurring:set') },
-  index: { tags: inv('index:tags'), tag: inv('index:tag'), backlinks: inv('index:backlinks') },
+  index: { tags: inv('index:tags'), tag: inv('index:tag'), year: inv('index:year'), backlinks: inv('index:backlinks') },
   backup: { now: inv('backup:now'), open: inv('backup:open'), onDone: on('backup:done') },
   lock: { set: inv('lock:set'), clear: inv('lock:clear'), verify: inv('lock:verify') },
   update: {

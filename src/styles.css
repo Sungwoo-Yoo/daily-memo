@@ -523,6 +523,30 @@ body.quick { background: transparent; overflow: hidden; }
 .range-todos { list-style: none; margin: 0 0 8px; padding: 0; font-size: 12px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .range-todos .done { color: var(--ink-3); text-decoration: line-through; }
 .range-doc { font-size: 14px; }
+/* 한 해 기록 */
+.year-sum { margin: 2px 0 14px; color: var(--ink-2); }
+.year-months { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 26px; }
+.year-month h3 { margin: 0 0 6px; font-size: 13px; }
+.year-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.year-day { position: relative; aspect-ratio: 1; min-width: 0; padding: 0; border: 0; border-radius: 4px; background: var(--bg-hover); overflow: hidden; }
+:root[data-theme="dark"] .year-day { background: #343943; }
+.year-day::before { content: ""; position: absolute; inset: 0; background: var(--accent); opacity: 0; }
+.year-day.l1::before { opacity: .28; }
+.year-day.l2::before { opacity: .5; }
+.year-day.l3::before { opacity: .75; }
+.year-day.l4::before { opacity: 1; }
+.year-day.later { opacity: .45; }
+.year-day.today { box-shadow: 0 0 0 1.5px var(--ink); }
+button.year-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
+.year-legend { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin: 16px 0 2px; font-size: 11px; color: var(--ink-3); }
+.year-legend .year-day { width: 12px; border-radius: 3px; }
+.year-legend .year-day:first-of-type { margin-left: 3px; }
+.year-legend .year-day:last-of-type { margin-right: 3px; }
+@media (max-width: 760px) {
+  .year-months { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .year-days { gap: 2px; }
+  .year-day { border-radius: 3px; }
+}
 
 /* ------------------------------------------------ 설정 추가분 */
 #tpl-opts.disabled, #bk-opts.disabled, #lock-opts.disabled { opacity: .45; pointer-events: none; }

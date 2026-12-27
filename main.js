@@ -1174,6 +1174,7 @@ function registerIpc() {
 
   ipcMain.handle('index:tags', () => store.listTags());
   ipcMain.handle('index:tag', (_e, tag) => store.notesWithTag(tag));
+  ipcMain.handle('index:year', (_e, year) => store.yearStats(year));
   ipcMain.handle('index:backlinks', (_e, target) => store.backlinks(target));
 
   ipcMain.handle('backup:now', async (_e, opts = {}) => {

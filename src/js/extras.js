@@ -303,7 +303,7 @@ async function renderBacklinks() {
 }
 
 // =====================================================================
-// 주간 · 월간 모아보기
+// 주간 · 월간 모아보기, 한 해 기록
 // =====================================================================
 const range = { mode: 'week', anchor: todayStr() };
 
@@ -319,12 +319,14 @@ function rangeDates() {
 }
 
 let rangeSeq = 0;
-async function openRange(mode, anchor) {
+// day 를 주면 연 다음 그 날로 내린다
+async function openRange(mode, anchor, day) {
   const seq = ++rangeSeq;
   if (mode) range.mode = mode;
   if (anchor) range.anchor = anchor;
   await flush({ force: true });
   if (seq !== rangeSeq) return;
+  if (range.mode === 'year') return renderYear(seq);
   const dates = rangeDates();
   const a = parseYmd(range.anchor);
   const f = parseYmd(dates[0]);
@@ -343,7 +345,7 @@ async function openRange(mode, anchor) {
     if (!has && !own.length && !subs.length) continue;
     shown++;
     const dt = parseYmd(d);
-    const sec = el('section', { class: 'range-day' + (d === todayStr() ? ' today' : '') },
+    const sec = el('section', { class: 'range-day' + (d === todayStr() ? ' today' : ''), 'data-date': d },
       el('h3', {},
         el('button', { type: 'button', class: 'range-date', title: '이 날 메모 열기', onclick: () => {
           $('#range-dlg').close();
@@ -376,11 +378,70 @@ async function openRange(mode, anchor) {
   if (!shown) body.append(el('div', { class: 'empty', text: '이 기간에는 메모나 할 일이 없어요. 위의 화살표로 다른 기간을 볼 수 있어요' }));
   if (!$('#range-dlg').open) $('#range-dlg').showModal();
   body.scrollTop = 0;
+  const to = day && body.querySelector(`[data-date="${day}"]`);
+  if (to) to.scrollIntoView({ block: 'start' });
+}
+
+// 쓴 글자 수 → 진하기 1~4 (사진만 있어도 1)
+const yearLevel = (chars) => (chars >= 800 ? 4 : chars >= 300 ? 3 : chars >= 100 ? 2 : 1);
+
+async function renderYear(seq) {
+  const year = range.anchor.slice(0, 4);
+  const stats = await api.index.year(year);
+  if (seq !== rangeSeq) return;
+  const today = todayStr();
+  $('#range-title').textContent = `${Number(year)}년`;
+  for (const b of $$('#range-mode button')) b.classList.toggle('on', b.dataset.v === 'year');
+  const days = Object.keys(stats).sort();
+  let run = 0;
+  let best = 0;
+  days.forEach((d, i) => {
+    run = i && addDays(days[i - 1], 1) === d ? run + 1 : 1;
+    best = Math.max(best, run);
+  });
+  const sum = (k) => days.reduce((n, d) => n + stats[d][k], 0).toLocaleString();
+  const months = Array.from({ length: 12 }, (_, m) => {
+    const first = `${year}-${String(m + 1).padStart(2, '0')}-01`;
+    const count = new Date(Number(year), m + 1, 0).getDate();
+    const grid = el('div', { class: 'year-days' });
+    for (let i = 0; i < count; i++) {
+      const d = addDays(first, i);
+      const s = stats[d];
+      const label = `${m + 1}월 ${i + 1}일 (${WEEK[parseYmd(d).getDay()]}) ` + (s ? `메모 ${s.notes}개, ${s.chars.toLocaleString()}자` : '메모 없음');
+      const cell = el('button', { type: 'button', tabindex: -1, class: 'year-day' + (s ? ` l${yearLevel(s.chars)}` : '') + (d === today ? ' today' : '') + (d > today ? ' later' : ''), 'data-date': d, title: label, 'aria-label': label });
+      if (!i) cell.style.gridColumnStart = parseYmd(d).getDay() + 1;
+      grid.append(cell);
+    }
+    return el('section', { class: 'year-month' },
+      el('h3', {}, el('button', { type: 'button', class: 'range-date', title: '이 달 메모 이어서 보기', onclick: () => openRange('month', first) }, `${m + 1}월`)), grid);
+  });
+  const box = el('div', { class: 'year-months', onclick: (e) => {
+    const b = e.target.closest('.year-day');
+    if (!b) return;
+    const d = b.dataset.date;
+    // 좁은 화면에서는 칸이 작아 옆 날을 누르기 쉽다 → 그 달을 펼쳐 그 날을 보여 준다
+    if (window.matchMedia('(max-width: 760px)').matches) return openRange('month', d, d);
+    $('#range-dlg').close();
+    openDaily(d);
+  } }, ...months);
+  const body = $('#range-body');
+  body.replaceChildren(
+    el('p', { class: 'year-sum', text: days.length
+      ? `${days.length}일 동안 메모 ${sum('notes')}개, ${sum('chars')}자를 썼어요.` + (best > 1 ? ` 가장 길게 이어 쓴 건 ${best}일이에요.` : '')
+      : '이 해에는 아직 메모가 없어요. 메모를 쓴 날이 여기에 칠해져요.' }),
+    box,
+    el('div', { class: 'year-legend', 'aria-hidden': 'true' }, '적게', ...['', ' l1', ' l2', ' l3', ' l4'].map((c) => el('span', { class: 'year-day' + c })), '많이'));
+  if (!$('#range-dlg').open) $('#range-dlg').showModal();
+  body.scrollTop = 0;
 }
 
 function shiftRange(n) {
   const a = parseYmd(range.anchor);
   if (range.mode === 'week') range.anchor = addDays(range.anchor, 7 * n);
+  else if (range.mode === 'year') {
+    const y = a.getFullYear() + n;
+    range.anchor = todayStr().startsWith(`${y}-`) ? todayStr() : `${y}-01-01`;
+  }
   else range.anchor = `${new Date(a.getFullYear(), a.getMonth() + n, 1).getFullYear()}-${String(new Date(a.getFullYear(), a.getMonth() + n, 1).getMonth() + 1).padStart(2, '0')}-01`;
   openRange();
 }

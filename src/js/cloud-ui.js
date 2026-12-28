@@ -603,13 +603,14 @@ function clDeletePlan() {
   ];
   const paid = ((clBilling && clBilling.payments) || []).filter((p) => p.status === 'done' && (p.refunded || 0) < p.amount);
   if (!paid.length) return out;
-  const now = paid.find((p) => p.refundUntil > Date.now());
-  const late = paid[0].period === 'month' && Date.now() - paid[0].at > 8 * 86400000;
-  out.push(el('p', {
-    text: now ? `${clFmtDate(now.refundUntil)}까지는 결제 관리에서 바로 전액 환불받을 수 있어요. 환불받은 뒤에 삭제해 주세요.`
-      : late ? '1개월 구독은 결제하고 7일이 지나면 환불되지 않아요.'
-        : '환불받을 금액이 있을 수 있어요. 삭제하기 전에 contact@dailymemo.org 로 알려 주세요.',
-  }));
+  // refund: 서버가 환불 정책대로 계산한 것 { amount, why, self: 결제 관리에서 바로 환불받을 수 있는지 }
+  const now = paid.find((p) => p.refund && p.refund.self);
+  const last = paid[0];
+  const won = (n) => n.toLocaleString('ko-KR') + '원';
+  let text = '환불받을 금액이 있을 수 있어요. 삭제하기 전에 contact@dailymemo.org 로 알려 주세요.';
+  if (now) text = `${now.refundUntil ? `${clFmtDate(now.refundUntil)}까지는 결제 관리에서 바로 전액` : `지금 결제 관리에서 바로 ${won(now.refund.amount)}을`} 환불받을 수 있어요. 환불받은 뒤에 삭제해 주세요.`;
+  else if (last.refund && !last.refund.amount) text = last.period === 'year' ? '1년 구독은 쓴 개월 수만큼 빼고 환불하는데, 지금은 환불받을 금액이 없어요.' : last.refund.why;
+  out.push(el('p', { text }));
   if (now && clBilling.enabled) out.push(el('button', { type: 'button', class: 'ghost-btn', text: '결제 관리 열기', onclick: clSubscribe }));
   return out;
 }

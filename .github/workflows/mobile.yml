@@ -63,6 +63,7 @@ jobs:
         run: |
           mkdir -p /tmp/dt && cd /tmp/dt && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@1 webdav-server@2
           node /tmp/dt/node_modules/.bin/playwright --version
+          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg)
           (cd /tmp/dt && NODE_PATH=/tmp/dt/node_modules nohup node $GITHUB_WORKSPACE/mobile/test/dav-server.cjs > dav.log 2>&1 &)
       - name: Device test
         timeout-minutes: 25

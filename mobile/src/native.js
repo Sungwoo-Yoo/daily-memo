@@ -81,6 +81,15 @@ export const secure = {
   },
 };
 
+// 앱에서 고른 밝기(light/dark/system)를 기기에 알린다 → 다음에 켤 때 시스템이 보여 주는 첫 화면부터 이 밝기로.
+// Android 12 이상만 (iOS 는 첫 화면이 늘 휴대폰 설정을 따른다)
+let nightMode;
+export function setNightMode(theme) {
+  if (theme === nightMode || Capacitor.getPlatform() !== 'android') return;
+  nightMode = theme;
+  Native.setNightMode({ theme }).catch((e) => console.warn('[밝기]', e));
+}
+
 // ---------------------------------------------------------------- 빠른 메모 (위젯 · 바로가기 · 다른 앱의 공유)
 // 적은 글은 기기 쪽에 잠깐 쌓여 있다 → list 로 꺼내 메모에 넣고, 저장한 뒤 done 으로 지운다
 // (브라우저에서 시험할 때는 localStorage. 웹 버전에는 없다)

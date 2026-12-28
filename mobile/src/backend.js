@@ -5,7 +5,7 @@ import { App } from '@capacitor/app';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import * as vfs from './shims/fs.js';
 import crypto from './shims/crypto.js';
-import { isNative, nativeFetch, secure, quickInbox, REMEMBER_KEY } from './native.js';
+import { isNative, nativeFetch, secure, quickInbox, setNightMode, REMEMBER_KEY } from './native.js';
 import { Store } from '../../lib/store.js';
 import { syncOnce, testConnection } from '../../lib/sync.js';
 import { CloudSync, auth as cloudAuth } from '../../lib/cloud.js';
@@ -512,6 +512,7 @@ function takeQuick(starting = false) {
 const ready = (async () => {
   await vfs.load([''], { errorHandler: (e) => console.warn('[저장소]', e) });
   settings = await loadSettings();
+  setNightMode(settings.theme);
   // 웹: "로그인 유지" 가 아니면 메모를 브라우저 저장소에 남기지 않는다 (메모리에만, 클라우드에서 다시 받는다).
   // 로그인돼 있지 않으면(로그아웃함) 남아 있을 수 있는 사본을 지우고 시작
   if (WEB) {
@@ -606,6 +607,7 @@ export const api = {
       for (const k of NESTED) if (patch[k] && k !== 'cloud') settings[k] = { ...DEFAULT_SETTINGS[k], ...settings[k], ...patch[k] };
       if (settings.cloud.enabled) settings.sync.enabled = false;
       saveSettings(settings);
+      setNightMode(settings.theme);
       if (!wasSyncOn && settings.sync.enabled) syncResume = true;
       if (JSON.stringify(settings.sync) !== prevSync) restartSyncTimer();
       if (alarms && !!settings.alarms !== wasAlarms) {

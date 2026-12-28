@@ -1,7 +1,9 @@
 package org.dailymemo.app;
 
+import android.app.UiModeManager;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
@@ -44,6 +46,7 @@ import okhttp3.internal.http.HttpMethod;
  * Daily Memo 휴대폰 기능 (mobile/src/native.js 에서 부른다)
  *  - request: 기기에서 직접 HTTP 요청 (WebDAV 의 PROPFIND/MKCOL 포함, CORS 없음)
  *  - secureGet/Set/Remove: 비밀번호·로그인 토큰을 Android Keystore 키로 암호화해서 저장
+ *  - setNightMode: 앱에서 고른 밝기를 시스템에 저장 (첫 화면부터 그 밝기로)
  *  - quickList/quickDone: 위젯 · 공유로 적은 빠른 메모 꺼내기 (QuickInbox)
  */
 @CapacitorPlugin(name = "DailyMemoNative")
@@ -194,6 +197,20 @@ public class NativePlugin extends Plugin {
     public void secureRemove(PluginCall call) {
         String k = call.getString("key");
         if (k != null) prefs().edit().remove(k).apply();
+        call.resolve();
+    }
+
+    // ---------------------------------------------------------------- 밝기
+    // 시스템이 기억해 두었다가 다음에 켤 때 첫 화면(스플래시)에도 쓴다. AUTO 는 휴대폰 설정을 따른다
+    @PluginMethod
+    public void setNightMode(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            String t = call.getString("theme", "system");
+            int mode = "dark".equals(t) ? UiModeManager.MODE_NIGHT_YES
+                    : "light".equals(t) ? UiModeManager.MODE_NIGHT_NO
+                    : UiModeManager.MODE_NIGHT_AUTO;
+            getContext().getSystemService(UiModeManager.class).setApplicationNightMode(mode);
+        }
         call.resolve();
     }
 

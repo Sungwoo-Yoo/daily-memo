@@ -7,13 +7,13 @@ const fs = require('fs');
 const DAV = process.env.DAV_URL || 'http://10.0.2.2:18080/';
 let pass = 0, fail = 0;
 const results = [];
-// 어디서 멈췄는지 알 수 있게: 8분이 넘으면 지금까지 결과를 남기고 끝낸다
+// 어디서 멈췄는지 알 수 있게: 18분이 넘으면 지금까지 결과를 남기고 끝낸다
 const step = (m) => { results.push('… ' + m); console.log('…', m); };
 setTimeout(() => {
   for (const line of results) console.log((line.startsWith('✗') ? '::error title=device::' : '::notice title=device::') + line);
-  console.log('::error title=device::시간 초과 (12분)');
+  console.log('::error title=device::시간 초과 (18분)');
   process.exit(1);
-}, 12 * 60 * 1000).unref();
+}, 18 * 60 * 1000).unref();
 const ok = (c, m) => {
   results.push((c ? '✓ ' : '✗ ') + m);
   if (c) pass++; else fail++;
@@ -250,6 +250,51 @@ const ok = (c, m) => {
   const sb = await page3.evaluate(() => { const r = document.querySelector('#sidebar').getBoundingClientRect(); const f = document.querySelector('#sidebar').lastElementChild.getBoundingClientRect(); return { top: r.top, footBottom: f.bottom, innerH: innerHeight, pad: getComputedStyle(document.querySelector('#sidebar')).paddingBottom }; }).catch(() => null);
   console.log('  서랍', JSON.stringify(sb));
   fs.writeFileSync('device-screenshot.png', await device.screenshot());
+
+  step('첫 화면 밝기');
+  // 휴대폰은 어둡게, 앱만 밝게(그 반대도) → 켜는 순간을 녹화해 첫 화면부터 앱의 밝기인지 본다
+  const { execFileSync } = require('child_process');
+  let pg = page3;
+  const mqDark = () => pg.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
+  for (const [phone, theme] of [['yes', 'light'], ['no', 'dark']]) {
+    const label = `휴대폰 ${phone === 'yes' ? '어둡게' : '밝게'} · 앱 ${theme === 'light' ? '밝게' : '어둡게'}`;
+    await pg.evaluate((t) => window.api.settings.set({ theme: t }), theme);
+    await device.shell(`cmd uimode night ${phone}`);
+    await sleep(3000);
+    await device.shell('input keyevent KEYCODE_HOME');
+    await sleep(1500);
+    await device.shell('am force-stop org.dailymemo.app');
+    await sleep(3000);
+    const rec = device.shell('screenrecord --time-limit 12 --size 360x800 /sdcard/launch.mp4');
+    await sleep(2000);
+    await device.shell('am start -n org.dailymemo.app/.MainActivity');
+    await rec;
+    const mp4 = `launch-${theme}.mp4`;
+    execFileSync('adb', ['pull', '/sdcard/launch.mp4', mp4], { stdio: 'ignore' });
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', mp4, '-vf', 'fps=8,scale=120:-2,tile=16x6', '-frames:v', '1', `device-launch-${theme}.png`]);
+    const W = 8, H = 16;
+    const px = execFileSync('ffmpeg', ['-v', 'error', '-i', mp4, '-vf', `fps=30,scale=${W}:${H}:flags=area,format=gray`, '-f', 'rawvideo', '-'], { maxBuffer: 64 << 20 });
+    // 화면의 70% 이상이 앱 바탕색이면 앱 화면: 밝은 바탕 250, 어두운 바탕 29
+    const kinds = [];
+    for (let i = 0; i + W * H <= px.length; i += W * H) {
+      const f = px.subarray(i, i + W * H);
+      const share = (lo, hi) => f.filter((v) => v >= lo && v <= hi).length / f.length;
+      const k = share(236, 255) > 0.7 ? 'light' : share(18, 42) > 0.7 ? 'dark' : '-';
+      if (!kinds.length || kinds[kinds.length - 1].k !== k) kinds.push({ k, t: (i / (W * H) / 30).toFixed(2) });
+    }
+    const first = kinds.find((x) => x.k !== '-');
+    ok(first && first.k === theme && !kinds.some((x) => x.k !== '-' && x.k !== theme), `첫 화면부터 앱의 밝기 (${label}): ` + kinds.map((x) => x.t + 's ' + x.k).join(' → '));
+    pg = await connect('밝기 시험 뒤 연결');
+    await pg.waitForSelector('#note-title', { timeout: 60000 });
+  }
+  // '시스템 따라' 로 되돌리면 다시 휴대폰 설정을 따른다
+  await pg.evaluate(() => window.api.settings.set({ theme: 'system' }));
+  await device.shell('cmd uimode night yes');
+  await sleep(2500);
+  const sysDark = await mqDark();
+  await device.shell('cmd uimode night no');
+  await sleep(2500);
+  ok(sysDark && !(await mqDark()), "'시스템 따라' 는 휴대폰 밝기를 따름");
   await device.close();
   // GitHub 주석은 단계마다 10개까지라 한 줄로 모은다
   console.log(`::${fail ? 'error' : 'notice'} title=device ${pass} passed ${fail} failed::` + results.filter((l) => !l.startsWith('…')).join(' / '));

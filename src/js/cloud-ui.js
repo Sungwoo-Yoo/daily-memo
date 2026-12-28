@@ -607,11 +607,11 @@ function clDeletePlan() {
   const now = paid.find((p) => p.refund && p.refund.self);
   const last = paid[0];
   const won = (n) => n.toLocaleString('ko-KR') + '원';
-  let text = '환불받을 금액이 있을 수 있어요. 삭제하기 전에 contact@dailymemo.org 로 알려 주세요.';
+  let text = '환불받을 금액이 있을 수 있어요. 삭제하기 전에 결제 관리에서 확인해 주세요.';
   if (now) text = `${now.refundUntil ? `${clFmtDate(now.refundUntil)}까지는 결제 관리에서 바로 전액` : `지금 결제 관리에서 바로 ${won(now.refund.amount)}을`} 환불받을 수 있어요. 환불받은 뒤에 삭제해 주세요.`;
   else if (last.refund && !last.refund.amount) text = last.period === 'year' ? '1년 구독은 쓴 개월 수만큼 빼고 환불하는데, 지금은 환불받을 금액이 없어요.' : last.refund.why;
   out.push(el('p', { text }));
-  if (now && clBilling.enabled) out.push(el('button', { type: 'button', class: 'ghost-btn', text: '결제 관리 열기', onclick: clSubscribe }));
+  if ((now || !(last.refund && !last.refund.amount)) && clBilling.enabled) out.push(el('button', { type: 'button', class: 'ghost-btn', text: '결제 관리 열기', onclick: clSubscribe }));
   return out;
 }
 function clRenderDeletePlan() {

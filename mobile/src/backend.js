@@ -81,6 +81,14 @@ let alarms = null;
 const alarmFiles = (rels) => (rels || []).some((r) => /(^|\/)(todos|recurring)\.json$/.test(r));
 const refreshAlarms = () => alarms && alarms.refresh();
 
+// 받은 이미지는 기기 저장소에 쓰인 뒤에 알린다 (휴대폰 화면은 파일을 바로 읽으므로, 먼저 알리면 아직 없다)
+function dataChanged(rels) {
+  const isImg = (r) => r.startsWith('attachments/');
+  const imgs = rels.filter(isImg);
+  const rest = rels.filter((r) => !isImg(r));
+  if (rest.length) emit('data:changed', rest);
+  if (imgs.length) vfs.flush().catch(() => {}).then(() => emit('data:changed', imgs));
+}
 function emit(ch, ...args) {
   if (ch === 'data:changed' && alarmFiles(args[0])) refreshAlarms();
   for (const cb of listeners.get(ch) || []) {
@@ -245,7 +253,7 @@ async function runSync() {
     sendStatus({ state: errors.length ? 'error' : 'ok', at: Date.now(), ...res, error: errors[0] });
     syncHistory.push({ pushed: res.pushed, pulled: res.pulled, conflicts: res.conflicts, error: errors[0] });
     if (syncHistory.length > 20) syncHistory.shift();
-    if (res.changedLocal.length) emit('data:changed', res.changedLocal);
+    if (res.changedLocal.length) dataChanged(res.changedLocal);
     vfs.flush().catch(() => {});
     return { ...res, failed: errors.length };
   } catch (e) {
@@ -322,7 +330,7 @@ function startCloud() {
   });
   store.onChange = (rel) => cloud && cloud.onLocalChange(rel);
   store.mergeHook = (...a) => (cloud ? cloud.merge(...a) : null);
-  cloud.on('changed', (rels) => emit('data:changed', rels));
+  cloud.on('changed', dataChanged);
   cloud.on('status', sendCloudStatus);
   cloud.start();
   sendCloudStatus(cloud.status());
@@ -451,7 +459,10 @@ async function webAssets() {
     let out = null;
     if (/^[^/\\]+$/.test(name) && name !== '..') {
       try {
-        const b = await vfs.promises.readFile(DATA_DIR + '/attachments/' + name);
+        const file = DATA_DIR + '/attachments/' + name;
+        // 아직 클라우드에서 받는 중이면 잠깐 기다린다 (깨진 그림이 먼저 보이지 않게)
+        for (let i = 0; i < 60 && cloud && !vfs.existsSync(file); i++) await new Promise((r) => setTimeout(r, 250));
+        const b = await vfs.promises.readFile(file);
         out = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
       } catch {
         out = null;

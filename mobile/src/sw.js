@@ -28,7 +28,7 @@ self.addEventListener('fetch', (e) => {
   const name = decodeURIComponent(url.pathname.slice(i + '/__asset/'.length));
   e.respondWith(
     ask(e.clientId || e.resultingClientId, name).then((buf) => {
-      if (!buf) return new Response('not found', { status: 404 });
+      if (!buf) return new Response('not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
       const ext = (name.split('.').pop() || '').toLowerCase();
       return new Response(buf, { headers: { 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' } });
     })

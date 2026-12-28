@@ -1615,7 +1615,21 @@ async function trySaveSettings() {
 // =====================================================================
 // 데이터 새로고침 (동기화 후)
 // =====================================================================
+// 메모보다 늦게 도착한 이미지: 이미 깨진 그림으로 그려졌으므로 다시 읽게 한다
+function refreshImages(names) {
+  for (const img of document.images) {
+    const src = img.getAttribute('src') || '';
+    if (names.has(src.slice(src.lastIndexOf('/') + 1)) && !(img.complete && img.naturalWidth)) img.src = src;
+  }
+}
+
 async function reloadAll(changedFiles) {
+  if (changedFiles) {
+    const pre = 'attachments/';
+    const imgs = changedFiles.filter((f) => f.startsWith(pre)).map((f) => f.slice(pre.length));
+    if (imgs.length) refreshImages(new Set(imgs));
+    if (imgs.length === changedFiles.length) return;
+  }
   dailyDates = new Set(await api.daily.list());
   pinned = await api.pinned.list();
   await pullTodos(api.todos.get());

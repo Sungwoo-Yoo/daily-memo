@@ -258,7 +258,11 @@ const ok = (c, m) => {
   const mqDark = () => pg.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
   for (const [phone, theme] of [['yes', 'light'], ['no', 'dark']]) {
     const label = `휴대폰 ${phone === 'yes' ? '어둡게' : '밝게'} · 앱 ${theme === 'light' ? '밝게' : '어둡게'}`;
-    await pg.evaluate((t) => window.api.settings.set({ theme: t }), theme);
+    // 사람처럼 해/달 단추로 고른다
+    for (let i = 0; i < 3 && (await pg.evaluate(() => window.api.settings.get())).theme !== theme; i++) {
+      await pg.evaluate(() => document.querySelector('#btn-theme').click());
+      await sleep(500);
+    }
     await device.shell(`cmd uimode night ${phone}`);
     await sleep(3000);
     await device.shell('input keyevent KEYCODE_HOME');
@@ -288,13 +292,26 @@ const ok = (c, m) => {
     await pg.waitForSelector('#note-title', { timeout: 60000 });
   }
   // '시스템 따라' 로 되돌리면 다시 휴대폰 설정을 따른다
+  const seen = [`앱 어둡게 ${await mqDark()}`];
   await pg.evaluate(() => window.api.settings.set({ theme: 'system' }));
+  await sleep(2500);
+  const back = await mqDark();
+  seen.push(`시스템 따라 · 밝은 휴대폰 ${back}`);
   await device.shell('cmd uimode night yes');
   await sleep(2500);
   const sysDark = await mqDark();
+  seen.push(`어두운 휴대폰 ${sysDark}`);
+  await device.shell('am force-stop org.dailymemo.app');
+  await sleep(2000);
+  await device.shell('am start -n org.dailymemo.app/.MainActivity');
+  pg = await connect('시스템 따라 다시 연결');
+  await pg.waitForSelector('#note-title', { timeout: 60000 });
+  seen.push(`다시 켬 ${await mqDark()}`);
   await device.shell('cmd uimode night no');
   await sleep(2500);
-  ok(sysDark && !(await mqDark()), "'시스템 따라' 는 휴대폰 밝기를 따름");
+  const light = !(await mqDark());
+  seen.push(`밝은 휴대폰 ${!light}`);
+  ok(!back && sysDark && light, "'시스템 따라' 는 휴대폰 밝기를 따름 (어두운지): " + seen.join(' → '));
   await device.close();
   // GitHub 주석은 단계마다 10개까지라 한 줄로 모은다
   console.log(`::${fail ? 'error' : 'notice'} title=device ${pass} passed ${fail} failed::` + results.filter((l) => !l.startsWith('…')).join(' / '));

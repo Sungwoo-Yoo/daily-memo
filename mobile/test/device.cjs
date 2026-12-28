@@ -255,7 +255,12 @@ const ok = (c, m) => {
   // 휴대폰은 어둡게, 앱만 밝게(그 반대도) → 켜는 순간을 녹화해 첫 화면부터 앱의 밝기인지 본다
   const { execFileSync } = require('child_process');
   let pg = page3;
-  const mqDark = () => pg.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
+  // Playwright 는 붙은 화면을 늘 '밝게' 로 흉내 낸다 → 끄고 기기의 값을 본다
+  const mqDark = async () => {
+    await pg.emulateMedia({ colorScheme: null });
+    await sleep(500);
+    return pg.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
+  };
   for (const [phone, theme] of [['yes', 'light'], ['no', 'dark']]) {
     const label = `휴대폰 ${phone === 'yes' ? '어둡게' : '밝게'} · 앱 ${theme === 'light' ? '밝게' : '어둡게'}`;
     // 사람처럼 해/달 단추로 고른다
@@ -286,6 +291,18 @@ const ok = (c, m) => {
       const k = share(236, 255) > 0.7 ? 'light' : share(18, 42) > 0.7 ? 'dark' : '-';
       if (!kinds.length || kinds[kinds.length - 1].k !== k) kinds.push({ k, t: (i / (W * H) / 30).toFixed(2) });
     }
+    // 로고가 사라지는 틈: 앱 바탕색 화면인데 가운데(가로 3/8, 세로 1/4)에 주황 로고가 없는 장면
+    const cw = 30, ch = 40;
+    const mid = execFileSync('ffmpeg', ['-v', 'error', '-i', mp4, '-vf', `fps=30,crop=iw*3/8:ih/4,scale=${cw}:${ch}:flags=area,format=rgb24`, '-f', 'rawvideo', '-'], { maxBuffer: 128 << 20 });
+    const logo = [];
+    for (let i = 0; i + cw * ch * 3 <= mid.length; i += cw * ch * 3) {
+      let n = 0;
+      for (let j = i; j < i + cw * ch * 3; j += 3) if (mid[j] > 180 && mid[j] - mid[j + 2] > 90) n++;
+      logo.push(n > 40);
+    }
+    const from = logo.indexOf(true), to = logo.lastIndexOf(true);
+    const gap = logo.slice(from, to + 1).filter((x) => !x).length / 30;
+    ok(from >= 0 && gap < 0.15, `로고가 끊기지 않음 (${label}): ${(from / 30).toFixed(2)}s ~ ${(to / 30).toFixed(2)}s, 빈 시간 ${gap.toFixed(2)}s`);
     const first = kinds.find((x) => x.k !== '-');
     ok(first && first.k === theme && !kinds.some((x) => x.k !== '-' && x.k !== theme), `첫 화면부터 앱의 밝기 (${label}): ` + kinds.map((x) => x.t + 's ' + x.k).join(' → '));
     pg = await connect('밝기 시험 뒤 연결');

@@ -1,17 +1,17 @@
 package org.dailymemo.app;
 
+import android.os.Build;
 import android.os.Bundle;
-import android.os.SystemClock;
-import android.view.View;
-import android.view.ViewTreeObserver;
+import android.view.Gravity;
+import android.view.ViewGroup;
 import android.webkit.WebView;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
 
 public class MainActivity extends BridgeActivity {
-
-    private boolean pageLoaded;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -23,24 +23,33 @@ public class MainActivity extends BridgeActivity {
         keepSplash();
     }
 
-    // 웹 화면을 다 읽을 때까지 첫 장면을 그리지 않는다 → 그동안 시스템의 시작 화면(로고)이 그대로 있다.
-    // 웹 화면의 첫 장면(#launch)이 같은 그림을 같은 자리에 그린다. 무슨 일이 있어도 4초 뒤에는 그린다
+    // 웹 화면이 그려질 때까지 시스템의 시작 화면과 같은 그림을 덮어 둔다 (그 사이 로고가 사라졌다 다시 나타나지 않게).
+    // 웹 화면의 첫 장면(#launch)이 같은 그림을 이어 그리므로, 준비되면 그냥 치운다. 무슨 일이 있어도 5초 뒤에는 치운다
     private void keepSplash() {
+        final ViewGroup root = findViewById(android.R.id.content);
+        final FrameLayout cover = new FrameLayout(this);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            cover.setBackgroundColor(getColor(R.color.launch_bg));
+            ImageView mark = new ImageView(this);
+            mark.setImageResource(R.drawable.launch_mark);
+            int size = Math.round(288 * getResources().getDisplayMetrics().density); // 시스템이 보여 주는 크기
+            cover.addView(mark, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+        } else {
+            cover.setBackgroundResource(R.drawable.splash);
+        }
+        root.addView(cover, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        final Runnable remove = () -> root.removeView(cover);
         getBridge().addWebViewListener(new WebViewListener() {
             @Override
             public void onPageLoaded(WebView webView) {
-                pageLoaded = true;
+                webView.postVisualStateCallback(1, new WebView.VisualStateCallback() {
+                    @Override
+                    public void onComplete(long requestId) {
+                        cover.postDelayed(remove, 50);
+                    }
+                });
             }
         });
-        final long until = SystemClock.uptimeMillis() + 4000;
-        final View content = findViewById(android.R.id.content);
-        content.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
-            @Override
-            public boolean onPreDraw() {
-                if (!pageLoaded && SystemClock.uptimeMillis() < until) return false;
-                content.getViewTreeObserver().removeOnPreDrawListener(this);
-                return true;
-            }
-        });
+        cover.postDelayed(remove, 5000);
     }
 }

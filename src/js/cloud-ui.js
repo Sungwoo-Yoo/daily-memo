@@ -123,7 +123,7 @@ function clSetMode(m) {
   $('#cl-go').disabled = false;
   $('#cl-mode-hint').textContent = {
     login: '이미 가입했다면 같은 이메일 · 비밀번호로 로그인하세요. 이 기기의 메모와 클라우드의 메모가 합쳐져요.',
-    register: '가입하면 무료 체험이 바로 시작되고, 이 기기의 메모가 암호화되어 올라가요.',
+    register: '처음 가입하면 무료 체험이 바로 시작되고, 이 기기의 메모가 암호화되어 올라가요.',
     recover: '가입할 때 받은 복구 코드로 새 비밀번호를 정해요. 다른 기기는 모두 로그아웃돼요.',
   }[m];
   clMsg('');
@@ -426,6 +426,7 @@ function clRenderAccount() {
   if (clCantSave()) dl.append(el('dt', { text: '알림' }), el('dd', { text: CL_CANT_SAVE }));
   if (s.error && s.state !== 'online') dl.append(el('dt', { text: '알림' }), el('dd', { text: s.error }));
   clRenderPay();
+  clRenderDeletePlan();
   // 서버가 관리자로 지정한 계정에만 (ADMIN_EMAILS)
   $('#cl-admin-row').hidden = !(u && u.admin && api.cloud.admin);
 }
@@ -590,9 +591,41 @@ function clPwForm() {
   $('#cl-cur').focus();
 }
 
+// 구독이 남은 채로 계정을 지우려 할 때: 사라지는 기간과 환불받는 길을 먼저 알려 준다
+function clDeletePlan() {
+  const u = cloudState.user;
+  if (!u || !u.active || u.plan === 'trial') return [];
+  const sub = clBilling && clBilling.subscription;
+  const auto = sub && sub.status !== 'canceled';
+  const out = [
+    el('b', { text: `${clFmtDate(u.planUntil)}까지 쓸 수 있는 구독이 남아 있어요.` }),
+    el('p', { text: `지금 삭제하면 남은 기간이 사라지고, 다시 가입해도 돌아오지 않아요.${auto ? ' 자동 결제는 바로 멈춰요.' : ''}` }),
+  ];
+  const paid = ((clBilling && clBilling.payments) || []).filter((p) => p.status === 'done' && (p.refunded || 0) < p.amount);
+  if (!paid.length) return out;
+  const now = paid.find((p) => p.refundUntil > Date.now());
+  const late = paid[0].period === 'month' && Date.now() - paid[0].at > 8 * 86400000;
+  out.push(el('p', {
+    text: now ? `${clFmtDate(now.refundUntil)}까지는 결제 관리에서 바로 전액 환불받을 수 있어요. 환불받은 뒤에 삭제해 주세요.`
+      : late ? '1개월 구독은 결제하고 7일이 지나면 환불되지 않아요.'
+        : '환불받을 금액이 있을 수 있어요. 삭제하기 전에 contact@dailymemo.org 로 알려 주세요.',
+  }));
+  if (now && clBilling.enabled) out.push(el('button', { type: 'button', class: 'ghost-btn', text: '결제 관리 열기', onclick: clSubscribe }));
+  return out;
+}
+function clRenderDeletePlan() {
+  const box = $('#cl-del-plan');
+  if (!box) return;
+  box.replaceChildren(...clDeletePlan());
+  box.hidden = !box.childNodes.length;
+}
+
 function clDeleteForm() {
+  // 결제 상태를 아직 못 받았으면 받아서 (다 받으면 clRenderAccount 가 다시 그린다)
+  if (!clBilling) clRefreshBilling().catch(() => {});
   const sub = $('#cl-sub');
   sub.replaceChildren(
+    el('div', { class: 'cl-del-plan', id: 'cl-del-plan', hidden: true }),
     el('p', { class: 'cl-msg err', text: '계정과 클라우드에 있는 모든 메모 · 할 일 · 이미지가 지워지고 되돌릴 수 없어요.\n각 기기에 저장된 메모는 그대로 남아요.' }),
     el('div', { class: 'cl-fields' },
       el('label', {}, '비밀번호', el('input', { id: 'cl-del-pw', type: 'password', autocomplete: 'current-password' })),
@@ -612,6 +645,7 @@ function clDeleteForm() {
       },
     })
   );
+  clRenderDeletePlan();
 }
 
 async function clLogout() {

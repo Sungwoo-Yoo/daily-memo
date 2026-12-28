@@ -38,16 +38,28 @@ public class MainActivity extends BridgeActivity {
             cover.setBackgroundResource(R.drawable.splash);
         }
         root.addView(cover, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        final Runnable remove = () -> root.removeView(cover);
+        final WebView web = getBridge().getWebView();
+        // 치우는 순간부터 글줄이 써지게 알린다 (덮인 동안 다 써져 버리지 않게, mobile/src/launch.js)
+        final Runnable remove = () -> {
+            if (cover.getParent() == null) return;
+            root.removeView(cover);
+            web.evaluateJavascript("document.documentElement.classList.remove('launch-hold')", null);
+        };
+        final WebView.VisualStateCallback drawn = new WebView.VisualStateCallback() {
+            @Override
+            public void onComplete(long requestId) {
+                remove.run();
+            }
+        };
         getBridge().addWebViewListener(new WebViewListener() {
             @Override
+            public void onPageCommitVisible(WebView webView, String url) {
+                webView.postVisualStateCallback(1, drawn);
+            }
+
+            @Override
             public void onPageLoaded(WebView webView) {
-                webView.postVisualStateCallback(1, new WebView.VisualStateCallback() {
-                    @Override
-                    public void onComplete(long requestId) {
-                        cover.postDelayed(remove, 50);
-                    }
-                });
+                webView.postVisualStateCallback(2, drawn);
             }
         });
         cover.postDelayed(remove, 5000);

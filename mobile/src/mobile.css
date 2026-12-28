@@ -172,6 +172,7 @@ body.is-mobile .todo .x { opacity: 1; }
 /* 288dp 그림 안의 64칸: 288 × 64 × 0.7617 / 108 (res/drawable/launch_mark.xml) */
 .android12 #launch svg { width: 130px; height: 130px; }
 #launch .ln { stroke-dasharray: 1 2; stroke-dashoffset: 1.2; animation: launch-write .26s cubic-bezier(.4, 0, .2, 1) forwards; }
+.launch-hold #launch .ln { animation-play-state: paused; }
 #launch .ln:nth-of-type(4) { animation-delay: .12s; }
 #launch .ln:nth-of-type(5) { animation-delay: .32s; }
 #launch .ln:nth-of-type(6) { animation-delay: .52s; }

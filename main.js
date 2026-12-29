@@ -845,6 +845,13 @@ function createWindow() {
       requestFlush().then(() => win && !win.isDestroyed() && win.hide());
     }
   });
+  // 화면이 죽으면(메모리 부족 등) 흰 창으로 남지 않게 다시 불러온다. 곧바로 또 죽으면 멈춘다
+  let died = 0;
+  win.webContents.on('render-process-gone', (_e, d) => {
+    if (quitting || d.reason === 'clean-exit' || Date.now() - died < 10000) return;
+    died = Date.now();
+    setTimeout(() => win && !win.isDestroyed() && win.webContents.reload(), 300);
+  });
   win.on('closed', () => (win = null));
 }
 
@@ -898,7 +905,7 @@ async function addQuickMemo(text) {
   const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const entry = quickEntry({ time, text, device: process.platform });
   // 편집기가 떠 있으면 편집기에 직접 넣는다 (편집 중인 내용과 섞여도 안전)
-  if (win && !win.isDestroyed() && !win.webContents.isLoading()) {
+  if (win && !win.isDestroyed() && !win.webContents.isLoading() && !win.webContents.isCrashed()) {
     win.webContents.send('quick:add', { date: ymd(now), ...entry });
   } else {
     store.appendDaily(ymd(now), entry, settings.defaultFormat);
@@ -1301,6 +1308,7 @@ if (!gotLock) {
     finalDone = true;
     const work = (async () => {
       await requestFlush();
+      while (syncing) await new Promise((r) => setTimeout(r, 100)); // 하던 동기화가 끝난 뒤 방금 저장한 것까지 한 번 더
       if (settings.sync.enabled) await runSync();
       if (cloud) await cloud.flush(2500);
     })();

@@ -439,7 +439,7 @@ function openPinned(id, { keepScroll = false } = {}) {
     $('#btn-delete-pinned').hidden = false;
     $('.day-nav').hidden = true;
     editor.dataset.placeholder = '자유롭게 적어보세요…';
-    note = { format: n.format, baseHash: n.hash, base: n.content };
+    note = { format: n.format, baseHash: n.hash, base: n.content, title: n.title || '' };
     afterOpen(n.content, keepScroll);
   });
 }
@@ -526,10 +526,16 @@ async function flush({ force = false, forceSnapshot = false } = {}) {
         }
       } else {
         const title = $('#pinned-title').value.trim() || '제목 없음';
-        r = await api.pinned.write({ id: target.id, title, format, content }, opts);
+        r = await api.pinned.write({ id: target.id, title, format, content }, { ...opts, baseTitle: note.title });
+        if (sameNote(target, current)) {
+          // 그 사이 다른 기기에서 제목을 바꿨다 (여기서는 글만 고침)
+          const ti = $('#pinned-title');
+          if (r.title !== title && (ti.value.trim() || '제목 없음') === title) ti.value = r.title;
+          note.title = r.title;
+        }
         const p = pinned.find((x) => x.id === target.id);
-        if (p && (p.title !== title || p.format !== format)) {
-          p.title = title;
+        if (p && (p.title !== r.title || p.format !== format)) {
+          p.title = r.title;
           p.format = format;
           renderPinned();
           renderTree();
@@ -707,7 +713,8 @@ function saveSelection() {
 
 function restoreSelection() {
   editor.focus();
-  if (savedRange) {
+  // 그 사이 화면이 새로 그려졌으면(다른 기기에서 바뀜) 지금 커서 자리에 그대로 둔다
+  if (savedRange && editor.contains(savedRange.startContainer)) {
     const sel = window.getSelection();
     sel.removeAllRanges();
     sel.addRange(savedRange);
@@ -955,9 +962,18 @@ async function insertImageFile(file) {
   if (readOnlyStop()) return;
   if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return toast('PNG/JPG/GIF/WEBP 이미지만 넣을 수 있어요');
   if (file.size > 60 * 1024 * 1024) return toast('60MB 이하 이미지만 넣을 수 있어요');
-  const { bytes, ext } = await compressImage(file);
-  if (bytes.length > 20 * 1024 * 1024) return toast('줄여도 20MB가 넘는 이미지는 넣을 수 없어요');
-  const name = await api.saveAsset(bytes, ext);
+  const target = current;
+  let name;
+  try {
+    const { bytes, ext } = await compressImage(file);
+    if (bytes.length > 20 * 1024 * 1024) return toast('줄여도 20MB가 넘는 이미지는 넣을 수 없어요');
+    name = await api.saveAsset(bytes, ext);
+  } catch (e) {
+    console.error(e);
+    return toast('이미지를 넣지 못했어요. 저장 공간이 남아 있는지 확인하고 다시 해 주세요.');
+  }
+  // 큰 사진을 줄이는 사이 다른 메모를 열었다 → 엉뚱한 메모에 넣지 않는다
+  if (opening || !sameNote(target, current)) return toast('이미지를 넣는 사이 다른 메모를 열어서 넣지 않았어요. 그 메모에서 다시 넣어 주세요.');
   const url = 'memo://asset/' + name;
   if (isMd()) {
     const { selectionStart: s, selectionEnd: e } = mdSrc;
@@ -1278,11 +1294,17 @@ function noteTitle() {
   return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEK[d.getDay()]})`;
 }
 
+function exportFailed(e) {
+  console.error(e);
+  toast('내보내지 못했어요. 같은 파일이 다른 프로그램에서 열려 있으면 닫고, 저장 공간을 확인한 뒤 다시 해 주세요.');
+  return { ok: false };
+}
+
 async function exportCurrent(kind) {
   await flush({ force: true });
   const html = isMd() ? renderMd(mdSrc.value) : editor.innerHTML;
   const markdown = isMd() ? mdSrc.value : htmlToMd(editor.innerHTML);
-  const r = await api.exportNote({ title: noteTitle(), html, markdown, kind });
+  const r = await api.exportNote({ title: noteTitle(), html, markdown, kind }).catch(exportFailed);
   if (r.ok) toast('내보냈어요');
 }
 
@@ -1300,7 +1322,7 @@ async function exportAllNotes() {
     const day = dayOfId(p.id);
     items.push({ kind: day ? 'daily' : 'pinned', title: `${day ? day + ' ' : ''}${n.title || '메모'}`, markdown: `# ${n.title}\n\n` + (n.format === 'md' ? n.content : htmlToMd(n.content)) });
   }
-  const r = await api.exportAll(items);
+  const r = await api.exportAll(items).catch(exportFailed);
   if (r.ok) toast(`${r.count}개 메모를 내보냈어요`);
 }
 
@@ -1664,6 +1686,7 @@ async function refreshCurrent() {
   if (target.kind === 'pinned') {
     const ti = $('#pinned-title');
     if (document.activeElement !== ti && ti.value !== (r.title || '')) ti.value = r.title || '';
+    if (ti.value === (r.title || '')) note.title = r.title || '';
   }
   note.base = r.content;
   note.baseHash = r.hash;

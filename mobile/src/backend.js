@@ -554,6 +554,21 @@ const ready = (async () => {
   startCloud();
   restartSyncTimer();
 
+  // 웹: 쓰자마자 새로고침하거나 탭을 닫아도 마지막 글이 남게 (여기까지는 기다림 없이 한 번에 끝난다)
+  if (WEB || !isNative) {
+    window.addEventListener('pagehide', () => {
+      requestFlush().then(() => vfs.stash());
+    });
+    // 브라우저에 메모를 남기지 않는 때에는, 아직 서버에 올리지 못한 글이 있으면 정말 나갈지 묻는다
+    window.addEventListener('beforeunload', (e) => {
+      if (!WEB || !cloud || localStorage.getItem(REMEMBER_KEY) === '1') return;
+      const unsent = cloud.pending.size > 0 || cloud.localQueue.size > 0 || (typeof dirty !== 'undefined' && dirty);
+      if (!unsent) return;
+      requestFlush();
+      e.preventDefault();
+    });
+  }
+
   // 앱이 뒤로 가거나 다시 올라올 때
   App.addListener('pause', async () => {
     await requestFlush();

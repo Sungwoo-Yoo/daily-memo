@@ -12,6 +12,7 @@ const dirs = new Set([ROOT]);
 const pending = new Map(); // path -> 'write' | 'delete' (아직 기기 저장소에 안 쓴 것)
 let flushTimer = null;
 let flushing = null;
+let inflight = []; // 지금 쓰는 중인 것 [path, op]
 let onError = (e) => console.warn('[fs]', e);
 // 수정 시각: 동기화가 "바뀐 파일"을 수정 시각으로 판단하므로, 앱을 다시 켜도 같은 값이 나오게 따로 저장한다
 const META = '.fsmeta.json';
@@ -66,6 +67,7 @@ export async function flush() {
   // 쓰기를 먼저, 지우기는 나중에: 이름 바꾸기 · 휴지통으로 옮기기 도중에 앱이 꺼져도 어느 한쪽에는 남는다
   const batch = [...pending].sort((a, b) => (a[1] === 'delete') - (b[1] === 'delete'));
   pending.clear();
+  inflight = batch;
   const writeMeta = metaDirty;
   metaDirty = false;
   flushing = (async () => {
@@ -95,6 +97,8 @@ export async function flush() {
         onError(e);
       }
     }
+    inflight = [];
+    if (!pending.size) dropStash();
     if (pending.size || metaDirty) {
       clearTimeout(flushTimer);
       flushTimer = setTimeout(() => flush().catch(onError), 1000);
@@ -105,6 +109,55 @@ export async function flush() {
   } finally {
     flushing = null;
   }
+}
+
+// 웹: 새로고침하거나 탭을 닫으면 뒤에서 쓰던 것이 끊긴다 → 아직 못 쓴 것을 바로 쓸 수 있는 localStorage 에 맡겨 두고,
+// 다음에 열 때 되살린다. 이미지는 커서 맡기지 않는다 (이미지는 넣을 때 바로 쓴다)
+const STASH = 'dm-unsaved';
+let stashed = false;
+function dropStash() {
+  if (!stashed) return;
+  stashed = false;
+  localStorage.removeItem(STASH);
+}
+export function stash() {
+  const out = [];
+  for (const [p, op] of new Map([...inflight, ...pending])) {
+    const f = files.get(p);
+    if (isVolatile(p) || isLazy(p)) continue;
+    if (op === 'delete' && !f) out.push([p, null, Date.now()]);
+    else if (f && f.data) out.push([p, f.data.toString('base64'), f.mtimeMs]);
+  }
+  if (!out.length) return;
+  out.sort((a, b) => (a[1] || '').length - (b[1] || '').length);
+  // 넘치면(약 5MB) 큰 것부터 뺀다
+  for (; out.length; out.pop()) {
+    try {
+      localStorage.setItem(STASH, JSON.stringify(out));
+      stashed = true;
+      return;
+    } catch {}
+  }
+}
+function unstash() {
+  let list;
+  try {
+    list = JSON.parse(localStorage.getItem(STASH) || 'null');
+  } catch {}
+  if (!Array.isArray(list)) return;
+  stashed = true; // 기기 저장소에 다 쓰면 지운다
+  for (const [p, data, t] of list) {
+    const f = files.get(p);
+    if (f && f.mtimeMs > t) continue; // 그 뒤에 다시 저장된 것이 있다 (다른 탭 등)
+    if (data === null) files.delete(p);
+    else {
+      const buf = Buffer.from(data, 'base64');
+      files.set(p, { data: buf, size: buf.length, mtimeMs: t });
+      addDirs(p);
+    }
+    schedule(p, data === null ? 'delete' : 'write');
+  }
+  if (!pending.size) dropStash();
 }
 
 // 시작할 때 한 번: 기기 저장소의 파일을 메모리로 올린다
@@ -143,6 +196,7 @@ export async function load(subdirs, { eagerAll = false, errorHandler } = {}) {
     }
   }
   for (const s of subdirs) await walk(s);
+  if (typeof localStorage !== 'undefined') unstash();
 }
 
 // 이미지 등 메모리에 없는 파일을 기기 저장소에서 읽기

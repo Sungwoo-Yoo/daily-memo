@@ -768,7 +768,8 @@ function exec(cmd, value = null) {
   commitComposition();
   restoreSelection();
   document.execCommand('styleWithCSS', false, true);
-  if (cmd === 'insertUnorderedList' || cmd === 'insertOrderedList') execKeepCaret(cmd);
+  if (cmd === 'insertUnorderedList') makeList(false);
+  else if (cmd === 'insertOrderedList') execKeepCaret(cmd);
   else document.execCommand(cmd, false, value);
   normalizeStyles();
   saveSelection();
@@ -820,6 +821,38 @@ function updateToolbarState() {
 }
 
 // 서식 메모 안 체크리스트: <ul class="checklist"><li data-done="0|1">
+// 글머리 목록(check: 체크 목록)으로. 크롬은 바로 위아래의 목록과 하나로 합치면서 체크 표시를 지워 버린다
+// → 만드는 동안 체크 목록(체크 목록을 만들 때는 모든 목록) 앞뒤를 막아 둔다
+function makeList(check) {
+  const sel = window.getSelection();
+  const had = new Set(editor.querySelectorAll('ul'));
+  const bars = [];
+  for (const ul of editor.querySelectorAll(check ? 'ul' : 'ul.checklist')) {
+    if (sel.rangeCount && sel.getRangeAt(0).intersectsNode(ul)) continue;
+    for (const where of ['before', 'after']) {
+      const hr = document.createElement('hr');
+      ul[where](hr);
+      bars.push(hr);
+    }
+  }
+  execKeepCaret('insertUnorderedList');
+  for (const hr of bars) hr.remove();
+  const n = selNode();
+  // 빈 메모에서는 커서가 목록 바깥으로 잡힌다 → 새로 생긴 목록을 찾는다
+  const ul = (n && n.closest('ul')) || [...editor.querySelectorAll('ul')].find((x) => !had.has(x));
+  if (!check || !ul || !editor.contains(ul)) return;
+  ul.classList.add('checklist');
+  for (const li of ul.children) li.dataset.done = li.dataset.done || '0';
+  const up = ul.previousSibling;
+  if (up && up.nodeType === 1 && up.matches('ul.checklist')) {
+    const r = sel.getRangeAt(0);
+    const at = [r.startContainer, r.startOffset, r.endContainer, r.endOffset];
+    up.append(...ul.children);
+    ul.remove();
+    sel.setBaseAndExtent(...at);
+  }
+}
+
 function toggleChecklist() {
   commitComposition();
   restoreSelection();
@@ -831,13 +864,7 @@ function toggleChecklist() {
     ul.classList.add('checklist');
     for (const li of ul.children) li.dataset.done = li.dataset.done || '0';
   } else {
-    execKeepCaret('insertUnorderedList');
-    const n2 = selNode();
-    const u2 = n2 && n2.closest('ul');
-    if (u2) {
-      u2.classList.add('checklist');
-      for (const li of u2.children) li.dataset.done = '0';
-    }
+    makeList(true);
   }
   saveSelection();
   updateToolbarState();

@@ -75,7 +75,7 @@ async function init() {
 
   // 로그인되면 창을 닫고 메모를 연다. 가입이면 복구 코드 확인 뒤에 닫힌다 (cloud-ui.js 의 흐름 그대로)
   window.api.onSettingsChanged((ns) => {
-    if (ns.cloud.enabled && document.body.classList.contains('web-signed-out')) {
+    if (ns.cloud.enabled && dlg.classList.contains('web-gate')) {
       document.body.classList.remove('web-signed-out');
       dlg.classList.remove('web-gate');
       const done = () => {

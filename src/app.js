@@ -1422,6 +1422,7 @@ function settingsTab(tab) {
   for (const b of $$('#set-tabs button')) {
     b.hidden = !usable.has(b.dataset.tab);
     b.setAttribute('aria-selected', String(b.dataset.tab === tab));
+    if (b.dataset.tab === tab) b.scrollIntoView({ inline: 'center', block: 'nearest' }); // 휴대폰: 옆으로 미는 줄의 끝에 잘려 있지 않게
   }
   $('#set-body').scrollTop = 0;
 }

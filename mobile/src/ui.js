@@ -93,7 +93,8 @@ function init() {
 function watchKeyboard() {
   const vv = window.visualViewport;
   const root = document.documentElement.style;
-  const touch = Capacitor.isNativePlatform() || navigator.maxTouchPoints > 0; // 컴퓨터 브라우저에는 화면 자판이 없다
+  /* global softKeys, typing */
+  const touch = softKeys(); // 컴퓨터 브라우저에는 화면 자판이 없다 (창만 낮아진 것이다)
   const seen = new Map(); // 화면 폭 → 자판이 없을 때의 높이 (돌리면 폭이 바뀐다)
   let width = 0;
   let last = '';

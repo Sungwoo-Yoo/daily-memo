@@ -265,6 +265,11 @@ const ok = (c, m) => {
       }
       return false;
     };
+    // 요즘 휴대폰 크기로 (360×780dp). 에뮬레이터의 기본 화면은 320×640 으로 아주 작다
+    await sh('wm size 720x1560');
+    await sh('wm density 320');
+    await p.waitForFunction(() => innerWidth === 360, null, { timeout: 20000 }).catch(() => {});
+    await sleep(3000);
     const dpr = await p.evaluate(() => devicePixelRatio);
     // 웹 화면이 기기 화면의 어디에서 시작하는지 (px)
     let off = { x: 0, y: 0 };
@@ -294,7 +299,8 @@ const ok = (c, m) => {
 
     await p.evaluate(() => document.querySelector('#drawer-scrim').click());
     await sleep(600);
-    ok(!(await imeUp()) && !(await p.evaluate(() => typing())), '켤 때 자판이 올라오지 않음');
+    const st = await p.evaluate(() => ({ typing: typing(), coarse: matchMedia('(pointer: coarse)').matches, anyFine: matchMedia('(any-pointer: fine)').matches, at: document.activeElement.id }));
+    ok(!(await imeUp()) && !st.typing, '켤 때 자판이 올라오지 않음 ' + JSON.stringify(st));
     console.log('  웹 화면 자리', await locate(), 'dpr', dpr);
     await p.evaluate(async () => {
       await window.api.todos.set([...Array(12)].map((_, i) => ({ id: 'kb' + i, text: `할 일 ${i + 1}`, done: i % 5 === 4, date: todayStr(), created: Date.now() + i })));
@@ -324,6 +330,15 @@ const ok = (c, m) => {
     await above('로그인 비밀번호', '#cl-email', '#cl-pw', '#cl-go');
     ok(await p.evaluate(() => document.activeElement.id === 'cl-pw' && document.querySelector('#cl-email').value === 'me@example.com'), '손가락으로 옮겨 간 칸에 입력');
     await shot('4pw');
+    await device.shell('input text pw123456');
+    // 서버에는 보내지 않는다: 단추가 한 번에 눌리고 적은 것이 그대로 가는지만
+    await p.evaluate(() => { window.api.cloud.login = async (x) => { window.__login = x; return { ok: false, error: '시험이라 로그인하지 않아요' }; }; });
+    await press('#cl-go');
+    await sleep(1500);
+    const lg = await p.evaluate(() => window.__login || {});
+    ok(lg.email === 'me@example.com' && lg.password === 'pw123456', '자판을 띄운 채 로그인 단추가 한 번에 눌림');
+    await press('#cl-pw');
+    await ime(true);
     await device.shell('input keyevent KEYCODE_BACK');
     ok((await ime(false)) && (await p.evaluate(() => document.querySelector('#cloud-dlg').open)) && (await kb()) === '', '뒤로 가기: 자판만 내려가고 창은 그대로');
     await device.shell('input keyevent KEYCODE_BACK');
@@ -349,7 +364,7 @@ const ok = (c, m) => {
     ok(c[0] >= c[2] - 1 && c[1] <= c[3] + 1 && c[3] <= (await kbTop()) + 1, `쓰는 줄이 보임 ${c[0]}~${c[1]} (칸 ${c[2]}~${c[3]})`);
     await shot('5edit');
     await press('#btn-kb-hide');
-    ok((await ime(false)) && (await kb()) === '' && (await p.evaluate(() => innerHeight)) === H, '단추로 자판 내리기');
+    ok((await ime(false)) && (await kb()) === '' && (await p.evaluate(() => innerHeight)) === H, `단추로 자판 내리기 (${await p.evaluate(() => innerHeight)}/${H})`);
     ok(await write(), '다시 누르면 다시 올라옴');
     await press('#note-title', 0, 0);
     ok((await ime(false)) && (await kb()) === '', '제목을 누르면 자판이 내려감');
@@ -382,6 +397,9 @@ const ok = (c, m) => {
     await p.evaluate(() => document.activeElement.blur());
     await ime(false);
     await p.evaluate(() => window.api.todos.set([]));
+    await sh('wm size reset');
+    await sh('wm density reset');
+    await sleep(3000);
   }
 
   step('첫 화면 밝기');

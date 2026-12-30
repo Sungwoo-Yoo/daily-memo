@@ -181,6 +181,12 @@ body.is-mobile .todo .x { opacity: 1; }
   .split-pane .preview-pane { max-height: 40vh; }
 }
 
+/* 아주 좁은 휴대폰 (또는 화면을 크게 보기): 날짜 제목이 두 줄이 되어 쓸 자리를 줄이지 않게 */
+@media (max-width: 345px) {
+  #note-title { font-size: 17px; letter-spacing: -.4px; }
+  .title-row .icon-btn { min-width: 34px !important; }
+}
+
 /* ---------------------------------------------------------------- 눕힌 휴대폰: 높이가 모자라므로 할 일 · 제목을 한 줄씩으로 */
 @media (min-width: 501px) and (max-device-width: 500px), (min-width: 501px) and (max-device-height: 500px) {
   #todo-bar { display: flex; flex-wrap: wrap; align-items: center; padding-top: 5px; padding-bottom: 5px; }
@@ -203,6 +209,7 @@ body.is-mobile .todo .x { opacity: 1; }
   body.kb-find .brand { display: none; }
   body.kb #cloud-dlg .dialog-actions { padding-top: 4px; padding-bottom: 6px; }
   body.kb #settings :is(h2, #set-tabs, .dialog-actions) { display: none; }
+  body.kb #lock-box :is(.brand-mark, h2) { display: none; }
   body.kb-note #status-bar { position: absolute; right: var(--sa-right); bottom: 0; padding: 0; border: 0; }
   body.kb-note #status-bar > :not(#btn-kb-hide) { display: none; }
   body.kb-note #btn-kb-hide { border-radius: 10px 0 0 0; background: var(--bg-elev); border: 1px solid var(--line); }
@@ -212,6 +219,8 @@ body.is-mobile .todo .x { opacity: 1; }
 @media (min-width: 761px) and (max-width: 1100px) and (min-device-width: 501px) and (min-device-height: 501px) {
   :root { --side-w: 276px; }
   #note-head, #todo-bar { padding-left: 18px; padding-right: 18px; }
+  #note-head { flex-wrap: wrap; } /* 화면을 나눠 좁으면 제목이 아니라 단추 줄이 아래로 */
+  #note-title { white-space: nowrap; }
   #toolbar { margin: 0 18px; }
   #editor-wrap { padding: 14px 18px 0; }
   #editor { padding-bottom: 30vh; box-sizing: border-box; }

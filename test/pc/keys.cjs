@@ -1,5 +1,5 @@
 // 날짜 넘기는 단축키가 글 쓰는 데 쓰는 키와 부딪치지 않는지 (맥의 ⌥ ← → 는 낱말 단위로 움직이는 키)
-const { start, ok, Z, Y, run, END, CMD, MAC } = require('./h.cjs');
+const { start, ok, soon, Z, Y, run, END, CMD, MAC } = require('./h.cjs');
 run(async () => {
   const { app, w } = await start();
   const date = () => w.evaluate(() => noteDate(current));
@@ -22,23 +22,23 @@ run(async () => {
   }
   const [prev, next] = MAC ? ['Meta+BracketLeft', 'Meta+BracketRight'] : ['Alt+ArrowLeft', 'Alt+ArrowRight'];
   await w.keyboard.press(prev);
-  await Z(500);
-  ok((await date()) === Y(-1), '쓰던 중에 이전 날로', await date());
+  await soon(async () => (await date()) === Y(-1), '쓰던 중에 이전 날로', date);
   await w.keyboard.press(next);
-  await Z(500);
-  ok((await date()) === Y() && /two/.test(await text()), '다음 날로 돌아오면 쓰던 글이 그대로', [await date(), await text()]);
+  await soon(
+    async () => (await date()) === Y() && /two/.test(await text()),
+    '다음 날로 돌아오면 쓰던 글이 그대로',
+    async () => [await date(), await text()],
+  );
   await w.keyboard.press(CMD + '+KeyF');
-  await Z(200);
-  ok((await w.evaluate(() => document.activeElement.id)) === 'search', '찾기', await w.evaluate(() => document.activeElement.id));
+  const at = () => w.evaluate(() => document.activeElement.id);
+  await soon(async () => (await at()) === 'search', '찾기', at);
   await w.evaluate(() => openDaily('2021-02-03'));
   await Z(300);
   await w.keyboard.press(CMD + '+KeyD');
-  await Z(300);
-  ok((await date()) === Y(), '오늘로', await date());
+  await soon(async () => (await date()) === Y(), '오늘로', date);
   await w.evaluate(() => document.activeElement.blur());
   await w.keyboard.press('Alt+ArrowLeft');
-  await Z(500);
-  ok((await date()) === Y(-1), '글을 쓰지 않을 때는 어디서나 Alt(⌥) ← 도 됨', await date());
+  await soon(async () => (await date()) === Y(-1), '글을 쓰지 않을 때는 어디서나 Alt(⌥) ← 도 됨', date);
   await w.keyboard.press('F1');
   await Z(300);
   const row = await w.evaluate(() => {

@@ -1,4 +1,4 @@
-const { start, ok, Z, T, run, fs } = require('./h.cjs');
+const { start, ok, soon, T, run, fs } = require('./h.cjs');
 run(async () => {
   const folder = T('f');
   const { app, w, notes } = await start();
@@ -17,8 +17,7 @@ run(async () => {
       app.quit();
     })
     .catch(() => {});
-  for (let i = 0; i < 60 && !gone; i++) await Z(150);
-  ok(gone, '끄기가 멈추지 않음');
+  await soon(() => gone, '끄기가 멈추지 않음');
   const all = (d) =>
     fs
       .readdirSync(d, { recursive: true, withFileTypes: true })

@@ -1,7 +1,8 @@
-const { start, ok, Z, until, T, Y, run, fs, path, END, CMD } = require('./h.cjs');
+const { start, ok, soon, Z, until, T, Y, run, fs, path, END, CMD } = require('./h.cjs');
 run(async () => {
   const { app, w, notes } = await start();
   const f = (e) => path.join(notes, `daily/${Y()}.${e}`);
+  const read = (e) => (fs.existsSync(f(e)) ? fs.readFileSync(f(e), 'utf8') : '');
   const saved = async () => {
     await w.evaluate(() => flush({ force: true }));
   };
@@ -24,9 +25,12 @@ run(async () => {
   await w.keyboard.type('첫 줄 굵게 기울임 밑줄 취소 형광 빨강');
   await w.keyboard.press('Enter');
   await w.keyboard.type('둘째 #태그하나 [[프로젝트]] 😀');
-  await Z(1500);
-  ok(fs.existsSync(f('html')) && /둘째/.test(fs.readFileSync(f('html'), 'utf8')), '쓰면 저절로 저장');
-  ok(/저장됨/.test(await w.textContent('#save-state')), '저장됨 표시');
+  await soon(
+    () => /둘째/.test(read('html')),
+    '쓰면 저절로 저장',
+    () => read('html'),
+  );
+  await soon(async () => /저장됨/.test(await w.textContent('#save-state')), '저장됨 표시');
   const cmds = await w.evaluate(() => [...document.querySelectorAll('#toolbar [data-cmd]')].map((b) => b.dataset.cmd));
   console.log('   단추', cmds.join(' '));
   for (const [t, c, re] of [
@@ -56,7 +60,7 @@ run(async () => {
       await w.keyboard.press('Enter');
     }
   await saved();
-  let h = fs.readFileSync(f('html'), 'utf8');
+  const h = fs.readFileSync(f('html'), 'utf8');
   ok(/<ul/.test(h) && /<ol/.test(h) && /<hr/.test(h) && /checklist/.test(h), '목록 · 번호 · 가로줄 · 체크', h);
   const cb = w.locator('#editor input[type=checkbox]').first();
   if (await cb.count()) {
@@ -77,16 +81,14 @@ run(async () => {
   const pf = T('i') + '/사진.png';
   fs.writeFileSync(pf, Buffer.from(png));
   await w.setInputFiles('#img-file', pf);
-  await Z(1500);
-  await saved();
-  h = fs.readFileSync(f('html'), 'utf8');
-  const im = /memo:\/\/asset\/([\w.-]+)/.exec(h);
-  ok(im && fs.existsSync(path.join(notes, 'attachments', im[1])), '이미지 넣기');
-  ok(
-    (await w.evaluate(() => document.querySelector('#editor img')?.naturalWidth)) === 2560,
-    '이미지가 줄어서 보임',
-    await w.evaluate(() => document.querySelector('#editor img')?.naturalWidth),
+  const im = () => /memo:\/\/asset\/([\w.-]+)/.exec(read('html'));
+  await soon(
+    async () => (await saved(), im() && fs.existsSync(path.join(notes, 'attachments', im()[1]))),
+    '이미지 넣기',
+    () => read('html').slice(-300),
   );
+  const wide = () => w.evaluate(() => document.querySelector('#editor img')?.naturalWidth);
+  await soon(async () => (await wide()) === 2560, '이미지가 줄어서 보임', wide);
   // 이미지 넣는 사이 다른 메모
   await w.evaluate(() => {
     window.__c = compressImage;
@@ -112,16 +114,20 @@ run(async () => {
   await w.keyboard.type('어제 글 #태그하나');
   await saved();
   await w.evaluate(() => openDaily(todayStr()));
-  await Z(300);
-  await w.click('#btn-format');
-  await Z(500);
-  const dlg = await w.evaluate(() => document.querySelector('dialog[open]')?.innerText);
-  if (dlg) {
-    console.log('   물음:', dlg.slice(0, 80).replace(/\n/g, ' '));
-    await w.locator('dialog[open] button.primary-btn, dialog[open] button').last().click();
-  }
-  await Z(700);
-  ok(fs.existsSync(f('md')) && !fs.existsSync(f('html')), '마크다운으로 바꾸기');
+  // 서식 ↔ 마크다운 단추를 누르고, 물으면 그렇다고 한다
+  const swap = async () => {
+    await w.click('#btn-format');
+    const d = w.locator('dialog[open]');
+    const t = await d.innerText();
+    await d.locator('button').last().click();
+    return t;
+  };
+  console.log('   물음:', (await swap()).slice(0, 80).replace(/\n/g, ' '));
+  await soon(
+    () => fs.existsSync(f('md')) && !fs.existsSync(f('html')),
+    '마크다운으로 바꾸기',
+    () => fs.readdirSync(notes + '/daily'),
+  );
   const md = fs.readFileSync(f('md'), 'utf8');
   ok(/\*\*굵게\*\*/.test(md) && /- \[ \]/.test(md) && /!\[.*\]\(memo:/.test(md) && /~~취소~~/.test(md), '바꾼 내용', md);
   await w.evaluate(() => {
@@ -131,50 +137,46 @@ run(async () => {
   });
   await w.keyboard.type('\n\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n\n```\ncode <b>\n```\n<script>window.__x=1</script><img src=x onerror="window.__x=1">');
   await saved();
-  await Z(500);
-  ok(
-    await w.evaluate(
-      () => !!document.querySelector('#md-preview table') && !!document.querySelector('#md-preview pre') && !window.__x && !document.querySelector('#md-preview script'),
-    ),
-    '미리보기: 표 · 코드 · 스크립트 막음',
+  const pv = () => w.evaluate(() => document.querySelector('#md-preview').innerHTML);
+  await soon(async () => /<table/.test(await pv()) && /<pre/.test(await pv()), '미리보기: 표 · 코드', pv);
+  ok(!/<script/.test(await pv()) && !(await w.evaluate(() => window.__x)), '미리보기: 스크립트 막음', await pv());
+  await swap();
+  await soon(
+    () => /굵게/.test(read('html')) && /<table/.test(read('html')) && !fs.existsSync(f('md')),
+    '다시 서식으로',
+    () => [fs.readdirSync(notes + '/daily'), read('html').slice(-300)],
   );
-  await w.click('#btn-format');
-  await Z(600);
-  if (await w.evaluate(() => !!document.querySelector('dialog[open]'))) await w.locator('dialog[open] button').last().click();
-  await Z(600);
-  h = fs.existsSync(f('html')) && fs.readFileSync(f('html'), 'utf8');
-  ok(h && /굵게/.test(h) && /<table/.test(h) && !/onerror|<script/.test(h), '다시 서식으로', h && h.slice(-300));
+  ok(!/onerror|<script/.test(read('html')), '서식으로 바꿔도 스크립트 막음', read('html').slice(-300));
   // 자주 보는 메모, 링크, 태그, 검색
+  const onTitle = () => until(() => w.evaluate(() => current.kind === 'pinned' && document.activeElement.id === 'pinned-title'));
   await w.click('#btn-new-pinned');
-  await Z(500);
+  await onTitle();
   await w.keyboard.type('프로젝트');
   await w.click('#editor');
   await w.keyboard.type('프로젝트 글 #태그둘 [[' + Y() + ']]');
   await saved();
-  await Z(400);
-  ok((await w.textContent('#pinned-list')).includes('프로젝트'), '자주 보는 메모 만들기');
+  const has = (at, re, not) => async () => {
+    const t = await w.textContent(at);
+    return re.test(t) && !(not && not.test(t));
+  };
+  await soon(has('#pinned-list', /프로젝트/), '자주 보는 메모 만들기');
   await w.evaluate(() => openDaily(todayStr()));
-  await Z(900);
-  ok((await w.textContent('#backlinks')).includes('프로젝트'), '이 메모를 언급한 메모');
-  ok(/태그하나/.test(await w.textContent('#tag-list')) && /태그둘/.test(await w.textContent('#tag-list')), '태그 목록');
+  await soon(has('#backlinks', /프로젝트/), '이 메모를 언급한 메모');
+  await soon(async () => (await has('#tag-list', /태그하나/)()) && (await has('#tag-list', /태그둘/)()), '태그 목록');
+  const tree = () => w.textContent('#tree');
   await w.fill('#search', '#태그하나');
-  await Z(600);
-  const tr = await w.textContent('#tree');
-  ok(/어제 글/.test(tr), '태그로 찾기', tr);
+  await soon(has('#tree', /어제 글/), '태그로 찾기', tree);
   await w.fill('#search', '프로젝트 글');
-  await Z(600);
-  ok(/프로젝트/.test(await w.textContent('#tree')), '검색');
+  await soon(has('#tree', /프로젝트 글/, /어제 글/), '검색', tree);
   await w.fill('#search', '없는말없는말');
-  await Z(500);
-  console.log('   결과 없음:', (await w.textContent('#tree')).slice(0, 60));
+  await soon(has('#tree', /메모가 없어요/), '찾는 말이 없으면 없다고', tree);
   await w.fill('#search', '');
   await w.evaluate(() => openLink('프로젝트'));
-  await Z(400);
-  ok((await w.inputValue('#pinned-title')) === '프로젝트', '링크로 열기');
+  const title = () => w.inputValue('#pinned-title');
+  await soon(async () => (await title()) === '프로젝트', '링크로 열기', title);
   await w.evaluate(() => openDaily(todayStr()));
-  await Z(300);
   await w.click('#btn-add-note');
-  await Z(500);
+  await onTitle();
   await w.keyboard.type('회의록');
   await w.click('#editor');
   await w.keyboard.type('회의 글');
@@ -183,56 +185,46 @@ run(async () => {
     fs.readdirSync(notes + '/pinned').some((x) => x.startsWith('d' + Y())),
     '날짜 아래에 메모 추가',
   );
-  ok(/회의록/.test(await w.textContent('#tree')), '목록에 보임');
+  await soon(has('#tree', /회의록/), '목록에 보임', tree);
   // 깨진 파일 / 사본이 있어도 검색
   fs.writeFileSync(notes + '/pinned/broken.json', '{깨짐');
   const pj = fs.readdirSync(notes + '/pinned').find((x) => x.startsWith('p'));
   fs.copyFileSync(notes + '/pinned/' + pj, notes + '/pinned/' + pj.replace('.json', '-copy.json'));
   fs.writeFileSync(notes + '/pinned/zz.json', JSON.stringify({ id: 'gone', title: 'x', content: 'y' }));
   await w.fill('#search', '회의 글');
-  await Z(600);
-  ok(/회의록/.test(await w.textContent('#tree')), '깨진 · 복사된 파일이 있어도 검색');
+  await soon(has('#tree', /회의 글/), '깨진 · 복사된 파일이 있어도 검색', tree);
   await w.fill('#search', '');
   for (const x of ['broken.json', 'zz.json', pj.replace('.json', '-copy.json')]) fs.unlinkSync(notes + '/pinned/' + x);
   // 기록 · 휴지통
   await w.evaluate(() => openDaily(todayStr()));
-  await Z(300);
   await w.click('#btn-history');
-  await Z(600);
-  ok((await w.evaluate(() => document.querySelectorAll('#history-list .nav-item, #history-list button').length)) > 0, '버전 기록');
+  await soon(() => w.evaluate(() => document.querySelectorAll('#history-list .nav-item').length > 0), '버전 기록');
   await w.evaluate(() => document.querySelector('#history-dlg').close());
   await w.evaluate(async () => {
     await openLink('회의록');
   });
-  await Z(400);
+  await until(async () => (await title()) === '회의록');
+  const kept = async () => (await w.evaluate(() => api.pinned.list())).some((p) => p.title === '회의록');
   await w.click('#btn-delete-pinned');
-  await Z(300);
   await w.locator('dialog[open] button', { hasText: '휴지통으로' }).click();
-  await Z(500);
+  await until(async () => !(await kept()));
   await w.click('#btn-trash');
-  await Z(400);
-  ok(/회의록/.test(await w.textContent('#trash-list')), '지우면 휴지통에');
+  await soon(has('#trash-list', /회의록/), '지우면 휴지통에');
   await w.locator('#trash-list button', { hasText: '복원' }).first().click();
-  await Z(500);
-  ok(
-    (await w.evaluate(() => api.pinned.list())).some((p) => p.title === '회의록'),
-    '휴지통에서 복원',
-  );
+  await soon(kept, '휴지통에서 복원');
   await w.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
   // 모아보기
   await w.evaluate(() => openDaily(todayStr()));
   await w.click('#btn-range');
-  await Z(500);
-  ok(/굵게/.test(await w.textContent('#range-body')), '한 주 모아보기');
+  await soon(has('#range-body', /굵게/), '한 주 모아보기');
+  const week = await w.textContent('#range-title');
   await w.click('#range-mode [data-v=month]');
-  await Z(400);
-  ok(/12월|월/.test(await w.textContent('#range-title')), '한 달');
+  await soon(async () => /월/.test(await w.textContent('#range-title')) && (await w.textContent('#range-title')) !== week, '한 달');
   await w.click('#range-mode [data-v=year]');
-  await Z(400);
-  ok(/자를 썼어요/.test(await w.textContent('#range-body')), '한 해 기록 ' + (await w.textContent('.year-sum')));
+  await soon(has('#range-body', /자를 썼어요/), '한 해 기록');
+  console.log('     ', await w.textContent('.year-sum'));
   await w.click('#range-prev');
-  await Z(300);
-  ok(/아직 메모가 없어요/.test(await w.textContent('#range-body')), '지난해');
+  await soon(has('#range-body', /아직 메모가 없어요/), '지난해');
   await w.evaluate(() => document.querySelector('#range-dlg').close());
   // 내보내기
   const out = T('out');
@@ -258,7 +250,7 @@ run(async () => {
   }
   await save('/proc/없는곳/x.pdf');
   await w.evaluate(() => exportCurrent('pdf'));
-  ok(/내보내지 못했어요/.test(await w.textContent('#toast')), '내보내기 실패를 알림');
+  await soon(has('#toast', /내보내지 못했어요/), '내보내기 실패를 알림');
   await save(out);
   await w.evaluate(() => exportAllNotes());
   const all = fs.readdirSync(out).find((x) => x.startsWith('DailyMemo-'));
@@ -289,11 +281,15 @@ run(async () => {
     await api.pinned.write({ id: current.id, title: '바뀐 제목' });
     await flush({ force: true });
   });
-  await Z(200);
-  ok((await w.inputValue('#pinned-title')) === '바뀐 제목' && (await w.evaluate(() => api.pinned.read(current.id))).title === '바뀐 제목', '글만 고칠 때 바뀐 제목 유지');
+  const now = async () => (await w.evaluate(() => api.pinned.read(current.id))).title;
+  await soon(
+    async () => (await title()) === '바뀐 제목' && (await now()) === '바뀐 제목',
+    '글만 고칠 때 바뀐 제목 유지',
+    async () => [await title(), await now()],
+  );
   await w.fill('#pinned-title', '또 바꿈');
   await saved();
-  ok((await w.evaluate(() => api.pinned.read(current.id))).title === '또 바꿈', '제목 바꾸기');
+  await soon(async () => (await now()) === '또 바꿈', '제목 바꾸기', now);
   // 쓰자마자 창 닫기
   await w.evaluate(() => openDaily('2021-03-01'));
   await Z(300);
@@ -306,8 +302,7 @@ run(async () => {
         .close(),
     )
     .catch(() => {});
-  await Z(2500);
-  ok(fs.existsSync(notes + '/daily/2021-03-01.html') && /닫기 직전 글/.test(fs.readFileSync(notes + '/daily/2021-03-01.html', 'utf8')), '쓰자마자 창을 닫아도 저장');
+  await soon(() => /닫기 직전 글/.test(fs.readFileSync(notes + '/daily/2021-03-01.html', 'utf8')), '쓰자마자 창을 닫아도 저장');
   ok(!w.errs.length, '화면 오류 없음', w.errs);
   await Promise.race([app.close().catch(() => {}), Z(4000)]);
 });

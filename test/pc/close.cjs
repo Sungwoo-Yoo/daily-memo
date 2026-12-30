@@ -1,5 +1,5 @@
 // 쓰자마자 창을 닫거나 새로 고쳐도 마지막 글이 남는지
-const { start, ok, Z, Y, run, fs, path, END, MAC } = require('./h.cjs');
+const { start, ok, soon, Z, until, Y, run, fs, path, END, MAC } = require('./h.cjs');
 run(async () => {
   let { app, w, home, notes } = await start();
   const type = async (t) => {
@@ -7,13 +7,7 @@ run(async () => {
     await w.keyboard.press(END);
     await w.keyboard.type(t);
   };
-  const has = async (t, ms = 3000) => {
-    for (const s = Date.now(); Date.now() - s < ms; await Z(100))
-      try {
-        if (fs.readFileSync(path.join(notes, 'daily', `${Y()}.html`), 'utf8').includes(t)) return true;
-      } catch {}
-    return false;
-  };
+  const has = (t) => until(() => fs.readFileSync(path.join(notes, 'daily', `${Y()}.html`), 'utf8').includes(t));
   const menu = (label) =>
     app.evaluate(({ Menu }, label) => {
       const find = (m) => m.items.map((i) => (i.label === label ? i : i.submenu && find(i.submenu))).find(Boolean);
@@ -43,8 +37,8 @@ run(async () => {
   await type('새로 고침 직전 글');
   await menu('새로 고침');
   ok(await has('새로 고침 직전 글'), '쓰자마자 새로 고쳐도 저장');
-  await Z(1000);
-  ok((await w.textContent('#editor')).includes('새로 고침 직전 글'), '새로 고친 화면에도 보임', await w.textContent('#editor'));
+  const text = () => w.textContent('#editor');
+  await soon(async () => (await text()).includes('새로 고침 직전 글'), '새로 고친 화면에도 보임', text);
   await quick('창이 있을 때 빠른 메모');
   ok(await has('창이 있을 때 빠른 메모'), '빠른 메모');
 
@@ -57,6 +51,7 @@ run(async () => {
   await close();
   ok(await has('닫기 직전 글'), '쓰자마자 창을 닫아도 저장');
   if (MAC) {
+    await until(() => w.isClosed());
     await Z(1500);
     ok(!gone && w.isClosed(), '맥: 창만 닫히고 앱은 남음', gone);
     await quick('창이 없을 때 빠른 메모');
@@ -69,8 +64,7 @@ run(async () => {
     ok(/닫기 직전 글/.test(t) && /창이 없을 때 빠른 메모/.test(t), '맥: 독에서 다시 열면 그대로', t);
     await app.close().catch(() => {});
   } else {
-    for (let i = 0; i < 60 && !gone; i++) await Z(100);
-    ok(gone, '창을 닫으면 앱도 끝남 (빠른 메모 창이 숨어 있어도)');
+    await soon(() => gone, '창을 닫으면 앱도 끝남 (빠른 메모 창이 숨어 있어도)');
   }
 
   // 트레이에 남기기

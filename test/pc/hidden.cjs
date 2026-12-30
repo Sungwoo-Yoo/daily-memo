@@ -1,5 +1,5 @@
 // 창이 트레이에 숨어 있을 때 온 알림, 메모 폴더 안쪽을 저장 폴더로 고르기
-const { start, ok, Z, T, run, fs, path } = require('./h.cjs');
+const { start, ok, soon, Z, T, run, fs, path } = require('./h.cjs');
 run(async () => {
   const { w, app, notes } = await start();
   await w.evaluate(() => {
@@ -12,8 +12,7 @@ run(async () => {
   // 창을 숨기고 알림 두 개
   const visible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible());
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
-  await Z(300);
-  ok(!(await visible()), '창이 숨음');
+  await soon(async () => !(await visible()), '창이 숨음');
   const bad = T('bk') + '/파일';
   fs.writeFileSync(bad, '');
   // 자동 백업이 실패하는 상황: 설정을 바꾸면 5초 뒤에 백업을 확인한다
@@ -22,8 +21,8 @@ run(async () => {
   await Z(7000);
   ok(!(await w.evaluate(() => seen.length)), '숨어 있는 동안에는 띄우지 않음', await w.evaluate(() => seen));
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show());
-  await Z(800);
-  ok(/자동 백업을 하지 못했어요. 백업 폴더에 쓸 수 없어요/.test((await w.evaluate(() => seen)).join()), '창을 열면 보여 줌', await w.evaluate(() => seen));
+  const seen = () => w.evaluate(() => window.seen);
+  await soon(async () => /자동 백업을 하지 못했어요. 백업 폴더에 쓸 수 없어요/.test((await seen()).join()), '창을 열면 보여 줌', seen);
   // 저장 폴더를 메모 폴더 안쪽으로
   for (const d of [notes + '/daily', notes + '/daily/안쪽', notes + '/.trash/x']) {
     const r = await w.evaluate((x) => api.settings.set({ dataDir: x, copyData: true }).catch((e) => ({ threw: e.message })), d);

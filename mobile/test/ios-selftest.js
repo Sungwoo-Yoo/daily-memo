@@ -224,6 +224,22 @@
         ok(came && moved && /오늘/.test($('#note-kicker').textContent), `내려 두었다가 다음 날 열면 새 날의 메모: ${came ? '' : '다시 올라온 소식 없음 · '}${day} → ${$('#note-title').textContent} (${Math.round(performance.now() - back)}ms 안)`);
       }
       await send(phase, { done: true });
+    } else if (phase === 'login') {
+      // 로그인 단추를 누르면 사파리가 열린다 (ios-run.cjs 가 사파리가 연 것을 확인하고 앱을 끈다)
+      document.querySelector('#cl-server').value = 'http://127.0.0.1:18082';
+      openCloud();
+      await waitFor(() => document.querySelector('.cl-social-btn.google'), 15000);
+      await send('login', { done: true });
+      document.querySelector('.cl-social-btn.google').click();
+    } else if (phase === 'login2') {
+      /* global clSocial, closeCloud */
+      const back = await waitFor(() => clSocial && clSocial.step === 'new' && document.querySelector('#cloud-dlg').open, 30000);
+      await sleep(1200);
+      await fetch(HOST + '/shot', { method: 'POST', body: 'login2' }).catch(() => {});
+      ok(back, '사파리에 가 있는 사이 앱이 꺼져도 돌아오면 이어짐 (' + document.querySelector('#cl-sv-text').textContent + ')');
+      await closeCloud();
+      ok(!localStorage.getItem('dm-oauth') && !document.querySelector('#cloud-dlg').open, '그만두면 남는 것 없음');
+      await send('login2', { done: true });
     } else if (phase === '4' || phase === '5') {
       // 쓰는 도중에 꺼짐 (안드로이드 시험 device.cjs 와 같다): 앞에서 쓰다 꺼진 메모를 보고, 4 면 다시 쉬지 않고 쓴다
       const N = 12, got = [];

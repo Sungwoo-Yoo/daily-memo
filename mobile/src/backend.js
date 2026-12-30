@@ -377,7 +377,7 @@ function useCloudAccount(r) {
   restartSyncTimer();
   startCloud();
   emit('settings:changed', publicSettings(settings));
-  return { user: r.user, settings: publicSettings(settings) };
+  return { user: r.user, settings: publicSettings(settings), recoveryCode: r.recoveryCode };
 }
 function webPersist(on) {
   vfs.setVolatile(on ? [] : [DATA_DIR, CLOUD_DIR]);
@@ -399,7 +399,10 @@ function cloudSignedOut() {
   emit('settings:changed', publicSettings(settings));
   return publicSettings(settings);
 }
-const OAUTH_KEY = 'dm-oauth'; // 웹: 로그인하러 다녀오는 동안 비밀값을 두는 곳 (이 탭의 sessionStorage)
+// 로그인하러 다녀오는 동안 비밀값을 두는 곳. 웹: 이 탭의 sessionStorage
+// 앱: 브라우저에 가 있는 사이 휴대폰이 앱을 꺼 버리기도 해서 localStorage (끝나거나 14분이 지나면 지운다)
+const OAUTH_KEY = 'dm-oauth';
+const oauthBox = WEB ? window.sessionStorage : window.localStorage;
 const oauthPending = new Map(); // 소셜 로그인 진행 중: id -> { server, secret, ticket, kdf, account }
 const needCloud = () => {
   if (!cloud) throw new Error('Daily Memo 클라우드에 로그인해야 공유할 수 있어요.');
@@ -592,6 +595,7 @@ const ready = (async () => {
   });
   App.addListener('resume', () => {
     if (typeof comeBack !== 'undefined') comeBack(); // 오래 비웠으면 잠그고, 날이 바뀌었으면 새 날로 (extras.js)
+    emit('app:resume');
     takeQuick();
     if (cloud) cloud.reconnectNow();
     if (settings.sync.enabled && !settings.cloud.enabled) runSync();
@@ -781,8 +785,7 @@ export const api = {
     status: call(() => (cloud ? cloud.status() : { ...cloudStatus, server: settings.cloud.server, email: settings.cloud.email })),
     register: call(cloudCall(async ({ server, email, password, emailCode }) => {
       if (WEB) server = webServer();
-      const r = await cloudAuth.register({ server, email, password, emailCode, ...(await deviceInfo()) });
-      return { ...useCloudAccount(r), recoveryCode: r.recoveryCode };
+      return useCloudAccount(await cloudAuth.register({ server, email, password, emailCode, ...(await deviceInfo()) }));
     })),
     login: call(cloudCall(async ({ server, email, password }) =>
       useCloudAccount(await cloudAuth.login({ server: WEB ? webServer() : server, email, password, ...(await deviceInfo()) })))),
@@ -818,39 +821,38 @@ export const api = {
       const id = Math.random().toString(36).slice(2);
       oauthPending.clear();
       oauthPending.set(id, b);
-      if (WEB) sessionStorage.setItem(OAUTH_KEY, JSON.stringify({ id, server: b.server, secret: b.secret }));
+      oauthBox.setItem(OAUTH_KEY, JSON.stringify({ id, server: b.server, secret: b.secret, at: Date.now() }));
       window.location.href = b.url; // 앱은 Capacitor 가 브라우저로 연다
       return { id };
     })),
     oauthResume: call(cloudCall(async () => {
-      const o = JSON.parse(sessionStorage.getItem(OAUTH_KEY) || 'null');
-      sessionStorage.removeItem(OAUTH_KEY);
-      if (!o || o.server !== webServer()) return { id: null };
-      oauthPending.clear();
-      oauthPending.set(o.id, { server: o.server, secret: o.secret });
+      const o = JSON.parse(oauthBox.getItem(OAUTH_KEY) || 'null');
+      const good = o && (WEB ? o.server === webServer() : Date.now() - o.at < 14 * 60_000);
+      if (WEB || !good) oauthBox.removeItem(OAUTH_KEY); // 앱: 끝날 때까지 둔다 (또 꺼질 수 있다)
+      if (!good) return { id: null };
+      if (!oauthPending.has(o.id)) {
+        oauthPending.clear();
+        oauthPending.set(o.id, { server: o.server, secret: o.secret });
+      }
       return { id: o.id };
     })),
     oauthPoll: call(cloudCall(async ({ id }) => {
       const o = oauthPending.get(id);
       if (!o) return { status: 'expired' };
       const r = await cloudAuth.oauthPoll(o);
-      if (r.status === 'done') Object.assign(o, { ticket: r.ticket, kdf: r.kdf, account: r.account });
+      if (r.status === 'done') Object.assign(o, { ticket: r.ticket, kdf: r.kdf, account: r.account, email: r.email });
       if (r.status !== 'pending' && r.status !== 'done') oauthPending.delete(id);
       return { status: r.status, account: r.account, email: r.email, name: r.name };
     })),
     oauthFinish: call(cloudCall(async ({ id, password }) => {
       const o = oauthPending.get(id);
       if (!o || !o.ticket) throw new Error('로그인 시간이 지났어요. 처음부터 다시 해 주세요.');
-      if (o.account === 'new') {
-        const r = await cloudAuth.oauthRegister({ ...o, password, ...(await deviceInfo()) });
-        oauthPending.delete(id);
-        return { ...useCloudAccount(r), recoveryCode: r.recoveryCode };
-      }
-      const r = await cloudAuth.oauthLogin({ ...o, password, ...(await deviceInfo()) });
+      const r = await cloudAuth[o.account === 'new' ? 'oauthRegister' : 'oauthLogin']({ ...o, password, ...(await deviceInfo()) });
       oauthPending.delete(id);
+      oauthBox.removeItem(OAUTH_KEY);
       return useCloudAccount(r);
     })),
-    oauthCancel: call(() => (oauthPending.clear(), true)),
+    oauthCancel: call(() => (oauthPending.clear(), oauthBox.removeItem(OAUTH_KEY), true)),
     billing: call(cloudCall(() => cloudAuth.billing(cloudAccount()))),
     // 결제 페이지 열기. 웹: 클릭하는 순간 새 탭을 먼저 열어 둔다 (주소를 받은 뒤 열면 팝업 차단됨)
     //                    앱: 앱 밖 주소로 이동하면 Capacitor 가 기본 브라우저로 연다
@@ -917,6 +919,7 @@ export const api = {
     onStatus: (cb) => on('cloud:status', cb),
   },
   onSettingsChanged: (cb) => on('settings:changed', cb),
+  onResume: (cb) => on('app:resume', cb),
   onDataChanged: (cb) => on('data:changed', cb),
   onFlushRequest: (cb) => flushers.push(cb),
   onOpenToday: (cb) => on('app:open-today', cb),

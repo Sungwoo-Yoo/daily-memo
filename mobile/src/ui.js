@@ -48,6 +48,7 @@ function init() {
   hideKeyboard();
   foldTodos();
   plainDialogs();
+  resumeLogin();
   const fitTodoHint = () => ($('#todo-input').placeholder = PHONE.matches ? '할 일 추가' : '할 일 추가 (예: 15:00 회의)');
   fitTodoHint();
   PHONE.addEventListener('change', fitTodoHint);
@@ -243,6 +244,31 @@ function foldTodos() {
   new ResizeObserver(fit).observe(list);
   PHONE.addEventListener('change', fit);
   fit();
+}
+
+// 소셜 로그인을 하러 브라우저에 다녀오는 사이 휴대폰이 앱을 꺼 버리기도 한다 (메모리가 적을 때).
+// 다시 켜졌는데 그 로그인이 끝나 있으면 이어서 연다. 잠겨 있으면 푼 뒤에
+function resumeLogin() {
+  /* global api, clSocial, clLost, clOauthWait, openCloud, cloudActive */
+  let busy = false;
+  const away = () => localStorage.getItem('dm-oauth') && !clSocial && !$('#cloud-dlg').open && !document.body.classList.contains('locked') && !cloudActive();
+  const look = async () => {
+    if (busy || document.body.classList.contains('is-web') || !away()) return;
+    busy = true;
+    try {
+      const r = await api.cloud.oauthResume();
+      if (!r.ok || !r.id) return;
+      const q = await api.cloud.oauthPoll({ id: r.id });
+      if ((q.ok && q.status === 'pending') || clLost(q) || !away()) return; // 아직이면 다음에 돌아왔을 때 다시 본다
+      openCloud();
+      clOauthWait(Promise.resolve(r), q.name || '소셜', true);
+    } finally {
+      busy = false;
+    }
+  };
+  api.settings.get().then(() => setTimeout(look, 300)); // 켜지며 잠글지 정해진 뒤
+  api.onResume(look);
+  new MutationObserver(() => setTimeout(look, 300)).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 }
 
 // 손가락으로는 Ctrl + 클릭을 할 수 없으므로, 편집 중에 [[링크]] · #태그 · 주소를 누르면 "열기" 단추를 띄운다

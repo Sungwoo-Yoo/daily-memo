@@ -583,6 +583,46 @@ const ok = (c, m) => {
     }
     ok(whole, `쓰는 도중에 꺼져도 메모가 온전함: 6번 중 쓰는 도중 ${midway}번, 반쪽 파일이 남은 것 ${broken}번 → ` + rounds.join(' · '));
   }
+
+  step('브라우저로 로그인');
+  // 소셜 로그인 단추를 누르면 앱 밖의 진짜 브라우저에서 열리고, 거기 가 있는 사이 휴대폰이 앱을 꺼 버려도 돌아오면 이어진다
+  {
+    /* global clSocial, closeCloud */
+    const PORT = 18090;
+    const login = require('./fake-login.cjs')(PORT);
+    require('child_process').execFileSync('adb', ['reverse', `tcp:${PORT}`, `tcp:${PORT}`]);
+    const sh = async (c) => (await device.shell(c).catch(() => '')).toString();
+    // 크롬이 처음 켜질 때 묻는 화면을 건너뛴다 (에뮬레이터라 처음이다)
+    await sh('echo "_ --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line');
+    await sh('am set-debug-app --persistent com.android.chrome');
+    const front = async () => (/ResumedActivity[^\n]*?\s([\w.]+)\//.exec(await sh('dumpsys activity activities')) || [])[1] || '?';
+    await pg.evaluate((u) => { document.querySelector('#cl-server').value = u; openCloud(); }, `http://127.0.0.1:${PORT}`);
+    const btn = await pg.waitForSelector('.cl-social-btn.google', { timeout: 15000 }).then(() => true, () => false);
+    await pg.evaluate(() => document.querySelector('.cl-social-btn.google')?.click());
+    for (let i = 0; i < 40 && !login.start; i++) await sleep(1000);
+    const ua = login.start ? login.start.ua : '';
+    const app = await front();
+    ok(btn && app !== 'org.dailymemo.app' && /Chrome\//.test(ua) && !/; wv\)/.test(ua), `소셜 로그인은 앱 밖의 브라우저에서 열림 (${app}, ${(/Chrome\/\d+/.exec(ua) || ['브라우저가 열지 않음'])[0]}, 앱이 물은 횟수 ${login.polls})`);
+    fs.writeFileSync('device-login-1browser.png', await device.screenshot());
+    await sleep(6000);
+    // 메모리가 모자랄 때처럼: 뒤에 있는 앱을 끈다
+    let gone = false;
+    for (let i = 0; i < 5 && !gone; i++) {
+      await sh('am kill org.dailymemo.app');
+      await sleep(1500);
+      gone = !(await sh('pidof org.dailymemo.app')).trim();
+    }
+    login.done = true;
+    await sh('am start -n org.dailymemo.app/.MainActivity');
+    pg = await connect('로그인하고 돌아온 뒤 연결');
+    const back = await pg.waitForFunction(() => typeof clSocial !== 'undefined' && clSocial && clSocial.step === 'new' && document.querySelector('#cloud-dlg').open, null, { timeout: 30000 }).then(() => true, () => false);
+    await sleep(1500);
+    fs.writeFileSync('device-login-2back.png', await device.screenshot());
+    ok(gone && back, `브라우저에 가 있는 사이 앱이 꺼져도 돌아오면 이어짐 (${gone ? '꺼졌음' : '앱이 꺼지지 않음'}, ${await pg.evaluate(() => document.querySelector('#cl-sv-text').textContent)})`);
+    await pg.evaluate(() => closeCloud());
+    ok(await pg.evaluate(() => !localStorage.getItem('dm-oauth') && !document.querySelector('#cloud-dlg').open), '그만두면 남는 것 없음');
+    login.server.close();
+  }
   await device.close();
   // GitHub 주석은 단계마다 10개까지라 한 줄로 모은다
   console.log(`::${fail ? 'error' : 'notice'} title=device ${pass} passed ${fail} failed::` + results.filter((l) => !l.startsWith('…')).join(' / '));

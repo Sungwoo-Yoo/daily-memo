@@ -240,6 +240,27 @@ function pickDevice() {
       lines.push((r5 && seen.length >= 6 && seen.every((x) => /^\d+$/.test(x)) ? '✓ ' : '✗ ') + `쓰는 도중에 꺼져도 메모가 온전함: 6번 중 쓰는 도중 ${midway}번, 반쪽 파일이 남은 것 ${broken}번 → ` + seen.map((x) => (/^\d+$/.test(x) ? `${x % 1000}번째` : x)).join(' · '));
       phase = '3';
     }
+    // 소셜 로그인: 앱 밖의 사파리에서 열리고, 거기 가 있는 사이 앱이 꺼져도 켜면 이어진다
+    if (KIND === 'iphone') {
+      const login = require('./fake-login.cjs')(18082);
+      phase = 'login';
+      try { simctl('terminate', d.udid, BUNDLE); } catch {}
+      await new Promise((r) => setTimeout(r, 2000));
+      await launchUntil('login', '브라우저로 로그인', 60 * 1000);
+      for (let i = 0; i < 60 && !login.start; i++) await new Promise((r) => setTimeout(r, 500));
+      const ua = login.start ? login.start.ua : '';
+      lines.push((/Version\/[\d.]+ .*Safari\//.test(ua) ? '✓ ' : '✗ ') + `소셜 로그인은 앱 밖의 사파리에서 열림 (${(/Version\/[\d.]+/.exec(ua) || [ua || '열리지 않음'])[0]}, 앱이 물은 횟수 ${login.polls})`);
+      await new Promise((r) => setTimeout(r, 4000));
+      try { simctl('io', d.udid, 'screenshot', 'ios-iphone-login1.png'); } catch {}
+      try { simctl('terminate', d.udid, BUNDLE); } catch {}
+      login.done = true;
+      phase = 'login2';
+      await new Promise((r) => setTimeout(r, 1500));
+      const r = await launchUntil('login2', '로그인하고 돌아옴', 90 * 1000);
+      lines.push(...(r ? r.results : ['✗ 로그인하고 돌아온 뒤 보고가 오지 않음']));
+      login.server.close();
+      phase = '3';
+    }
     // 진짜 자판을 띄워 본다 (아이패드는 앱이 스스로 눕힐 수 없어 세로만)
     for (const [key, label, args] of [['kb', '자판', []], ['kbl', '자판 (가로)', ['-dmLandscape', 'YES']]].slice(0, KIND === 'iphone' ? 2 : 1)) {
       phase = key;

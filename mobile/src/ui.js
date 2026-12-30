@@ -52,8 +52,10 @@ function init() {
   const fitTodoHint = () => ($('#todo-input').placeholder = PHONE.matches ? '할 일 추가' : '할 일 추가 (예: 15:00 회의)');
   fitTodoHint();
   PHONE.addEventListener('change', fitTodoHint);
-  const clickHelp = $('.help-click');
-  if (clickHelp) clickHelp.textContent = '쓰는 중에는 링크를 누르면 아래에 "열기"가 나와요.';
+  if (softKeys()) {
+    $('.help-click').textContent = '쓰는 중에는 링크를 누르면 아래에 "열기"가 나와요.';
+    $('.help-mouse').remove();
+  }
 
   // 도움말: 휴대폰에서 빠른 메모를 여는 법
   const tips = $('.help-tips');
@@ -139,6 +141,13 @@ function watchKeyboard() {
     if (r.bottom > w.bottom - 12) wrap.scrollTop += r.bottom - w.bottom + 24;
     else if (r.top < w.top) wrap.scrollTop -= w.top - r.top + 12;
   };
+  // 입력하는 칸을 보이는 자리의 가운데로. 클라우드 창은 아래에 붙어 있는 안내 글 · 단추 줄을 뺀 자리에서
+  const center = (a) => {
+    const dlg = a.closest('dialog');
+    const foot = dlg.querySelector('.cl-foot');
+    dlg.style.scrollPaddingBottom = foot && getComputedStyle(foot).position === 'sticky' ? `${foot.offsetHeight}px` : '';
+    a.scrollIntoView({ block: 'center' });
+  };
   const update = () => {
     if (vv && vv.scale > 1.01) return; // 확대해서 보는 중
     const h = vv ? vv.height : innerHeight;
@@ -169,8 +178,7 @@ function watchKeyboard() {
     if (state !== last && now === 'note') requestAnimationFrame(showCaret);
     if (state !== last && now === 'find') $('#sidebar').scrollTop = 0;
     if (state !== last && now === 'todo') requestAnimationFrame(() => a.scrollIntoView({ block: 'nearest' })); // 고치는 할 일이 목록 끝에 잘리지 않게
-    // 입력하는 칸을 보이는 자리의 가운데로 (자판 위의 "완료" 줄에 가려지지 않게)
-    if (state !== last && inDialog) requestAnimationFrame(() => inDialog.scrollIntoView({ block: 'center' }));
+    if (state !== last && inDialog) requestAnimationFrame(() => center(inDialog)); // 자판 위의 "완료" 줄에도 가려지지 않게
     last = state;
     // 커서가 없는데도 계속 낮으면 자판이 아니라 화면이 작아진 것이다 (화면 나누기): 이제 이 높이가 기준
     clearTimeout(idle);

@@ -337,6 +337,14 @@ const ok = (c, m) => {
     await sleep(1500);
     const lg = await p.evaluate(() => window.__login || {});
     ok(lg.email === 'me@example.com' && lg.password === 'pw123456', '자판을 띄운 채 로그인 단추가 한 번에 눌림');
+    await above('로그인 안내', '#cl-msg', '#cl-go');
+    // 가입은 적을 것이 많아 화면보다 길다: 안내 글과 단추는 늘 자판 위에
+    await p.evaluate(() => { clSetMode('register'); clMsg('시험 안내 글이에요. 자판 위에 보여야 해요.', true); document.querySelector('#cl-ecode').focus(); });
+    await ime(true);
+    await sleep(900);
+    await above('가입 안내', '#cl-msg', '#cl-go');
+    await shot('4signup');
+    await p.evaluate(() => { clMsg(''); clSetMode('login'); });
     await press('#cl-pw');
     await ime(true);
     await device.shell('input keyevent KEYCODE_BACK');

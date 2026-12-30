@@ -132,7 +132,7 @@
       await send('3', { done: true });
     } else if (phase === 'kb' || phase === 'kbl') {
       // 진짜 자판: 켤 때 저절로 올라오지 않고, 로그인 칸 · 단추와 쓰는 줄이 자판 위에 보이고, 단추로 내려간다 (src/ui.js)
-      /* global openCloud, clProv:writable, CLOUD_SERVER, pullTodos, renderTodos, todayStr, typing */
+      /* global openCloud, clProv:writable, clSetMode, clMsg, CLOUD_SERVER, pullTodos, renderTodos, todayStr, typing */
       const $ = (s) => document.querySelector(s);
       const kb = () => document.body.classList.contains('kb');
       const land = phase === 'kbl', name = land ? 'land' : 'port';
@@ -172,6 +172,15 @@
         ok((await up()) && need.every(above), `로그인 ${f}: ` + where(...need));
         await shot('3login' + f.slice(3));
       }
+      // 가입은 적을 것이 많아 화면보다 길다: 안내 글과 단추는 늘 자판 위에
+      clSetMode('register');
+      clMsg('시험 안내 글이에요. 자판 위에 보여야 해요.', true);
+      $('#cl-ecode').focus();
+      await sleep(900);
+      ok(kb() && ['#cl-msg', '#cl-go'].every(above) && box('#cl-ecode').top >= 0, '가입 안내: ' + where('#cl-ecode', '#cl-msg', '#cl-go'));
+      await shot('3signup');
+      clMsg('');
+      clSetMode('login');
       document.activeElement.blur();
       ok(await down(), `자판을 내리면 원래 높이 ${innerHeight}/${H}`);
       $('#cloud-dlg').close();

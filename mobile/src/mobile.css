@@ -41,7 +41,13 @@ body.kb dialog#settings { height: calc(var(--vv-height, 100dvh) - var(--sa-top))
 body.kb #settings-form { height: 100%; }
 /* 로그인 · 가입: 적는 동안은 입력칸만 남기고(소개 글 · 카카오 등은 자판을 내리면 다시 나온다), 단추는 늘 자판 바로 위에 */
 body.kb #cl-auth > .hint:first-child, body.kb #cl-social, body.kb #cl-or { display: none; }
-body.kb #cloud-dlg .dialog-actions { position: sticky; bottom: 0; z-index: 1; margin: 4px -22px -18px; padding: 8px 22px 12px; background: var(--bg-elev); }
+/* 안내 글과 단추는 창 아래에 늘 붙어 있게: 가입은 적을 것이 많아 화면보다 길고, 안내가 밀려 있으면 눌러도 아무 일이 없는 것처럼 보인다 */
+.cl-foot { position: sticky; bottom: 0; z-index: 1; margin: 4px -22px -18px; padding: 8px 22px 18px; background: var(--bg-elev); }
+.cl-foot::before { content: ""; position: absolute; inset: auto 0 100%; height: 14px; background: linear-gradient(transparent, var(--bg-elev)); pointer-events: none; } /* 아래에 글이 더 있으면 흐려지며 가려진다 */
+.cl-foot > .dialog-actions { margin-top: 0; }
+.cl-foot > .cl-msg { margin: 0 0 8px; }
+.cl-foot > .cl-msg:empty { display: none; }
+body.kb .cl-foot { padding-bottom: 12px; }
 /* 아래쪽에 붙어 있던 것도 보이는 자리로 (예전 아이폰 사파리는 자판이 화면을 덮는다) */
 body.kb #toast { top: calc(var(--vv-top, 0px) + var(--vv-height, 100dvh) - 44px); bottom: auto; transform: translate(-50%, calc(-100% + 8px)); }
 body.kb #toast.show { transform: translate(-50%, -100%); }
@@ -50,7 +56,7 @@ body.kb-todo #todo-list { max-height: 34dvh; }
 /* 남는 자리가 서너 줄뿐이면 (눕힌 휴대폰의 큰 자판): 지금 쓰는 것만. 로그인 단추도 칸을 덮지 않게 제자리로 */
 body.kb-low #toolbar, body.kb-low.kb-item .todo-row { display: none; }
 body.kb-low.kb-item #todo-list { margin-top: 0; max-height: calc(var(--vv-height, 100dvh) - 12px); }
-body.kb-low #cloud-dlg .dialog-actions { position: static; }
+body.kb-low .cl-foot { position: static; }
 body.kb-low .lock-box { flex-flow: row wrap; width: 320px; }
 body.kb-low .lock-box > :is(.brand-mark, h2, .hint:not(.err)) { display: none; }
 body.kb-low #lock-pin { flex: 1; min-width: 0; }
@@ -185,6 +191,7 @@ body.is-mobile .todo .x { opacity: 1; }
   #cl-mode { display: flex; width: 100%; }
   #cl-mode button { flex: 1 1 auto; padding: 10px 6px; }
   #cloud-dlg .dialog-actions > .primary-btn { flex: 1; min-height: 46px; font-size: 16px; }
+  .cl-foot { padding-bottom: 12px; box-shadow: 0 var(--sa-bottom) var(--bg-elev); } /* 그림자: 홈 막대 자리로 밀려 올라온 글이 비치지 않게 */
   #range-dlg .dlg-head { flex-wrap: wrap; gap: 4px; }
   #range-dlg .dlg-head h2 { min-width: 0; flex: 1; font-size: 16px; }
   #range-mode { order: 9; width: 100%; }
@@ -193,6 +200,8 @@ body.is-mobile .todo .x { opacity: 1; }
   .split-pane { grid-template-columns: 1fr; height: auto; }
   .split-pane .nav-list { max-height: 30vh; }
   .split-pane .preview-pane { max-height: 40vh; }
+  .split-pane .preview-pane:empty { display: none; }
+  #backlinks { padding-bottom: 14px; }
 }
 
 /* 아주 좁은 휴대폰 (또는 화면을 크게 보기): 날짜 제목이 두 줄이 되어 쓸 자리를 줄이지 않게 */
@@ -222,7 +231,7 @@ body.is-mobile .todo .x { opacity: 1; }
   body.kb-title #toolbar { display: none; }
   body.kb-todo #todo-list { max-height: calc(var(--vv-height, 100dvh) - 62px); padding-right: 52px; }
   body.kb-find .brand { display: none; }
-  body.kb #cloud-dlg .dialog-actions { padding-top: 4px; padding-bottom: 6px; }
+  body.kb .cl-foot { padding-top: 4px; padding-bottom: 6px; }
   body.kb #settings :is(h2, #set-tabs, .dialog-actions) { display: none; }
   body.kb #lock-box :is(.brand-mark, h2) { display: none; }
   body:is(.kb-note, .kb-todo) #status-bar { position: absolute; right: var(--sa-right); bottom: 0; padding: 0; border: 0; }

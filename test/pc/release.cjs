@@ -88,11 +88,14 @@ async function attach(port, ms = 60000) {
   return pg;
 }
 const text = (w) => w.textContent('#editor');
-const add = async (w, t) => {
+const has = (w, re) => until(async () => re.test((await text(w)).replace(/\s/g, ' ')), 15000); // 그 글이 보일 때까지
+// 글을 쓰고 저장될 때까지 기다린다 (저장하지 못하고 있으면 ms 까지만)
+const add = async (w, t, ms = 20000) => {
   await w.click('#editor');
   await w.keyboard.press(END);
   await w.keyboard.type(t);
-  await Z(1500);
+  await Z(700);
+  await until(() => w.evaluate(() => !dirty && !flushing), ms);
 };
 // 새 버전을 찾아 다 받을 때까지
 async function ready(w, want) {
@@ -189,7 +192,7 @@ async function windows(prev, cur, dir, feed) {
   await kill();
   ({ app, w, ver: v } = await open(exe));
   ok(v === cur, `${cur} 이 켜짐`, v);
-  ok(/업데이트 전에 쓴 메모 누르기 직전에 쓴 글/.test((await text(w)).replace(/\s/g, ' ')), '쓰던 메모가 그대로 있음', await text(w));
+  ok(await has(w, /업데이트 전에 쓴 메모 누르기 직전에 쓴 글/), '쓰던 메모가 그대로 있음', await text(w));
   await add(w, ' 업데이트한 뒤에 쓴 글');
   ok(/업데이트한 뒤에 쓴 글/.test(fs.readFileSync(file, 'utf8')) && /저장됨/.test(await w.textContent('#save-state')), '이어서 쓰고 저장됨');
   st = await ready(w, 'latest');
@@ -200,7 +203,7 @@ async function windows(prev, cur, dir, feed) {
   // ---------------------------------------------------------------- 다른 프로그램(백신, 원드라이브)이 메모 파일을 잡고 있을 때
   const lock = spawn('powershell', ['-NoProfile', '-Command', `$f=[IO.File]::Open('${file}','Open','ReadWrite','None'); 'locked'; Start-Sleep 7; $f.Close()`]);
   await new Promise((r) => lock.stdout.once('data', r));
-  await add(w, ' 잠긴 동안 쓴 글');
+  await add(w, ' 잠긴 동안 쓴 글', 1500);
   const during = await w.textContent('#save-state');
   await shot(w, '6-locked');
   await new Promise((r) => lock.once('exit', r));
@@ -237,10 +240,10 @@ async function windows(prev, cur, dir, feed) {
   );
   const back = await attach(9334, 40000);
   desk('8-drive-back');
-  ok(back && /업데이트 전에 쓴 메모/.test(await text(back)), '다시 연결하고 "다시 시도" 를 누르면 앱이 열리고 메모가 보임', [procs(), title()]);
+  ok(back && (await has(back, /업데이트 전에 쓴 메모/)), '다시 연결하고 "다시 시도" 를 누르면 앱이 열리고 메모가 보임', [procs(), title()]);
   await kill();
   ({ app, w } = await open(exe));
-  ok(/업데이트 전에 쓴 메모/.test(await text(w)) && remote() === had, '드라이브의 메모가 그대로 보임', (await text(w)).slice(0, 120));
+  ok((await has(w, /업데이트 전에 쓴 메모/)) && remote() === had, '드라이브의 메모가 그대로 보임', (await text(w)).slice(0, 120));
   await w.evaluate((d) => api.settings.set({ dataDir: d, sync: { enabled: false } }), notes);
   await app.close().catch(() => {});
   await kill();
@@ -257,7 +260,7 @@ async function windows(prev, cur, dir, feed) {
   await Z(4000);
   ok(!procs(), '끈 앱이 저절로 다시 켜지지는 않음', procs());
   ({ app, w, ver: v } = await open(exe));
-  ok(v === cur && /업데이트한 뒤에 쓴 글/.test(await text(w)), '다시 켜면 새 버전이고 메모도 그대로', v);
+  ok(v === cur && (await has(w, /업데이트한 뒤에 쓴 글/)), '다시 켜면 새 버전이고 메모도 그대로', v);
   await app.close().catch(() => {});
   await kill();
 
@@ -321,7 +324,7 @@ async function mac(prev, cur, dir, feed) {
   if (!nowOn) return console.log('     1.2.13 까지는 여기서 암호를 물으며 멈춘다 → 1.2.14 에서 고침');
   const exe = path.join(now, 'Contents/MacOS/Daily Memo');
   ({ app, w, ver: v } = await open(exe));
-  ok(v === cur && /업데이트 전에 쓴 메모/.test(await text(w)), `${cur} 로 바꿔도 메모가 그대로`, [v, await text(w)]);
+  ok(v === cur && (await has(w, /업데이트 전에 쓴 메모/)), `${cur} 로 바꿔도 메모가 그대로`, [v, await text(w)]);
   await add(w, ' 바꾼 뒤에 쓴 글');
   ok(/저장됨/.test(await w.textContent('#save-state')), '이어서 쓰고 저장됨');
   const st = await ready(w, 'latest');

@@ -337,7 +337,9 @@ const ok = (c, m) => {
     await sleep(1500);
     const lg = await p.evaluate(() => window.__login || {});
     ok(lg.email === 'me@example.com' && lg.password === 'pw123456', '자판을 띄운 채 로그인 단추가 한 번에 눌림');
-    await above('로그인 안내', '#cl-msg', '#cl-go');
+    // 단추를 누르면 안드로이드는 자판을 내리기도 한다 → 그때는 화면 안에 보이는지
+    const lg2 = await boxes('#cl-msg', '#cl-go'), lgEnd = (await kbTop()) > 0 ? await kbTop() : await p.evaluate(() => innerHeight);
+    ok(lg2.every((r) => r.h > 0 && r.t >= -1 && r.b <= lgEnd + 1), '로그인 안내: ' + lg2.map((r) => `${r.s} ${r.t}~${r.b}`).join(', ') + ` · 보이는 끝 ${lgEnd}`);
     // 가입은 적을 것이 많아 화면보다 길다: 안내 글과 단추는 늘 자판 위에
     await p.evaluate(() => { clSetMode('register'); clMsg('시험 안내 글이에요. 자판 위에 보여야 해요.', true); document.querySelector('#cl-ecode').focus(); });
     await ime(true);

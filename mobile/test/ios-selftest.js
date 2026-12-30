@@ -136,7 +136,14 @@
       const $ = (s) => document.querySelector(s);
       const kb = () => document.body.classList.contains('kb');
       const land = phase === 'kbl', name = land ? 'land' : 'port';
-      const shot = (n) => fetch(HOST + '/shot', { method: 'POST', body: `${name}-${n}` }).catch(() => {});
+      // 화면이 실제로 그려진 뒤에 찍는다 (느린 가상 맥에서는 배치가 끝나도 화면은 늦게 바뀐다)
+      const drawn = () => Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), sleep(8000)]);
+      const shot = async (n) => {
+        const t = Date.now();
+        await drawn();
+        if (Date.now() - t > 400) step(`화면이 ${Date.now() - t}ms 늦게 그려짐 (${n})`);
+        await fetch(HOST + '/shot', { method: 'POST', body: `${name}-${n}` }).catch(() => {});
+      };
       // 기기가 알려 주는 자판 높이. 아이패드는 자판이 웹 화면을 덮는 높이를 주어서, 웹 화면이 자판 위에서 끝나면 0 이다
       let kh = 0, shown = false;
       window.addEventListener('keyboardDidShow', (e) => { kh = e.keyboardHeight; shown = true; });

@@ -24,6 +24,9 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<!-- 표준 암호화만 쓰고 프랑스에는 내지 않으므로 애플에 낼 암호화 서류가 없다. 프랑스에 내려면 먼저 ANSSI 에 신고하고 이 값을 다시 볼 것 -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

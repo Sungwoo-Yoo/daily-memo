@@ -375,6 +375,29 @@ const ok = (c, m) => {
     await device.shell('input keyevent KEYCODE_BACK');
     ok((await ime(false)) && (await kb()) === '' && /dailymemo/.test((await sh('dumpsys activity activities')).split('\n').find((l) => /ResumedActivity/.test(l)) || ''), '뒤로 가기로도 내려가고 앱은 그대로');
 
+    // 마크다운 메모: 휴대폰에는 편집 · 보기만, 사진은 보기에서
+    const { mdOpen, mdLook, mdLine, mdClose, mdGood } = require('./md-views.cjs');
+    const mdCheck = async (label) => {
+      const views = await p.evaluate(mdOpen), looks = [];
+      for (const v of ['edit', 'split', 'preview']) {
+        looks.push(await p.evaluate(mdLook, v));
+        if (label === '세로') await shot('5md-' + v);
+      }
+      ok(mdGood(true, views, looks), `마크다운 ${label} (${views}): ` + JSON.stringify(looks));
+      // 쓰는 칸의 아래쪽을 누르면 자판이 올라온 뒤에도 그 줄이 보인다
+      await p.evaluate(() => document.querySelector('#md-view [data-v="edit"]').click());
+      await sleep(500);
+      const [box] = await boxes('#md-src');
+      await press('#md-src', 0, Math.round(box.h / 2) - 20);
+      const up = await ime(true), at = await p.evaluate(mdLine);
+      ok(up && at.top >= at.from - 2 && at.bottom <= at.to + 2 && at.to <= (await kbTop()) + 1, `마크다운 ${label}: 누른 줄이 자판 위에 보임 ` + JSON.stringify(at));
+      if (label === '세로') await shot('5md-keys');
+      await p.evaluate(() => document.activeElement.blur());
+      await ime(false);
+      await p.evaluate(mdClose);
+    };
+    await mdCheck('세로');
+
     // 눕힌 화면
     await p.evaluate(() => document.activeElement.blur());
     await device.shell('settings put system accelerometer_rotation 0');
@@ -385,6 +408,7 @@ const ok = (c, m) => {
     const L = await p.evaluate(() => ({ w: innerWidth, h: innerHeight, over: document.documentElement.scrollWidth - innerWidth, ed: document.querySelector('#editor-wrap').getBoundingClientRect().height }));
     ok(L.w > L.h && L.over <= 0 && L.ed > L.h * 0.35, `눕힌 화면: 메모 자리 ${Math.round(L.ed)}/${L.h} (폭 ${L.w})`);
     await shot('6land');
+    await mdCheck('눕힘');
     ok(await write(), '눕힌 화면에서 쓰기 ' + (await kb()));
     // 진짜 자판은 눕히면 화면을 거의 다 덮는다 → 그때는 서식 줄을 접는다 (ui.js 의 kb-low)
     const low = (await kbTop()) < 150;

@@ -193,6 +193,26 @@
       $('#btn-kb-hide').click();
       ok(await down(), `단추로 자판 내리기 ${innerHeight}/${H}`);
 
+      /* global mdOpen, mdLook, mdLine, mdClose, mdGood */
+      step('마크다운');
+      const views = await mdOpen(), looks = [];
+      for (const v of ['edit', 'split', 'preview']) {
+        looks.push(await mdLook(v));
+        await shot('6md-' + v);
+      }
+      ok(mdGood(Math.min(screen.width, screen.height) <= 500, views, looks), `마크다운 (${views}): ` + JSON.stringify(looks));
+      $('#md-view [data-v="edit"]').click();
+      await sleep(500);
+      const src = $('#md-src');
+      src.focus();
+      src.setSelectionRange(src.value.length, src.value.length);
+      const opened = await up(), at = mdLine();
+      ok(opened && at.top >= at.from - 2 && at.bottom <= Math.min(at.to, kt()) + 2, '마크다운 끝에 쓸 때 그 줄이 보임 ' + JSON.stringify(at));
+      await shot('6md-keys');
+      $('#btn-kb-hide').click();
+      await down();
+      await mdClose();
+
       // 휴대폰은 밝고 앱만 어둡게: 상태 표시줄 글자와 자판도 어두운 바탕에 맞게
       step('밝기');
       const pick = async (t) => { for (let i = 0; i < 3 && (await window.api.settings.get()).theme !== t; i++) { $('#btn-theme').click(); await sleep(500); } };

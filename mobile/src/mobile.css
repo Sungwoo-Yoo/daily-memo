@@ -157,8 +157,12 @@ body.is-mobile .todo .x { opacity: 1; }
 
   #editor-wrap { padding: 12px 14px 0; }
   #editor { padding-bottom: 30vh; box-sizing: border-box; }
-  #md-wrap[data-view="split"] { grid-template-columns: 1fr; grid-auto-rows: minmax(40vh, auto); }
-  #md-wrap[data-view="split"] #md-src { border-right: 0; border-bottom: 1px solid var(--line); }
+  /* 마크다운: 휴대폰에는 두 칸을 나란히 둘 자리가 없다 → 편집 · 보기만 ("나란히" 로 정해져 있으면 편집으로 보인다) */
+  #md-wrap[data-view="split"] { grid-template-columns: 1fr; }
+  #md-wrap[data-view="split"] #md-preview, #md-view [data-v="split"] { display: none; }
+  #md-view:has([data-v="split"].on) [data-v="edit"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  #md-wrap[data-view] #md-src { min-height: 0; border: 0; } /* 메모 자리보다 길면 마지막 줄이 아래에 잘린다 */
+  #md-wrap[data-view] #md-preview { padding-bottom: 24px; }
 
   #status-bar { padding-left: 12px; padding-right: 12px; }
 

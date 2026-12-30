@@ -85,8 +85,6 @@ function init() {
       App.minimizeApp();
     });
   }
-
-  // 마크다운 '나란히 보기'는 좁은 화면에서 위아래로 (styles: mobile.css)
 }
 
 // 화면 자판이 올라오면 앱을 "보이는 영역" 에 맞춘다.
@@ -110,13 +108,33 @@ function watchKeyboard() {
     if (a.matches('.title-input')) return 'title';
     return a.closest('#editor-wrap') ? 'note' : '';
   };
+  // 마크다운 칸(textarea)은 커서가 어디 있는지 알려 주지 않는다 → 같은 모양의 글을 안 보이게 깔아 잰다
+  const mdCaret = (t) => {
+    const cs = getComputedStyle(t);
+    const m = document.createElement('div');
+    for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'tabSize', 'padding', 'wordBreak', 'overflowWrap']) m.style[k] = cs[k];
+    Object.assign(m.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'pre-wrap', boxSizing: 'border-box', width: `${t.clientWidth}px` });
+    m.textContent = t.value.slice(0, t.selectionEnd) + '\u200b';
+    document.body.append(m);
+    const bottom = m.offsetHeight;
+    m.remove();
+    const top = bottom - parseFloat(cs.lineHeight);
+    if (bottom > t.scrollTop + t.clientHeight - 12) t.scrollTop = bottom - t.clientHeight + 24;
+    else if (top < t.scrollTop) t.scrollTop = top - 12;
+    const y = t.getBoundingClientRect().top - t.scrollTop;
+    return { top: y + top, bottom: y + bottom };
+  };
   const showCaret = () => {
     const wrap = $('#editor-wrap');
-    const s = getSelection();
-    if (!s.rangeCount || !$('#editor').contains(s.anchorNode)) return;
-    const range = s.getRangeAt(0);
-    let r = range.getBoundingClientRect();
-    if (!r.height) r = (s.anchorNode.nodeType === 1 ? s.anchorNode.childNodes[s.anchorOffset] || s.anchorNode : s.anchorNode.parentElement).getBoundingClientRect?.() || r;
+    const a = document.activeElement;
+    let r;
+    if (a && a.id === 'md-src') r = mdCaret(a);
+    else {
+      const s = getSelection();
+      if (!s.rangeCount || !$('#editor').contains(s.anchorNode)) return;
+      r = s.getRangeAt(0).getBoundingClientRect();
+      if (!r.height) r = (s.anchorNode.nodeType === 1 ? s.anchorNode.childNodes[s.anchorOffset] || s.anchorNode : s.anchorNode.parentElement).getBoundingClientRect?.() || r;
+    }
     const w = wrap.getBoundingClientRect();
     if (r.bottom > w.bottom - 12) wrap.scrollTop += r.bottom - w.bottom + 24;
     else if (r.top < w.top) wrap.scrollTop -= w.top - r.top + 12;
@@ -273,7 +291,7 @@ function resumeLogin() {
 
 // 손가락으로는 Ctrl + 클릭을 할 수 없으므로, 편집 중에 [[링크]] · #태그 · 주소를 누르면 "열기" 단추를 띄운다
 function bindTapRefs() {
-  /* global refAt, followRef, toast */
+  /* global refAt, followRef, toast, hintPhoto */
   const offer = (ref) => {
     if (!ref) return;
     toast(ref.link || '#' + ref.tag, {
@@ -299,7 +317,9 @@ function bindTapRefs() {
     if (pos !== end) return;
     const ls = v.lastIndexOf('\n', pos - 1) + 1;
     const le = v.indexOf('\n', pos);
-    offer(refAt(v.slice(ls, le < 0 ? v.length : le), pos - ls));
+    const line = v.slice(ls, le < 0 ? v.length : le);
+    for (const m of line.matchAll(/!\[[^\]]*\]\([^)]*\)/g)) if (pos - ls >= m.index && pos - ls <= m.index + m[0].length) return hintPhoto(); // 사진
+    offer(refAt(line, pos - ls));
   });
 }
 

@@ -77,7 +77,7 @@ if (!WEB) {
 }
 // CI 의 iOS 시뮬레이터 시험용 묶음에만 (test/ios-selftest.js)
 if (process.env.DM_SELFTEST) {
-  fs.copyFileSync(path.join(here, 'test', 'ios-selftest.js'), path.join(OUT, 'selftest.js'));
+  fs.writeFileSync(path.join(OUT, 'selftest.js'), ['md-views.cjs', 'ios-selftest.js'].map((f) => fs.readFileSync(path.join(here, 'test', f), 'utf8')).join('\n'));
   html = html.replace('</body>', '<script src="selftest.js"></script>\n</body>');
   if (!html.includes('selftest.js')) throw new Error('index.html 에 </body> 가 없어요');
 }

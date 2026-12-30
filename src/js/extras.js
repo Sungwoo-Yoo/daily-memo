@@ -1,7 +1,7 @@
 'use strict';
 /* global readOnlyStop, api, Recur, settings, current, todos, saveTodos, renderTodos, viewDate, dailyDates, noteDate, subNotes, dayLabel, pinned, flush,
    openDaily, openPinned, renderPinned, mdToRich, renderMd, sanitize, el, $, $$, toast, isImeKey, uid, parseYmd,
-   addDays, todayStr, WEEK, noteTitle, editor, mdSrc, focusEditor, todosFor, imeResume */
+   addDays, todayStr, WEEK, noteTitle, editor, mdSrc, focusOnOpen, todosFor, imeResume, softKeys */
 /* exported openRecur, skipRecur, templateFor, renderTags, scheduleRefs, tagSearch, decorateRefs,
    bindRefs, renderBacklinks, openRange, renderExtraSettings, readExtraSettings, bindExtraSettings,
    applyLockSettings, initLock, lockNow, initUpdate */
@@ -33,7 +33,7 @@ async function openRecur() {
   setRecurDays([parseYmd(viewDate()).getDay()]);
   recurFreqChanged();
   $('#recur-dlg').showModal();
-  $('#recur-text').focus();
+  if (!softKeys()) $('#recur-text').focus();
 }
 
 function setRecurDays(days) {
@@ -679,7 +679,7 @@ async function tryUnlock() {
     document.body.classList.remove('locked');
     $('#lock-screen').hidden = true;
     $('#lock-pin').value = '';
-    if (!clResumeCode()) focusEditor();
+    if (!clResumeCode()) focusOnOpen();
   } else {
     $('#lock-pin').value = '';
     $('#lock-msg').textContent = r.wait ? `너무 많이 틀렸어요. ${r.wait}초 뒤에 다시 해주세요` : 'PIN 이 맞지 않아요';

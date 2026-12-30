@@ -148,9 +148,15 @@ function isEditorBlank() {
 }
 
 function focusEditor() {
+  if (softKeys() && !typing()) return; // 내려가 있는 자판을 올리지 않는다
   if (isMd()) {
     if (settings.mdView !== 'preview') mdSrc.focus();
   } else editor.focus();
+}
+
+// 켤 때 · 잠금을 풀 때: 바로 쓸 수 있게 커서를 둔다
+function focusOnOpen() {
+  if (!softKeys()) focusEditor();
 }
 
 let previewTimer;
@@ -2254,5 +2260,5 @@ function shiftMonth(n) {
   if (back && back.kind === 'pinned' && pinned.some((p) => p.id === back.id)) await openPinned(back.id);
   else await openDaily(back && back.kind === 'daily' ? back.date : todayStr());
   if (imeResume) restoreImeResume();
-  else if (!document.body.classList.contains('locked')) focusEditor();
+  else if (!document.body.classList.contains('locked')) focusOnOpen();
 })();

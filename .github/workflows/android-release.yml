@@ -14,6 +14,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # 웹에서 발행하면 이 릴리스가 "Latest" 가 된다 → 빌드하는 동안에도 데스크톱 자동 업데이트가 헤매지 않게 바로 되돌린다
+      - name: Keep desktop release as Latest (start)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/latest.sh
       - name: Check secrets
         env:
           B64: ${{ secrets.DM_KEYSTORE_B64 }}
@@ -91,8 +96,4 @@ jobs:
       - name: Keep desktop release as Latest
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          T=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" --jq '[.[] | select(.draft|not) | select(.prerelease|not) | select(.tag_name|startswith("v"))][0].tag_name')
-          echo "desktop latest: $T"
-          [ -n "$T" ] && gh release edit "$T" --latest
-          gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name
+        run: bash .github/latest.sh

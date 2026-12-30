@@ -1,4 +1,4 @@
-const { start, ok, Z, T, Y, run, fs, path, END, CMD } = require('./h.cjs');
+const { start, ok, Z, until, T, Y, run, fs, path, END, CMD } = require('./h.cjs');
 run(async () => {
   const { app, w, notes } = await start();
   const f = (e) => path.join(notes, `daily/${Y()}.${e}`);
@@ -98,7 +98,7 @@ run(async () => {
   await w.setInputFiles('#img-file', pf);
   await Z(150);
   await w.evaluate((d) => openDaily(d), Y(-1));
-  await Z(2200);
+  await until(async () => /다른 메모/.test(await w.textContent('#toast')));
   ok(
     !(await w.evaluate(() => document.querySelector('#editor').innerHTML)).includes('img') && /다른 메모/.test(await w.textContent('#toast')),
     '이미지 줄이는 사이 다른 날로 옮기면 넣지 않음',

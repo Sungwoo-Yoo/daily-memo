@@ -1,5 +1,5 @@
 'use strict';
-/* global compressImage, api, $, $$, ymd, parseYmd, addDays, todayStr, uid, dayId, dayOfId, popMenu, el, toast, sanitize, isImeKey, typing, escapeHtml, WEEK,
+/* global compressImage, api, $, $$, ymd, parseYmd, addDays, todayStr, uid, dayId, dayOfId, popMenu, el, toast, sanitize, isImeKey, typing, MAC_KEYS, modKey, escapeHtml, WEEK,
    relLabel, fmtTime, whyText, renderMd, htmlToMd, mdToRich, toggleMdTask */
 
 // =====================================================================
@@ -993,7 +993,7 @@ function onMdKeydown(e) {
     if (s === end && !e.shiftKey) return mdReplace(s, s, '  ', s + 2);
     mdLines((ls) => ls.map((l) => (e.shiftKey ? l.replace(/^ {1,2}/, '') : '  ' + l)));
   }
-  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+  if (modKey(e) && !e.shiftKey && !e.altKey) {
     if (e.code === 'KeyB') { e.preventDefault(); mdCmd('bold'); }
     if (e.code === 'KeyI') { e.preventDefault(); mdCmd('italic'); }
     if (e.code === 'KeyU') { e.preventDefault(); mdCmd('underline'); }
@@ -2151,7 +2151,7 @@ function bindEvents() {
   // ----- 단축키: e.key 는 한글 자판일 때 'ㅇ','ㄴ' 등이 될 수 있어 물리 키(e.code)로 판별
   document.addEventListener('keydown', (e) => {
     if (isImeKey(e)) return;
-    const mod = e.ctrlKey || e.metaKey;
+    const mod = modKey(e);
     // 화면 확대/축소 단축키는 쓰지 않는다
     if (mod && !e.altKey && ['Equal', 'Minus', 'Digit0', 'NumpadAdd', 'NumpadSubtract', 'Numpad0'].includes(e.code)) {
       e.preventDefault();
@@ -2229,7 +2229,6 @@ async function newDay() {
 }
 
 // 맥 · 아이패드 자판이면 도움말과 단추 설명의 단축키를 거기에 맞춘다
-const MAC_KEYS = api.platform === 'darwin' || /Mac|iPhone|iPad/.test(navigator.platform);
 if (MAC_KEYS) {
   for (const k of $$('#help-dlg [data-mod]')) k.textContent = '⌘';
   for (const k of $$('#help-dlg [data-mac]')) k.textContent = k.dataset.mac;

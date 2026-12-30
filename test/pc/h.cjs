@@ -23,6 +23,11 @@ const ok = (c, m, x) => {
   console.log(c ? '  ✓' : '  ✗', m, c || x === undefined ? '' : JSON.stringify(x).slice(0, 700));
 };
 const Z = (ms) => new Promise((r) => setTimeout(r, ms));
+// 느린 컴퓨터도 있으니 될 때까지 기다린다 (끝내 안 되면 마지막 값)
+const until = async (f, ms = 15000) => {
+  for (const t = Date.now(); Date.now() - t < ms; await Z(150)) if (await Promise.resolve(f()).catch(() => false)) return true;
+  return false;
+};
 const T = (p) => fs.mkdtempSync(path.join(TMP, 'dm-' + p));
 
 // 앱을 켠다. home 을 주면 그 설정 · 메모로 이어서 켠다
@@ -76,4 +81,4 @@ const run = (f, limit = 3) => {
       end();
     });
 };
-module.exports = { start, ok, Z, T, Y, run, fs, path, APP, MAC, END, CMD, WORD, NO_IME_CHECK };
+module.exports = { start, ok, Z, until, T, Y, run, fs, path, APP, MAC, END, CMD, WORD, NO_IME_CHECK };

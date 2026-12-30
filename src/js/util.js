@@ -1,5 +1,5 @@
 'use strict';
-/* exported $, $$, pad, ymd, parseYmd, addDays, todayStr, uid, dayId, dayOfId, el, icon, toast, softKeys, typing, popMenu, ask, sanitize, isImeKey, escapeHtml, WEEK, relLabel, fmtTime, toView, fromView, whyText */
+/* exported $, $$, pad, ymd, parseYmd, addDays, todayStr, uid, dayId, dayOfId, el, icon, toast, softKeys, typing, MAC_KEYS, modKey, popMenu, ask, sanitize, isImeKey, escapeHtml, WEEK, relLabel, fmtTime, toView, fromView, whyText */
 
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 const $ = (s, root = document) => root.querySelector(s);
@@ -42,6 +42,11 @@ function whyText(e) {
 //  - macOS 크롬 계열은 조합 확정 Enter 와 실제 Enter 를 따로 보내고, 첫 번째에 isComposing=true
 //  - Windows 는 조합 중 keyCode 229 로 보낸다
 const isImeKey = (e) => e.isComposing || e.keyCode === 229;
+
+// 맥 · 아이패드 자판인지. 여기서는 단축키에 ⌘ 만 쓴다
+// (맥의 ⌃F ⌃B ⌃D 는 커서를 옮기고 지우는 키라서, 검색 · 굵게 · 오늘로 바꿔 버리면 안 된다)
+const MAC_KEYS = window.api.platform === 'darwin' || /Mac|iPhone|iPad/.test(navigator.platform);
+const modKey = (e) => e.metaKey || (e.ctrlKey && !MAC_KEYS);
 
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);

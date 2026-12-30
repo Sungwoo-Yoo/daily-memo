@@ -1,4 +1,4 @@
-const { start, ok, Z, T, Y, run, fs, path } = require('./h.cjs');
+const { start, ok, Z, until, T, Y, run, fs, path } = require('./h.cjs');
 run(async () => {
   let { app, w, home, notes } = await start();
   const todos = () => JSON.parse(fs.readFileSync(notes + '/todos.json')).filter((t) => !t.deleted);
@@ -136,12 +136,16 @@ run(async () => {
       .find((x) => /index\.html/.test(x.webContents.getURL()))
       .webContents.forcefullyCrashRenderer(),
   );
-  await Z(3500);
-  const alive = await app.evaluate(async ({ BrowserWindow }) => {
-    const x = BrowserWindow.getAllWindows().find((x) => /index\.html/.test(x.webContents.getURL()));
-    return x.webContents.isCrashed() ? 'crashed' : x.webContents.executeJavaScript("document.querySelector('#note-title').textContent");
+  let alive = '';
+  const t0 = Date.now();
+  await until(async () => {
+    alive = await app.evaluate(async ({ BrowserWindow }) => {
+      const x = BrowserWindow.getAllWindows().find((x) => /index\.html/.test(x.webContents.getURL()));
+      return x.webContents.isCrashed() ? 'crashed' : x.webContents.executeJavaScript("document.querySelector('#note-title').textContent");
+    });
+    return /월/.test(alive);
   });
-  ok(/월/.test(alive), '화면이 죽으면 다시 불러옴', alive);
+  ok(/월/.test(alive), `화면이 죽으면 다시 불러옴 (${((Date.now() - t0) / 1000).toFixed(1)}초)`, alive);
   await app.close();
   ({ app, w, notes } = await start(home));
   ok((await w.evaluate(() => api.settings.get())).theme === 'dark', '다시 켜도 설정 유지');

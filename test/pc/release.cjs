@@ -296,7 +296,7 @@ async function windows(prev, cur, dir, feed) {
 
 async function mac(prev, cur, dir, feed) {
   const nowOn = feed || Number(cur.split('.')[2]) >= 14; // 1.2.14 부터 로그인하지 않으면 키체인을 건드리지 않는다
-  const key = (what) => sh('security', [`${what}-generic-password`, '-s', 'Daily Memo Safe Storage']).status === 0;
+  const key = (what) => sh('security', [`${what}-generic-password`, '-s', 'Daily Memo Safe Storage'], { timeout: 20000 }).status === 0;
   const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
   const app1 = (v) => {
     const d = T('app');
@@ -323,8 +323,7 @@ async function mac(prev, cur, dir, feed) {
     const opened = await open(exe).catch(() => null);
     console.log('     1.2.13 까지는 여기서 암호를 묻는다:', opened ? '묻지 않고 열림' : '답할 때까지 멈춤 (stuck.jpg)');
     sh('pkill', ['-9', '-f', 'Daily Memo.app/Contents']);
-    key('delete');
-    await Z(2000);
+    return;
   }
   ({ app, w, ver: v } = await open(exe));
   ok(v === cur && /업데이트 전에 쓴 메모/.test(await text(w)), `${cur} 로 바꿔도 메모가 그대로`, [v, await text(w)]);

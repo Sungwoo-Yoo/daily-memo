@@ -27,16 +27,15 @@ const fmtTime = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 // 저장하지 못한 까닭을 알아볼 수 있는 말로. 윈도우에서는 백신이나 원드라이브가 파일을 잠깐 잡고 있을 때가 있다
 const WHY = {
   EBUSY: '다른 프로그램이 파일을 쓰고 있어요',
-  EPERM: '파일을 쓸 수 없어요. 다른 프로그램이 쓰고 있거나 권한이 없어요',
-  EACCES: '파일을 쓸 수 없어요. 다른 프로그램이 쓰고 있거나 권한이 없어요',
+  EPERM: '권한이 없거나 다른 프로그램이 쓰고 있어요',
+  EACCES: '권한이 없거나 다른 프로그램이 쓰고 있어요',
   EROFS: '읽기만 할 수 있는 폴더예요',
   ENOSPC: '남은 저장 공간이 없어요',
   ENOENT: '저장 폴더를 찾을 수 없어요',
 };
 function whyText(e) {
   const m = String((e && e.message) || e).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '');
-  const code = /^(E[A-Z]+)\b/.exec(m);
-  return (code && WHY[code[1]]) || m;
+  return m.replace(/(^| - )(E[A-Z]+): [\s\S]*$/, (all, pre, code) => (WHY[code] ? pre + WHY[code] : all)); // "동기화 실패: 파일 - EBUSY: …" 도
 }
 
 // 한글 등 IME 조합 중인 키 입력인지 (조합 중 Enter 는 글자 확정용이므로 무시해야 한다)

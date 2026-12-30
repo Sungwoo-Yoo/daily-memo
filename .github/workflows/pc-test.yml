@@ -53,6 +53,7 @@ jobs:
         env: *pw
       # 발행한 것보다 높은 번호로 만든다
       - run: npx electron-builder --win nsis portable --publish never -c.extraMetadata.version=99.0.0
+        shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
       - run: node test/pc/release.cjs dist

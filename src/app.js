@@ -1397,7 +1397,7 @@ function renderSync() {
     title = `${name} · 올림 ${s.pushed} · 받음 ${s.pulled} · 삭제 ${s.deleted}${s.conflicts ? ' · 충돌 ' + s.conflicts : ''}\n클릭해서 지금 동기화`;
   } else if (s.state === 'error') {
     text = '동기화 오류';
-    title = s.error || '알 수 없는 오류';
+    title = s.error ? whyText(s.error) : '알 수 없는 오류';
   } else if (settings.sync.enabled) {
     text = name;
     title = '클릭해서 지금 동기화';

@@ -631,6 +631,8 @@ body.locked #app { visibility: hidden; }
 .cl-fields input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .cl-agree { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; font-size: 12px; line-height: 1.6; color: var(--ink-2); }
 .cl-agree input { margin-top: 3px; }
+.cl-agree a, .cl-legal a { color: inherit; text-underline-offset: 2px; }
+.cl-agree a:hover, .cl-legal a:hover { color: var(--accent); }
 .cl-code-box { font: 600 19px/1.4 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .04em; text-align: center; padding: 14px; margin: 10px 0;
   border: 1px dashed var(--accent); border-radius: 10px; background: var(--bg-soft, var(--bg)); user-select: all; word-break: break-all; }
 .cl-msg { min-height: 18px; margin: 10px 0 0; font-size: 12px; color: var(--ink-2); white-space: pre-line; }
@@ -653,6 +655,7 @@ body.locked #app { visibility: hidden; }
 .cl-dev { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
 .cl-dev small { color: var(--ink-3); }
 .row.wrap { flex-wrap: wrap; gap: 6px; }
+body.platform-ios .no-ios { display: none; }
 .cl-badge { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); vertical-align: 2px; margin-left: 4px; }
 .cloud-summary { font-size: 13px; color: var(--ink-2); }
 .cloud-summary b { color: var(--ink); }

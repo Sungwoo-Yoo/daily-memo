@@ -12,6 +12,18 @@
 // =====================================================================
 let rules = [];
 
+// 반복 규칙은 언제나 지금 저장된 목록에 대고 고친다 (창을 열어 둔 사이 다른 기기에서 바뀌었을 수 있다). 차례대로 처리한다
+let rulesChain = Promise.resolve();
+function changeRules(fn) {
+  const job = rulesChain.then(async () => {
+    const next = fn(await api.recurring.get());
+    if (next) await api.recurring.set((rules = next));
+    return true;
+  }).catch((e) => toast('반복 할 일을 저장하지 못했어요: ' + e.message));
+  rulesChain = job;
+  return job;
+}
+
 async function openRecur() {
   rules = await api.recurring.get();
   renderRecur();
@@ -76,8 +88,7 @@ async function addRule() {
     skip: [],
     created: Date.now(),
   };
-  rules.push(rule);
-  await api.recurring.set(rules);
+  if (!(await changeRules((list) => [...list, rule]))) return;
   await pullTodos(api.todos.ensure(viewDate()));
   renderTodos();
   renderRecur();
@@ -89,8 +100,7 @@ async function addRule() {
 
 async function deleteRule(id) {
   if (readOnlyStop()) return;
-  rules = rules.filter((r) => r.id !== id);
-  await api.recurring.set(rules);
+  if (!(await changeRules((list) => list.filter((r) => r.id !== id)))) return;
   // 앞으로 남은 (안 끝낸) 것만 지우고 지난 기록은 둔다
   const today = todayStr();
   // eslint-disable-next-line no-global-assign
@@ -99,11 +109,9 @@ async function deleteRule(id) {
   renderRecur();
 }
 
-// 반복으로 생긴 하루치를 지우면 그 날은 다시 생기지 않게 (on=false: 실행 취소). 차례대로 처리한다
-let skipChain = Promise.resolve();
+// 반복으로 생긴 하루치를 지우면 그 날은 다시 생기지 않게 (on=false: 실행 취소)
 function skipRecur(items, on) {
-  skipChain = skipChain.then(async () => {
-    const list = await api.recurring.get();
+  return changeRules((list) => {
     let changed = false;
     for (const t of items) {
       const r = list.find((x) => x.id === t.ruleId);
@@ -114,9 +122,8 @@ function skipRecur(items, on) {
       r.skip = [...skip].sort().slice(-400);
       changed = true;
     }
-    if (changed) await api.recurring.set(list);
-  }).catch((e) => toast('반복 할 일을 저장하지 못했어요: ' + e.message));
-  return skipChain;
+    return changed && list;
+  });
 }
 
 function bindRecur() {
@@ -672,7 +679,7 @@ async function tryUnlock() {
     document.body.classList.remove('locked');
     $('#lock-screen').hidden = true;
     $('#lock-pin').value = '';
-    focusEditor();
+    if (!clResumeCode()) focusEditor();
   } else {
     $('#lock-pin').value = '';
     $('#lock-msg').textContent = r.wait ? `너무 많이 틀렸어요. ${r.wait}초 뒤에 다시 해주세요` : 'PIN 이 맞지 않아요';
@@ -724,7 +731,7 @@ function showUpdateStatus(st) {
     ready: st.admin
       ? `새 버전 ${st.version} 준비됨 — 위쪽 알림의 "다시 시작해서 업데이트" 를 누르면 설치돼요`
       : `새 버전 ${st.version} 준비됨 — 다시 시작하면 설치돼요`,
-    error: `확인 실패: ${st.error || ''}`,
+    error: `확인하지 못했어요. ${st.error || ''}`,
   }[st.state];
   if (out && msg) out.textContent = msg;
   const bar = $('#update-bar');
@@ -752,7 +759,7 @@ function showUpdateStatus(st) {
       btn.dataset.action = st.state;
     }
     bar.hidden = false;
-  }
+  } else if (st.state === 'error' && $('#update-go').hidden) bar.hidden = true; // 받다가 끊겼다. 나중에 저절로 다시 받는다
 }
 
 // 리눅스에서 시스템 비밀번호 창(polkit 인증 에이전트)이 없을 때: 앱이 직접 sudo 비밀번호를 받는다 (저장 안 함)

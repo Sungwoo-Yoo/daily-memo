@@ -20,6 +20,8 @@ const CL_STATE = {
 
 // 웹은 구독이 끝나면 보기만 한다. 앱은 기기에 파일로 저장하므로 계속 쓸 수 있다
 const isWeb = () => api.platform === 'web';
+// 애플 규칙: 아이폰 앱에는 구독 단추 · 요금 · 결제 페이지로 가는 길을 둘 수 없다 (구독은 컴퓨터 · 웹 · 안드로이드에서)
+const canPay = () => !!(clBilling && clBilling.enabled) && api.platform !== 'ios';
 const webExpired = () => isWeb() && cloudActive()
   && (cloudState.state === 'readonly' || (cloudState.state !== 'online' && !!cloudState.user && !cloudState.user.active)); // 만료된 채 연결이 끊긴 때도
 
@@ -104,6 +106,8 @@ function clShow(view) {
 
 // 기본 서버 (직접 운영하는 서버를 쓰려면 "직접 운영하는 서버 쓰기")
 const CLOUD_SERVER = 'https://dailymemo.org';
+// 이용약관 · 개인정보 처리방침은 기본 서버의 것이다
+const clNeedTerms = () => $('#cl-server').value.trim().replace(/\/+$/, '') === CLOUD_SERVER;
 function clShowServer(on) {
   $('#cl-server-row').hidden = !on;
   $('#cl-server-toggle').textContent = on ? '기본 서버(dailymemo.org) 쓰기' : '직접 운영하는 서버 쓰기';
@@ -116,6 +120,7 @@ function clSetMode(m) {
   $('#cl-code-row').hidden = m !== 'recover';
   $('#cl-pw2-row').hidden = m === 'login';
   $('#cl-agree-row').hidden = m !== 'register';
+  clRenderTerms();
   clRenderProviders();
   $('#cl-pw-label').textContent = m === 'login' ? '비밀번호' : m === 'register' ? '비밀번호 (8자 이상)' : '새 비밀번호 (8자 이상)';
   $('#cl-pw').autocomplete = m === 'login' ? 'current-password' : 'new-password';
@@ -129,6 +134,12 @@ function clSetMode(m) {
   clMsg('');
 }
 
+function clRenderTerms() {
+  const [mail, social] = $$('.cl-terms-row');
+  mail.hidden = !(clMode === 'register' && clNeedTerms());
+  social.hidden = !(clSocial && clSocial.step === 'new' && clNeedTerms());
+}
+
 // ---------------------------------------------------------------- 로그인 방법 (서버가 켠 것만)
 // 각 회사가 안내하는 로그인 버튼 모양: 로고 + "…로 계속하기"
 const CL_LOGOS = {
@@ -139,6 +150,7 @@ const CL_LOGOS = {
 };
 let clProv = null; // { server, providers, verifyEmail }
 async function clLoadProviders() {
+  clRenderTerms();
   const server = $('#cl-server').value.trim();
   if (!server || !api.cloud.providers) return;
   if (clProv && clProv.server === server) return clRenderProviders();
@@ -250,6 +262,7 @@ function clRenderSocial() {
   $('#cl-sv-fields').hidden = x.step === 'wait';
   $('#cl-lock2-row').hidden = !isNew;
   $('#cl-lock-agree-row').hidden = !isNew;
+  clRenderTerms();
   $('#cl-lock').autocomplete = isNew ? 'new-password' : 'current-password';
   $('#cl-lock-label').textContent = isNew ? '메모 잠금 비밀번호 (8자 이상)' : '메모 잠금 비밀번호';
   if (x.step === 'wait') {
@@ -274,6 +287,7 @@ function clOauthFinish() {
   if (x.step === 'new') {
     if (password.length < 8) return clMsg('잠금 비밀번호는 8자 이상으로 해 주세요.', true);
     if (password !== $('#cl-lock2').value) return clMsg('잠금 비밀번호 확인이 맞지 않아요.', true);
+    if (clNeedTerms() && !$('#cl-lock-terms').checked) return clMsg(CL_TERMS, true);
     if (!$('#cl-lock-agree').checked) return clMsg('안내를 읽고 확인란을 체크해 주세요.', true);
   }
   clBusyRun((x.step === 'new' ? '계정을 만드는 중…' : '잠금을 푸는 중…') + ' (암호 키를 만드느라 몇 초 걸릴 수 있어요)', async () => {
@@ -288,7 +302,7 @@ function clOauthFinish() {
     const isNew = x.step === 'new';
     clSocial = null;
     $('#cl-lock').value = $('#cl-lock2').value = '';
-    $('#cl-lock-agree').checked = false;
+    $('#cl-lock-agree').checked = $('#cl-lock-terms').checked = false;
     clSignedIn(r, isNew, isNew ? '' : '로그인했어요. 메모를 맞추는 중이에요.');
   });
 }
@@ -300,7 +314,7 @@ function openCloud() {
   clShowServer($('#cl-server').value.replace(/\/+$/, '') !== CLOUD_SERVER);
   $('#cl-email').value = $('#cl-email').value || settings.cloud.email || '';
   for (const id of ['cl-pw', 'cl-pw2', 'cl-code']) $('#' + id).value = '';
-  $('#cl-agree').checked = false;
+  for (const id of ['cl-agree', 'cl-terms', 'cl-lock-agree', 'cl-lock-terms']) $('#' + id).checked = false;
   for (const id of ['cl-lock', 'cl-lock2', 'cl-ecode']) $('#' + id).value = '';
   if (clSocial) clOauthBack();
   clMsg('');
@@ -327,6 +341,13 @@ async function closeCloud() {
   renderCloudSummary();
 }
 
+// 앱 잠금이 걸리면 열린 창을 모두 닫는다. 복구 코드는 다시 볼 수 없으니, 보관하기 전이었으면 풀었을 때 다시 띄운다
+function clResumeCode() {
+  if (!clRecovery || $('#cloud-dlg').open) return false;
+  $('#cloud-dlg').showModal();
+  return true;
+}
+
 async function clBusyRun(text, fn) {
   if (clBusy) return;
   clBusy = true;
@@ -343,6 +364,7 @@ async function clBusyRun(text, fn) {
   }
 }
 
+const CL_TERMS = '이용약관과 개인정보 처리방침을 보고 확인란을 체크해 주세요.';
 // 로그인 / 가입 / 복구
 function clSubmit() {
   const server = $('#cl-server').value.trim();
@@ -358,6 +380,7 @@ function clSubmit() {
   if (clMode === 'register' && clProv && clProv.verifyEmail && $('#cl-ecode').value.replace(/\D/g, '').length !== 6) {
     return clMsg('메일로 받은 인증 코드 6자리를 넣어 주세요. 아직 안 받았다면 "코드 받기" 를 누르세요.', true);
   }
+  if (clMode === 'register' && clNeedTerms() && !$('#cl-terms').checked) return clMsg(CL_TERMS, true);
   if (clMode === 'register' && !$('#cl-agree').checked) return clMsg('안내를 읽고 확인란을 체크해 주세요.', true);
   const code = $('#cl-code').value.trim();
   if (clMode === 'recover' && code.replace(/[^0-9a-z]/gi, '').length !== 24) return clMsg('복구 코드 24자를 입력하세요.', true);
@@ -419,7 +442,7 @@ function clRenderAccount() {
     const sub = b.subscription;
     const st = { active: '자동 결제 중', past_due: '결제 실패 · 다시 시도 중', canceled: '자동 결제 멈춤' }[sub.status] || sub.status;
     const per = sub.period === 'year' ? '1년' : '1개월';
-    let v = `${st} · ${per} ${sub.amount.toLocaleString('ko-KR')}원`;
+    let v = `${st} · ${per}` + (api.platform === 'ios' ? '' : ` ${sub.amount.toLocaleString('ko-KR')}원`);
     if (sub.status !== 'canceled' && sub.nextCharge) v += ` · 다음 결제 ${clFmtDate(sub.nextCharge)}`;
     dl.append(el('dt', { text: '결제' }), el('dd', { text: v }));
   }
@@ -432,7 +455,8 @@ function clRenderAccount() {
 }
 
 // ---------------------------------------------------------------- 끝나 감 안내 막대
-// 체험 · 구독이 3일 안에 끝나면 (자동 결제 중이 아니면) 위에 안내. 닫으면 그날은 다시 안 띄움
+// 체험 · 구독이 3일 안에 끝나면 (자동 결제 중이 아니면) 위에 안내. 자동 결제가 거절돼 다시 해 보는 중일 때도 (끝난 뒤 사흘까지 이어진다).
+// 닫으면 그날은 다시 안 띄움
 const PLAN_DISMISS = 'dm-plan-bar-closed';
 let planBillingChecked = false;
 function renderPlanBar() {
@@ -440,33 +464,42 @@ function renderPlanBar() {
   if (!bar) return;
   setReadOnly(webExpired());
   $('#plan-close').hidden = webExpired();
+  const sub = clBilling && clBilling.subscription;
+  const failed = !!sub && sub.status === 'past_due';
+  const why = failed && sub.lastError ? ` (${sub.lastError})` : '';
   if (webExpired()) {
     if (!clBilling && !planBillingChecked && api.cloud.billing) {
       planBillingChecked = true; // "구독하기" 를 보일지 (결제를 받는 서버인지)
       clRefreshBilling().catch(() => {}).then(renderPlanBar);
     }
     bar.hidden = false;
-    $('#plan-text').textContent = '구독이 끝나 웹에서는 보기만 할 수 있어요. 컴퓨터 · 휴대폰 앱을 설치해 로그인하면 지금까지의 메모를 받아 계속 쓸 수 있어요.';
-    $('#plan-go').textContent = clBilling && clBilling.enabled ? '구독하기' : '자세히';
+    $('#plan-text').textContent = `${failed ? '구독 결제가 되지 않아' + why : '구독이 끝나'} 웹에서는 보기만 할 수 있어요. 컴퓨터 · 휴대폰 앱을 설치해 로그인하면 지금까지의 메모를 받아 계속 쓸 수 있어요.`;
+    $('#plan-go').textContent = !canPay() ? '자세히' : failed ? '결제 관리' : '구독하기';
     return;
   }
   const u = cloudState.user;
-  const sub = clBilling && clBilling.subscription;
-  const auto = sub && (sub.status === 'active' || sub.status === 'past_due');
+  const auto = sub && sub.status === 'active';
   const left = u ? u.planUntil - Date.now() : 0;
   const key = u ? `${new Date().toDateString()}|${u.planUntil}` : '';
   let closed = '';
   try { closed = localStorage.getItem(PLAN_DISMISS) || ''; } catch {}
-  let show = cloudActive() && u && u.active && left > 0 && left <= 3 * 86400000 && !auto && closed !== key;
+  const near = cloudActive() && u && u.planUntil && left <= 3 * 86400000 && left > -5 * 86400000 && closed !== key;
   // 띄우기 전에 한 번: 최신 만료일(다른 기기에서 구독했을 수도)과 자동 결제 여부를 물어 본다
-  if (show && !planBillingChecked) {
+  if (near && !planBillingChecked) {
     planBillingChecked = true;
-    bar.hidden = true;
     Promise.all([clRefreshMe(), api.cloud.billing ? clRefreshBilling() : null]).catch(() => {}).then(renderPlanBar);
     return;
   }
+  // 연결이 끊겨 자동 결제 중인지 모르면 끝난다고 하지 않는다
+  const show = near && (failed || (u.active && !auto && (u.plan === 'trial' || clBillingKnown)));
   bar.hidden = !show;
   if (!show) return;
+  if (failed) {
+    $('#plan-text').textContent = `구독 결제가 되지 않았어요${why}. `
+      + (canPay() ? '결제 관리에서 카드를 바꾸면 바로 다시 결제돼요.' : '이메일로 보낸 안내를 확인해 주세요.');
+    $('#plan-go').textContent = canPay() ? '결제 관리' : '자세히';
+    return;
+  }
   const days = Math.ceil(left / 86400000);
   const what = u.plan === 'trial' ? '무료 체험' : '구독';
   const when = days <= 1 ? '내일 안에' : `${days}일 뒤`;
@@ -474,7 +507,7 @@ function renderPlanBar() {
     ? '끝나면 웹에서는 보기만 할 수 있어요. 컴퓨터 · 휴대폰 앱을 설치해 로그인해 두면 메모가 그 기기에 저장돼요.'
     : '끝나도 메모는 이 기기에 그대로 있어요. 쓰는 기기마다 앱을 한 번씩 열어 동기화해 두세요.';
   $('#plan-text').textContent = `클라우드 ${what}이 ${when} 끝나요 (${clFmtDate(u.planUntil)}). ${tip}`;
-  $('#plan-go').textContent = clBilling && clBilling.enabled ? '구독하기' : '자세히';
+  $('#plan-go').textContent = canPay() ? '구독하기' : '자세히';
 }
 function bindPlanBar() {
   $('#plan-go').addEventListener('click', () => openCloud());
@@ -489,23 +522,34 @@ function bindPlanBar() {
 // 서버가 결제를 받으면 (enabled) "구독하기" 버튼 → 결제 페이지를 브라우저로 연다.
 // 돌아오면 (창에 다시 포커스) 구독 상태를 새로 가져온다.
 let clBilling = null;
+let clBillingKnown = false; // 서버의 답을 받았는지
 function clRenderPay() {
   const b = clBilling;
   const box = $('#cl-pay');
-  box.hidden = !(b && b.enabled);
+  box.hidden = !canPay();
   if (box.hidden) return;
   const sub = b.subscription;
   const has = sub && sub.status !== 'canceled';
   const manage = has || (sub && sub.canResume);
   $('#cl-subscribe').textContent = manage ? '결제 관리' : '구독하기';
-  $('#cl-subscribe').className = manage ? 'ghost-btn' : 'primary-btn';
+  $('#cl-subscribe').className = manage && sub.status !== 'past_due' ? 'ghost-btn' : 'primary-btn';
   const m = b.prices ? `월 ${b.prices.month.toLocaleString('ko-KR')}원 · 연 ${b.prices.year.toLocaleString('ko-KR')}원` : '';
-  $('#cl-pay-note').textContent = has ? '카드 바꾸기 · 자동 결제 멈추기는 결제 페이지에서 해요.' : `${m} · 브라우저에서 카드를 등록해요.`;
+  $('#cl-pay-note').textContent = has && sub.status === 'past_due'
+    ? '카드를 바꾸면 바로 다시 결제돼요. 그대로 두면 하루에 한 번씩 다시 해 봐요.'
+    : has
+      ? '카드 바꾸기 · 자동 결제 멈추기 · 환불은 여기서 해요.'
+      : manage
+        ? '자동 결제 다시 켜기 · 환불은 여기서 해요.'
+        : `${m} · 브라우저에서 카드를 등록해요.`;
 }
 async function clRefreshBilling() {
   if (!api.cloud.billing) return;
   const r = await api.cloud.billing();
-  clBilling = r.ok ? r : null; // 결제를 받지 않는 서버(직접 운영 등)는 404 → 버튼 숨김
+  // 결제를 받지 않는 서버(직접 운영 등)는 404 → 버튼 숨김. 끊겼거나 서버가 잠깐 답하지 못하면 알던 것을 그대로 둔다
+  if (r.ok || /404|not_found/.test(r.code)) {
+    clBilling = r.ok ? r : null;
+    clBillingKnown = true;
+  }
   planBillingChecked = true;
   renderPlanBar();
   if (clView === 'account' && $('#cloud-dlg').open) clRenderAccount();
@@ -609,9 +653,10 @@ function clDeletePlan() {
   const won = (n) => n.toLocaleString('ko-KR') + '원';
   let text = '환불받을 금액이 있을 수 있어요. 삭제하기 전에 결제 관리에서 확인해 주세요.';
   if (now) text = `${now.refundUntil ? `${clFmtDate(now.refundUntil)}까지는 결제 관리에서 바로 전액` : `지금 결제 관리에서 바로 ${won(now.refund.amount)}을`} 환불받을 수 있어요. 환불받은 뒤에 삭제해 주세요.`;
-  else if (last.refund && !last.refund.amount) text = last.period === 'year' ? '1년 구독은 쓴 개월 수만큼 빼고 환불하는데, 지금은 환불받을 금액이 없어요.' : last.refund.why;
+  if (api.platform === 'ios' && (now || !(last.refund && !last.refund.amount))) text = '환불받을 금액이 있을 수 있어요. 삭제하기 전에 웹 버전이나 컴퓨터 앱의 결제 관리에서 확인해 주세요.';
+  else if (!now && last.refund && !last.refund.amount) text = last.period === 'year' ? '1년 구독은 쓴 개월 수만큼 빼고 환불하는데, 지금은 환불받을 금액이 없어요.' : last.refund.why;
   out.push(el('p', { text }));
-  if ((now || !(last.refund && !last.refund.amount)) && clBilling.enabled) out.push(el('button', { type: 'button', class: 'ghost-btn', text: '결제 관리 열기', onclick: clSubscribe }));
+  if ((now || !(last.refund && !last.refund.amount)) && canPay()) out.push(el('button', { type: 'button', class: 'ghost-btn', text: '결제 관리 열기', onclick: clSubscribe }));
   return out;
 }
 function clRenderDeletePlan() {
@@ -703,8 +748,14 @@ function bindCloud() {
       clMsg('복사하지 못했어요. 코드를 직접 적어 두세요.', true);
     }
   });
+  $('#cl-code-save').hidden = !!api.mobile && !isWeb(); // 휴대폰 앱은 복사만
   $('#cl-code-save').addEventListener('click', async () => {
-    if (await api.cloud.saveCode({ code: clRecovery, email: settings.cloud.email })) clMsg('파일로 저장했어요. 이 기기가 아닌 곳에도 한 부 보관하세요.');
+    const text = `Daily Memo 클라우드 복구 코드\n\n계정: ${settings.cloud.email}\n복구 코드: ${clRecovery}\n\n비밀번호를 잊었을 때 이 코드로 메모를 되찾을 수 있습니다.\n이 코드와 비밀번호를 모두 잃으면 아무도(운영자 포함) 메모를 복구할 수 없습니다.\n`;
+    try {
+      if (await api.cloud.saveCode(text)) clMsg('파일로 저장했어요. 이 기기가 아닌 곳에도 한 부 보관하세요.');
+    } catch {
+      clMsg('파일로 저장하지 못했어요. 다른 곳에 저장하거나 코드를 직접 적어 두세요.', true);
+    }
   });
   $('#cl-devices').addEventListener('click', clDevices);
   $('#cl-subscribe').addEventListener('click', clSubscribe);
@@ -732,6 +783,13 @@ function bindCloud() {
 
   api.cloud.onStatus((s) => {
     const was = cloudState.state;
+    if (s.email !== cloudState.email) {
+      // 로그아웃했거나 다른 계정으로 로그인했다 → 앞 계정의 구독 · 결제를 보여 주지 않는다
+      clBilling = null;
+      clBillingKnown = planBillingChecked = false;
+      cloudState = {};
+    }
+    if (s.state === 'online' && was !== 'online' && !clBillingKnown) planBillingChecked = false;
     cloudState = { ...s, user: s.user || cloudState.user };
     renderSync();
     renderCloudSummary();
@@ -759,6 +817,7 @@ async function initCloud() {
   setInterval(() => {
     const u = cloudState.user;
     if (cloudActive() && u && u.active && u.planUntil <= Date.now()) clRefreshMe(); // 켜 둔 사이에 끝났는지
+    if (u && Math.abs(u.planUntil - Date.now()) < 3 * 86400000) planBillingChecked = false; // 자동 결제가 됐는지, 거절됐는지
     renderPlanBar();
   }, 3600_000);
 }

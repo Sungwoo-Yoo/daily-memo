@@ -1,13 +1,17 @@
-// 발행한 프로그램 시험: 릴리스 페이지의 파일을 받아 사람이 하듯 설치하고, 바로 전 버전이 새 버전으로 업데이트되는지 본다.
-//   Windows: 설치 → 업데이트(단추) → 업데이트(끌 때) → 잠긴 파일 → 빠진 드라이브 → 휴대용 → 지우기
-//   Mac: 받은 앱이 열리는지, 새 버전을 알려 주는지 (서명이 없어 스스로 설치하지는 않는다)
-// 이 컴퓨터의 사용자 폴더를 실제로 쓰므로 GitHub 장비처럼 버리는 컴퓨터에서만 돌린다: CI=true node test/pc/release.cjs
-const { ok, Z, T, Y, run, fs, path, MAC, END } = require('./h.cjs');
+// 진짜 프로그램 시험: 사람이 하듯 설치하고, 쓰던 버전이 새 버전으로 업데이트되는지 본다. 두 가지로 돌린다
+//   node test/pc/release.cjs           발행한 것끼리: 바로 전 버전 → 지금 버전 (릴리스 페이지의 파일 그대로)
+//   node test/pc/release.cjs dist      발행하기 전에: 발행한 지금 버전 → 소스로 만든 설치 파일 (dist/ 를 이 컴퓨터에서 내준다)
+// Windows: 설치 → 업데이트(단추) → 잠긴 파일 → 빠진 드라이브 → 업데이트(끌 때) → 모든 사용자용 설치 → 휴대용 → 지우기
+// Mac: 받은 앱이 열리는지, 새 버전을 알려 주는지 (서명이 없어 스스로 설치하지는 않는다)
+// 이 컴퓨터의 사용자 폴더를 실제로 쓰므로 GitHub 장비처럼 버리는 컴퓨터에서만 돌린다
+const { ok, Z, T, Y, run, fs, path, MAC, END, NO_IME_CHECK } = require('./h.cjs');
 const { _electron, chromium } = require('playwright');
 const { spawn, spawnSync } = require('child_process');
+const http = require('http');
 if (!process.env.CI) throw new Error('버리는 컴퓨터(CI)에서만 돌리세요');
 const WIN = process.platform === 'win32';
 const REPO = 'Sungwoo-Yoo/daily-memo';
+const DIST = process.argv[2] ? path.resolve(process.argv[2]) : '';
 const OUT = process.env.SHOTS || T('shots');
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -52,6 +56,7 @@ async function open(exe, args = []) {
   w.errs = [];
   w.on('pageerror', (e) => w.errs.push(e.message));
   await w.waitForFunction(() => /일|메모/.test(document.querySelector('#note-title')?.textContent || ''));
+  if (MAC) await w.evaluate(NO_IME_CHECK);
   await Z(500);
   return { app, w, ver: await app.evaluate(({ app }) => app.getVersion() + (app.isPackaged ? '' : ' (소스)')) };
 }
@@ -94,16 +99,18 @@ async function ready(w, want) {
   return st;
 }
 
-async function windows(prev, cur, dir) {
+async function windows(prev, cur, dir, feed) {
   const setup = (v) => path.join(dir, `DailyMemo-Setup-${v}.exe`);
-  const root = path.join(process.env.LOCALAPPDATA, 'Programs');
-  const find = () => {
-    for (const d of fs.existsSync(root) ? fs.readdirSync(root) : []) if (fs.existsSync(path.join(root, d, 'Daily Memo.exe'))) return path.join(root, d, 'Daily Memo.exe');
-    return '';
-  };
-  const install = (v) => {
+  const nowOn = feed || Number(cur.split('.')[2]) >= 14; // 1.2.14 부터 업데이트할 때 묻지 않는다
+  const MINE = path.join(process.env.LOCALAPPDATA, 'Programs', 'Daily Memo', 'Daily Memo.exe'); // 나만 쓰기
+  const ALL = path.join(process.env.ProgramFiles, 'Daily Memo', 'Daily Memo.exe'); // 모든 사용자
+  const find = () => [MINE, ALL].find((x) => fs.existsSync(x)) || '';
+  const install = (v, ...args) => {
     const t = Date.now();
-    const r = sh(setup(v), ['/S'], { timeout: 180000 });
+    const r = sh(setup(v), ['/S', ...args], { timeout: 180000 });
+    // 소스로 만든 것을 시험할 때는 새 버전을 이 컴퓨터에서 받게 한다
+    if (feed && v === prev && find())
+      fs.writeFileSync(path.join(path.dirname(find()), 'resources', 'app-update.yml'), `provider: generic\nurl: ${feed}\nupdaterCacheDirName: daily-memo-updater\n`);
     return `${Math.round((Date.now() - t) / 1000)}초, 끝 ${r.status}`;
   };
   const ver = () => (find() ? ps(`(Get-Item '${find()}').VersionInfo.ProductVersion`).replace(/\.0$/, '') : '없음');
@@ -113,6 +120,31 @@ async function windows(prev, cur, dir) {
   const kill = async () => {
     sh('taskkill', ['/F', '/T', '/IM', 'Daily Memo.exe']);
     await until(() => !procs(), 10000);
+  };
+
+  // 설치 창이 사람을 기다리고 있으면 (다음 · 마침 단추가 켜져 있으면) 찍고 눌러 준다. 몇 번 눌러야 했는지 돌려준다
+  const press = () =>
+    ps(
+      `Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h,int i); [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h); ` +
+        `[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);'; ` +
+        `$p=Get-Process 'DailyMemo-Setup-*' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; ` +
+        `if ($p) { $b=[W.U]::GetDlgItem($p.MainWindowHandle,1); if ([W.U]::IsWindowVisible($b) -and [W.U]::IsWindowEnabled($b)) { [void][W.U]::PostMessage($b,0xF5,[IntPtr]::Zero,[IntPtr]::Zero); 'pressed' } else { 'busy' } }`,
+    );
+  const clicks = async (done, ms = 120000) => {
+    let n = 0;
+    await until(
+      async () => {
+        if (await done()) return true;
+        const f = `3-wizard-${n + 1}`;
+        desk(f);
+        if (press() === 'pressed') n++;
+        else fs.rmSync(path.join(OUT, f + '.jpg'), { force: true });
+        return false;
+      },
+      ms,
+      1000,
+    );
+    return n;
   };
 
   // ---------------------------------------------------------------- 설치
@@ -138,10 +170,14 @@ async function windows(prev, cur, dir) {
   await w.click('#update-go');
   const gone = app.process();
   await until(() => gone.exitCode !== null || gone.signalCode !== null, 20000);
-  await Z(1500);
+  await Z(1200);
   desk('3-installing');
-  ok(await until(() => ver() === cur, 90000), `프로그램이 ${cur} 으로 바뀜`, ver());
-  ok(await until(() => /Daily Memo/.test(title()), 60000), '설치가 끝나면 앱이 저절로 다시 켜짐', [procs(), title()]);
+  const t0 = Date.now();
+  const n = await clicks(() => ver() === cur && /Daily Memo/.test(title()));
+  ok(ver() === cur, `프로그램이 ${cur} 으로 바뀜 (${Math.round((Date.now() - t0) / 1000)}초)`, ver());
+  ok(/Daily Memo/.test(title()), '설치가 끝나면 앱이 다시 켜짐', [procs(), title()]);
+  if (nowOn) ok(n === 0, `설치하는 동안 아무것도 묻지 않음 (누른 횟수 ${n})`);
+  else console.log(`     1.2.13 까지는 설치 창에서 단추를 눌러야 했다: ${n}번`);
   await Z(3000);
   desk('4-restarted');
   await kill();
@@ -168,6 +204,7 @@ async function windows(prev, cur, dir) {
     fs.readFileSync(file, 'utf8').slice(-200),
   );
   ok(!fs.readdirSync(path.dirname(file)).some((x) => /tmp-/.test(x)), '임시 파일이 남지 않음', fs.readdirSync(path.dirname(file)));
+  if (nowOn) ok(/다른 프로그램이 파일을 쓰고 있어요/.test(during), '그동안 까닭을 알아볼 수 있게 알려 줌', during);
 
   // ---------------------------------------------------------------- 메모 폴더가 있는 드라이브가 빠졌을 때
   const usb = T('usb');
@@ -218,6 +255,19 @@ async function windows(prev, cur, dir) {
   await app.close().catch(() => {});
   await kill();
 
+  // ---------------------------------------------------------------- 모든 사용자용으로 설치한 컴퓨터
+  sh(path.join(path.dirname(exe), 'Uninstall Daily Memo.exe'), ['/S'], { timeout: 120000 });
+  await until(() => !find(), 60000);
+  how = install(prev, '/allusers');
+  ok(find() === ALL && ver() === prev, `모든 사용자용으로 설치 (${how})`, [find(), ver()]);
+  ({ app, w, ver: v } = await open(ALL));
+  st = await ready(w, 'ready');
+  await w.click('#update-go');
+  const n2 = await clicks(() => ver() === cur && /Daily Memo/.test(title()));
+  ok(find() === ALL && ver() === cur, `모든 사용자용 그대로 ${cur} 으로 바뀜 (누른 횟수 ${n2})`, [find(), ver()]);
+  if (nowOn) ok(n2 === 0, '여기서도 아무것도 묻지 않음');
+  await kill();
+
   // ---------------------------------------------------------------- 설치 없이 쓰는 파일
   const ud = T('port');
   const port = spawn(path.join(dir, `DailyMemo-Portable-${cur}.exe`), ['--remote-debugging-port=9333', `--user-data-dir=${ud}`], { stdio: 'ignore' });
@@ -233,9 +283,8 @@ async function windows(prev, cur, dir) {
   port.kill();
 
   // ---------------------------------------------------------------- 지우기
-  const un = path.join(path.dirname(exe), 'Uninstall Daily Memo.exe');
-  sh(un, ['/S'], { timeout: 120000 });
-  ok(await until(() => !fs.existsSync(exe), 60000), '프로그램을 지움');
+  sh(path.join(path.dirname(find()), 'Uninstall Daily Memo.exe'), ['/S'], { timeout: 120000 });
+  ok(await until(() => !find(), 60000), '프로그램을 지움');
   ok(fs.existsSync(file) && /업데이트한 뒤에 쓴 글/.test(fs.readFileSync(file, 'utf8')), '프로그램을 지워도 메모는 남음');
 }
 
@@ -269,14 +318,36 @@ async function mac(prev, cur, dir) {
   await app.close();
 }
 
+// dist/ 의 새 버전을 이 컴퓨터에서 내준다 (릴리스 페이지 대신)
+async function serve() {
+  const srv = http.createServer((q, r) => {
+    const f = path.join(DIST, path.basename(decodeURIComponent(q.url.split('?')[0])));
+    if (!fs.existsSync(f)) return r.writeHead(404).end();
+    const size = fs.statSync(f).size;
+    const m = /^bytes=(\d+)-(\d*)$/.exec(q.headers.range || '');
+    if (!m) return fs.createReadStream(f).pipe(r.writeHead(200, { 'content-length': size }));
+    const [a, b] = [+m[1], m[2] ? +m[2] : size - 1];
+    fs.createReadStream(f, { start: a, end: b }).pipe(r.writeHead(206, { 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 }));
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  return `http://127.0.0.1:${srv.address().port}/`;
+}
+
 run(async () => {
   const rel = (await get(`https://api.github.com/repos/${REPO}/releases?per_page=60`)).filter((r) => /^v\d/.test(r.tag_name) && !r.draft && r.assets.length > 5);
-  const [cur, prev] = [rel[0], rel[1]].map((r) => r.tag_name.slice(1));
-  console.log(`   ${prev} → ${cur}`);
   const dir = T('dl');
-  const files = WIN
-    ? [`DailyMemo-Setup-${prev}.exe`, `DailyMemo-Setup-${cur}.exe`, `DailyMemo-Portable-${cur}.exe`]
-    : [prev, cur].map((v) => `DailyMemo-${v}-mac-${process.arch === 'arm64' ? 'arm64' : 'x64'}.zip`);
-  await Promise.all(files.map((f) => get(`https://github.com/${REPO}/releases/download/v${/-(\d+\.\d+\.\d+)[-.]/.exec(f)[1]}/${f}`, path.join(dir, f))));
-  await (WIN ? windows : mac)(prev, cur, dir);
-});
+  const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
+  const names = (v) => (WIN ? [`DailyMemo-Setup-${v}.exe`, `DailyMemo-Portable-${v}.exe`] : [`DailyMemo-${v}-mac-${arch}.zip`]);
+  const load = (v) => Promise.all(names(v).map((f) => get(`https://github.com/${REPO}/releases/download/v${v}/${f}`, path.join(dir, f))));
+  let [cur, prev] = [rel[0], rel[1]].map((r) => r.tag_name.slice(1));
+  let feed = '';
+  if (DIST) {
+    prev = cur;
+    cur = /^version: (.+)$/m.exec(fs.readFileSync(path.join(DIST, 'latest.yml'), 'utf8'))[1].trim();
+    for (const f of names(cur)) fs.copyFileSync(path.join(DIST, f), path.join(dir, f));
+    feed = await serve();
+  } else await load(cur);
+  await load(prev);
+  console.log(`   ${prev} → ${cur}${feed ? ' (소스로 만든 것)' : ''}`);
+  await (WIN ? windows : mac)(prev, cur, dir, feed);
+}, 16);

@@ -1,6 +1,6 @@
 'use strict';
 /* global compressImage, api, $, $$, ymd, parseYmd, addDays, todayStr, uid, dayId, dayOfId, popMenu, el, toast, sanitize, isImeKey, escapeHtml, WEEK,
-   relLabel, fmtTime, renderMd, htmlToMd, mdToRich, toggleMdTask */
+   relLabel, fmtTime, whyText, renderMd, htmlToMd, mdToRich, toggleMdTask */
 
 // =====================================================================
 // 상수
@@ -582,7 +582,7 @@ async function flush({ force = false, forceSnapshot = false } = {}) {
       shareSaved(target); // 링크로 공유 중이면 공유 페이지도 갱신
     } catch (e) {
       dirty = true;
-      setSaveState('저장하지 못했어요. 다시 시도하는 중… (' + e.message + ')');
+      setSaveState('저장하지 못했어요. 다시 시도하는 중… (' + whyText(e) + ')');
       clearTimeout(saveTimer);
       saveTimer = setTimeout(() => flush(), 5000);
     }
@@ -1121,7 +1121,7 @@ function saveTodos() {
     } catch (e) {
       todosPending--;
       if (rev !== todosRev) return;
-      toast('할 일을 저장하지 못했어요. 잠시 뒤 다시 시도할게요 (' + e.message + ')');
+      toast('할 일을 저장하지 못했어요. 잠시 뒤 다시 시도할게요 (' + whyText(e) + ')');
       todoRetry = setTimeout(saveTodos, 5000);
     }
   });
@@ -1633,7 +1633,7 @@ async function saveSettingsForm() {
   try {
     await trySaveSettings();
   } catch (e) {
-    settingsFail('저장하지 못했어요: ' + e.message, settingsTab.now);
+    settingsFail('저장하지 못했어요: ' + whyText(e), settingsTab.now);
   } finally {
     settingsSaving = false;
     $('#settings-save').disabled = false;

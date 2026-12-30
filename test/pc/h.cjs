@@ -10,6 +10,9 @@ const MAC = process.platform === 'darwin';
 const END = MAC ? 'Meta+ArrowDown' : 'Control+End'; // 글 끝으로
 const CMD = MAC ? 'Meta' : 'Control';
 const WORD = MAC ? 'Shift+Alt+ArrowLeft' : 'Shift+Control+ArrowLeft'; // 앞 낱말 고르기
+// 맥의 앱은 한글이 조합 없이 한 글자씩 들어오면 입력기가 어긋난 것으로 보고 화면을 다시 불러온다 (src/app.js 의 bindImeRecover).
+// 시험 도구는 한글을 바로 그렇게 넣으므로 그 기능을 꺼 둔다
+const NO_IME_CHECK = () => sessionStorage.setItem('dm-ime-reload-n', '2');
 const TMP = fs.realpathSync.native(os.tmpdir()); // 윈도우의 짧은 이름(RUNNER~1), 맥의 /private 을 풀어 둔다
 
 let n = 0;
@@ -44,6 +47,7 @@ async function start(home = T('h')) {
   });
   app.process().stderr.on('data', (d) => /Error|exception/i.test(d) && !/ERROR:|dbus|Gtk|libva/i.test(d) && console.log('  주 프로세스:', String(d).slice(0, 300)));
   await w.waitForFunction(() => /일|메모/.test(document.querySelector('#note-title')?.textContent || ''));
+  if (MAC) await w.evaluate(NO_IME_CHECK);
   await Z(300);
   return { app, w, home, notes: (await w.evaluate(() => window.api.settings.get())).dataDir };
 }
@@ -57,8 +61,13 @@ const end = () => {
   console.log(`${n - bad}/${n}`);
   process.exit(bad ? 1 : 0);
 };
-const run = (f) =>
-  f()
+// limit 분이 지나면 어디까지 했는지 남기고 끝낸다
+const run = (f, limit = 3) => {
+  setTimeout(() => {
+    ok(false, `${limit}분이 지나도 끝나지 않음`);
+    end();
+  }, limit * 60000).unref();
+  return f()
     .then(end)
     .catch((e) => {
       n++;
@@ -66,4 +75,5 @@ const run = (f) =>
       console.log('  ✗ 멈춤', e.stack.slice(0, 900));
       end();
     });
-module.exports = { start, ok, Z, T, Y, run, fs, path, APP, MAC, END, CMD, WORD };
+};
+module.exports = { start, ok, Z, T, Y, run, fs, path, APP, MAC, END, CMD, WORD, NO_IME_CHECK };

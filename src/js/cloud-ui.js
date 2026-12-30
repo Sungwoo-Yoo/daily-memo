@@ -324,7 +324,7 @@ function openCloud() {
   if (!d.open) d.showModal();
   clLoadProviders();
   setTimeout(() => {
-    if (clView !== 'auth') return;
+    if (clView !== 'auth' || softKeys()) return;
     const first = ['cl-server', 'cl-email', 'cl-pw'].map((id) => $('#' + id)).find((i) => !i.value);
     (first || $('#cl-pw')).focus();
   }, 30);

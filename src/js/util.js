@@ -1,5 +1,5 @@
 'use strict';
-/* exported $, $$, pad, ymd, parseYmd, addDays, todayStr, uid, dayId, dayOfId, el, icon, toast, popMenu, ask, sanitize, isImeKey, escapeHtml, WEEK, relLabel, fmtTime, toView, fromView */
+/* exported $, $$, pad, ymd, parseYmd, addDays, todayStr, uid, dayId, dayOfId, el, icon, toast, softKeys, typing, popMenu, ask, sanitize, isImeKey, escapeHtml, WEEK, relLabel, fmtTime, toView, fromView */
 
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 const $ = (s, root = document) => root.querySelector(s);
@@ -81,6 +81,11 @@ function hideToast() {
     }
   }, 250);
 }
+
+// 화면 자판을 쓰는 기기 (휴대폰 · 태블릿의 앱과 웹).
+// 여기서는 켜거나 창을 열 때 입력칸에 커서를 미리 두지 않는다: 아이폰은 자판이 저절로 올라와 내용을 가린다
+const softKeys = () => ['ios', 'android', 'web'].includes(window.api.platform) && matchMedia('(pointer: coarse)').matches;
+const typing = () => !!document.activeElement?.matches('input, textarea, [contenteditable="true"]');
 
 // 오른쪽 단추 메뉴. items: [{ text, run, danger }]
 function popMenu(e, items) {

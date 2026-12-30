@@ -64,11 +64,12 @@ const DEFAULT_SETTINGS = {
   backup: { enabled: false, dir: '', keep: 30, last: 0 },
   lock: { enabled: false, idleMin: 10, salt: '', hash: '' },
   autoUpdate: true,
-  // Daily Memo 클라우드 (유료 · 실시간). token / vault 는 OS 보안 저장소로 암호화해 저장
-  cloud: { enabled: false, server: '', email: '', token: '', vault: '' },
+  // Daily Memo 클라우드 (유료 · 실시간). token / vault / code 는 OS 보안 저장소로 암호화해 저장
+  // code: 가입하고 아직 보관했다고 하지 않은 복구 코드 (그 사이 앱이 꺼지면 다시 보여 준다)
+  cloud: { enabled: false, server: '', email: '', token: '', vault: '', code: '' },
 };
 const NESTED = ['template', 'backup', 'lock', 'cloud'];
-const CLOUD_SECRETS = ['token', 'vault'];
+const CLOUD_SECRETS = ['token', 'vault', 'code'];
 
 // 민감한 값은 OS 보안 저장소(키체인/DPAPI/libsecret)로 암호화해서 settings.json 에 저장
 const SECRETS = [
@@ -82,7 +83,7 @@ function publicSettings(s) {
   return {
     ...s,
     lock: { ...lock, hasPin: !!hash },
-    cloud: { enabled: s.cloud.enabled, server: s.cloud.server, email: s.cloud.email, canSave: safeStorage.isEncryptionAvailable() },
+    cloud: { enabled: s.cloud.enabled, server: s.cloud.server, email: s.cloud.email, codeLeft: !!(s.cloud.enabled && s.cloud.code), canSave: safeStorage.isEncryptionAvailable() },
     canAutoInstall: canAutoInstall(),
     titleOverlay: OVERLAY,
     version: app.getVersion(),
@@ -442,7 +443,7 @@ const forgetLockedCloud = () => {
 };
 function useCloudAccount(r) {
   forgetLockedCloud();
-  settings.cloud = { enabled: true, server: r.server, email: r.email, token: r.token, vault: r.vaultKey.toString('base64') };
+  settings.cloud = { enabled: true, server: r.server, email: r.email, token: r.token, vault: r.vaultKey.toString('base64'), code: r.recoveryCode || '' };
   if (settings.sync.enabled) settings.sync.enabled = false;
   saveSettings(settings);
   restartSyncTimer();
@@ -522,6 +523,13 @@ function registerCloudIpc() {
     if (settings.cloud.token) await cloudAuth.logout(cloudAccount());
     return { settings: cloudSignedOut() };
   }));
+  // 복구 코드를 보관했다고 하기 전에 앱이 꺼졌으면 다시 보여 준다
+  ipcMain.handle('cloud:codeLeft', () => settings.cloud.code);
+  ipcMain.handle('cloud:codeSeen', () => {
+    settings.cloud.code = '';
+    saveSettings(settings);
+    return true;
+  });
   ipcMain.handle('cloud:me', cloudCall(async () => {
     const r = await cloudAuth.me(cloudAccount());
     if (cloud) cloud.setUser(r.user);

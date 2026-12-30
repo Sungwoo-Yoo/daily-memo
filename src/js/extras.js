@@ -1,7 +1,7 @@
 'use strict';
 /* global readOnlyStop, api, Recur, settings, current, todos, saveTodos, renderTodos, viewDate, dailyDates, noteDate, subNotes, dayLabel, pinned, flush,
    openDaily, openPinned, renderPinned, mdToRich, renderMd, sanitize, el, $, $$, toast, isImeKey, uid, parseYmd,
-   addDays, todayStr, WEEK, noteTitle, editor, mdSrc, focusOnOpen, todosFor, imeResume, softKeys, newDay */
+   addDays, todayStr, WEEK, noteTitle, editor, mdSrc, focusOnOpen, todosFor, imeResume, softKeys, newDay, whyText */
 /* exported openRecur, skipRecur, templateFor, renderTags, scheduleRefs, tagSearch, decorateRefs,
    bindRefs, renderBacklinks, openRange, renderExtraSettings, readExtraSettings, bindExtraSettings,
    applyLockSettings, initLock, lockNow, comeBack, initUpdate */
@@ -19,7 +19,7 @@ function changeRules(fn) {
     const next = fn(await api.recurring.get());
     if (next) await api.recurring.set((rules = next));
     return true;
-  }).catch((e) => toast('반복 할 일을 저장하지 못했어요: ' + e.message));
+  }).catch((e) => toast('반복 할 일을 저장하지 못했어요: ' + whyText(e)));
   rulesChain = job;
   return job;
 }

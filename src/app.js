@@ -1,6 +1,6 @@
 'use strict';
-/* global compressImage, api, $, $$, ymd, parseYmd, addDays, todayStr, uid, dayId, dayOfId, popMenu, el, toast, sanitize, isImeKey, escapeHtml, WEEK,
-   relLabel, fmtTime, renderMd, htmlToMd, mdToRich, toggleMdTask */
+/* global compressImage, api, $, $$, ymd, parseYmd, addDays, todayStr, uid, dayId, dayOfId, popMenu, el, toast, sanitize, isImeKey, typing, MAC_KEYS, modKey, escapeHtml, WEEK,
+   relLabel, fmtTime, whyText, renderMd, htmlToMd, mdToRich, toggleMdTask */
 
 // =====================================================================
 // 상수
@@ -582,7 +582,7 @@ async function flush({ force = false, forceSnapshot = false } = {}) {
       shareSaved(target); // 링크로 공유 중이면 공유 페이지도 갱신
     } catch (e) {
       dirty = true;
-      setSaveState('저장하지 못했어요. 다시 시도하는 중… (' + e.message + ')');
+      setSaveState('저장하지 못했어요. 다시 시도하는 중… (' + whyText(e) + ')');
       clearTimeout(saveTimer);
       saveTimer = setTimeout(() => flush(), 5000);
     }
@@ -993,7 +993,7 @@ function onMdKeydown(e) {
     if (s === end && !e.shiftKey) return mdReplace(s, s, '  ', s + 2);
     mdLines((ls) => ls.map((l) => (e.shiftKey ? l.replace(/^ {1,2}/, '') : '  ' + l)));
   }
-  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+  if (modKey(e) && !e.shiftKey && !e.altKey) {
     if (e.code === 'KeyB') { e.preventDefault(); mdCmd('bold'); }
     if (e.code === 'KeyI') { e.preventDefault(); mdCmd('italic'); }
     if (e.code === 'KeyU') { e.preventDefault(); mdCmd('underline'); }
@@ -1121,7 +1121,7 @@ function saveTodos() {
     } catch (e) {
       todosPending--;
       if (rev !== todosRev) return;
-      toast('할 일을 저장하지 못했어요. 잠시 뒤 다시 시도할게요 (' + e.message + ')');
+      toast('할 일을 저장하지 못했어요. 잠시 뒤 다시 시도할게요 (' + whyText(e) + ')');
       todoRetry = setTimeout(saveTodos, 5000);
     }
   });
@@ -1397,7 +1397,7 @@ function renderSync() {
     title = `${name} · 올림 ${s.pushed} · 받음 ${s.pulled} · 삭제 ${s.deleted}${s.conflicts ? ' · 충돌 ' + s.conflicts : ''}\n클릭해서 지금 동기화`;
   } else if (s.state === 'error') {
     text = '동기화 오류';
-    title = s.error || '알 수 없는 오류';
+    title = s.error ? whyText(s.error) : '알 수 없는 오류';
   } else if (settings.sync.enabled) {
     text = name;
     title = '클릭해서 지금 동기화';
@@ -1633,7 +1633,7 @@ async function saveSettingsForm() {
   try {
     await trySaveSettings();
   } catch (e) {
-    settingsFail('저장하지 못했어요: ' + e.message, settingsTab.now);
+    settingsFail('저장하지 못했어요: ' + whyText(e), settingsTab.now);
   } finally {
     settingsSaving = false;
     $('#settings-save').disabled = false;
@@ -2151,7 +2151,7 @@ function bindEvents() {
   // ----- 단축키: e.key 는 한글 자판일 때 'ㅇ','ㄴ' 등이 될 수 있어 물리 키(e.code)로 판별
   document.addEventListener('keydown', (e) => {
     if (isImeKey(e)) return;
-    const mod = e.ctrlKey || e.metaKey;
+    const mod = modKey(e);
     // 화면 확대/축소 단축키는 쓰지 않는다
     if (mod && !e.altKey && ['Equal', 'Minus', 'Digit0', 'NumpadAdd', 'NumpadSubtract', 'Numpad0'].includes(e.code)) {
       e.preventDefault();
@@ -2180,9 +2180,12 @@ function bindEvents() {
       e.preventDefault();
       openSettings();
     }
-    if (e.altKey && noteDate(current) && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+    // 하루씩 넘기기: Alt ← →. 맥과 아이패드에서는 글을 쓰는 동안 ⌥ ← → 가 낱말 단위로 움직이는 키라서 ⌘ [ ] 를 쓴다
+    let day = e.altKey && !(MAC_KEYS && typing()) ? { ArrowLeft: -1, ArrowRight: 1 }[e.code] : 0;
+    if (MAC_KEYS && e.metaKey && !e.altKey && !e.shiftKey) day = { BracketLeft: -1, BracketRight: 1 }[e.code];
+    if (day && noteDate(current)) {
       e.preventDefault();
-      shiftDay(e.code === 'ArrowLeft' ? -1 : 1);
+      shiftDay(day);
     }
   });
 
@@ -2225,11 +2228,14 @@ async function newDay() {
   lastToday = t;
 }
 
-// 도움말: 단축키의 Ctrl / ⌘ 는 쓰는 컴퓨터에 맞춰 보여 준다
+// 맥 · 아이패드 자판이면 도움말과 단추 설명의 단축키를 거기에 맞춘다
+if (MAC_KEYS) {
+  for (const k of $$('#help-dlg [data-mod]')) k.textContent = '⌘';
+  for (const k of $$('#help-dlg [data-mac]')) k.textContent = k.dataset.mac;
+  $('#btn-prev-day').title = '이전 날 (⌘ + [)';
+  $('#btn-next-day').title = '다음 날 (⌘ + ])';
+}
 function openHelp() {
-  const mac = api.platform === 'darwin' || /Mac|iPhone|iPad/.test(navigator.platform);
-  for (const k of $$('#help-dlg [data-mod]')) k.textContent = mac ? '⌘' : 'Ctrl';
-  for (const k of $$('#help-dlg [data-alt]')) k.textContent = mac ? '⌥' : 'Alt';
   $('#help-quick-row').hidden = !settings.quickShortcut;
   $('#help-quick').textContent = prettyAcc(settings.quickShortcut);
   $('#help-dlg').showModal();

@@ -1,0 +1,105 @@
+# 진짜 Windows · Mac 에서 PC 프로그램을 시험한다.
+#  - functions: 소스에서 바로 띄워 사람이 하듯 누르고 쓴다 (test/pc/run.cjs)
+#  - next: 지금 소스로 설치 파일을 만들어, 발행한 버전이 그것으로 업데이트되는지 본다 (발행하기 전에, test/pc/release.cjs dist)
+#  - release: 발행한 뒤, 릴리스 페이지의 파일로 바로 전 버전이 새 버전으로 업데이트되는지 본다 (test/pc/release.cjs)
+name: pc-test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [main.js, preload.js, 'lib/**', 'src/**', 'build/**', package.json, 'test/pc/**', .github/workflows/pc-test.yml]
+  workflow_run:
+    workflows: [build]
+    types: [completed]
+permissions:
+  contents: read
+concurrency:
+  group: pc-test-${{ github.event_name }}
+  cancel-in-progress: true
+jobs:
+  functions:
+    if: github.event_name != 'workflow_run'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      # 저장소의 package.json 에는 넣지 않는다 (시험에만 쓴다). 브라우저는 필요 없다
+      - run: npm i --no-save --no-audit --no-fund playwright@1
+        env: &pw
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
+      - run: node test/pc/run.cjs
+        env:
+          TZ: Asia/Seoul
+
+  next:
+    if: github.event_name != 'workflow_run'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            build: --win nsis portable
+          - os: macos-15-intel
+            build: --mac zip --x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm i --no-save --no-audit --no-fund playwright@1
+        env: *pw
+      # 발행한 것보다 높은 번호로 만든다
+      - run: npx electron-builder ${{ matrix.build }} --publish never -c.extraMetadata.version=99.0.0
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+      - run: node test/pc/release.cjs dist
+        env: &rel
+          GH_TOKEN: ${{ github.token }}
+          SHOTS: ${{ runner.temp }}/shots
+      # 화면을 기록에도 남긴다 (눈으로 확인하려고)
+      - name: Screenshots
+        if: always()
+        shell: bash
+        run: &shots |
+          cd "$RUNNER_TEMP/shots" || exit 0
+          for f in *.jpg; do
+            [ -f "$f" ] || continue
+            echo "=== IMG $f $(wc -c < "$f" | tr -d ' ') ==="
+            base64 < "$f" | tr -d '\r\n' | fold -w 120 | sed 's/^/IMG64 /'
+            echo
+            echo "=== END ==="
+          done
+
+  release:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v'))
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm i --no-save --no-audit --no-fund --no-package-lock --prefix test/pc playwright@1
+        env: *pw
+      - run: node test/pc/release.cjs
+        env: *rel
+      - name: Screenshots
+        if: always()
+        shell: bash
+        run: *shots

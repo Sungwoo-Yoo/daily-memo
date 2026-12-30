@@ -1,5 +1,5 @@
 'use strict';
-/* exported $, $$, pad, ymd, parseYmd, addDays, todayStr, uid, dayId, dayOfId, el, icon, toast, softKeys, typing, popMenu, ask, sanitize, isImeKey, escapeHtml, WEEK, relLabel, fmtTime, toView, fromView */
+/* exported $, $$, pad, ymd, parseYmd, addDays, todayStr, uid, dayId, dayOfId, el, icon, toast, softKeys, typing, MAC_KEYS, modKey, popMenu, ask, sanitize, isImeKey, escapeHtml, WEEK, relLabel, fmtTime, toView, fromView, whyText */
 
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 const $ = (s, root = document) => root.querySelector(s);
@@ -24,10 +24,29 @@ const dayOfId = (id) => (/^d(\d{4}-\d{2}-\d{2})-/.exec(id || '') || [])[1] || nu
 const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const fmtTime = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
+// 저장하지 못한 까닭을 알아볼 수 있는 말로. 윈도우에서는 백신이나 원드라이브가 파일을 잠깐 잡고 있을 때가 있다
+const WHY = {
+  EBUSY: '다른 프로그램이 파일을 쓰고 있어요',
+  EPERM: '권한이 없거나 다른 프로그램이 쓰고 있어요',
+  EACCES: '권한이 없거나 다른 프로그램이 쓰고 있어요',
+  EROFS: '읽기만 할 수 있는 폴더예요',
+  ENOSPC: '남은 저장 공간이 없어요',
+  ENOENT: '저장 폴더를 찾을 수 없어요',
+};
+function whyText(e) {
+  const m = String((e && e.message) || e).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '');
+  return m.replace(/(^| - )(E[A-Z]+): [\s\S]*$/, (all, pre, code) => (WHY[code] ? pre + WHY[code] : all)); // "동기화 실패: 파일 - EBUSY: …" 도
+}
+
 // 한글 등 IME 조합 중인 키 입력인지 (조합 중 Enter 는 글자 확정용이므로 무시해야 한다)
 //  - macOS 크롬 계열은 조합 확정 Enter 와 실제 Enter 를 따로 보내고, 첫 번째에 isComposing=true
 //  - Windows 는 조합 중 keyCode 229 로 보낸다
 const isImeKey = (e) => e.isComposing || e.keyCode === 229;
+
+// 맥 · 아이패드 자판인지. 여기서는 단축키에 ⌘ 만 쓴다
+// (맥의 ⌃F ⌃B ⌃D 는 커서를 옮기고 지우는 키라서, 검색 · 굵게 · 오늘로 바꿔 버리면 안 된다)
+const MAC_KEYS = window.api.platform === 'darwin' || /Mac|iPhone|iPad/.test(navigator.platform);
+const modKey = (e) => e.metaKey || (e.ctrlKey && !MAC_KEYS);
 
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);

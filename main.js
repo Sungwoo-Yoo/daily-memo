@@ -77,13 +77,16 @@ const SECRETS = [
   ['encryption', 'passphrase'],
 ];
 
+// 로그인을 이 컴퓨터에 저장할 수 있는지. 키링이 없을 수 있는 리눅스와, 이미 로그인해서 쓰고 있을 때만 묻는다.
+// 맥에서는 물어보는 것만으로 키체인을 열게 되어, 로그인도 안 한 사람에게 업데이트할 때마다 암호를 묻는 창이 뜬다
+const canSaveSecrets = (s) => (process.platform !== 'linux' && !s.cloud.enabled) || safeStorage.isEncryptionAvailable();
 // 화면 쪽에 넘기는 설정: 잠금 PIN 해시는 빼고
 function publicSettings(s) {
   const { salt, hash, ...lock } = s.lock;
   return {
     ...s,
     lock: { ...lock, hasPin: !!hash },
-    cloud: { enabled: s.cloud.enabled, server: s.cloud.server, email: s.cloud.email, codeLeft: !!(s.cloud.enabled && s.cloud.code), canSave: safeStorage.isEncryptionAvailable() },
+    cloud: { enabled: s.cloud.enabled, server: s.cloud.server, email: s.cloud.email, codeLeft: !!(s.cloud.enabled && s.cloud.code), canSave: canSaveSecrets(s) },
     canAutoInstall: canAutoInstall(),
     titleOverlay: OVERLAY,
     version: app.getVersion(),
@@ -160,13 +163,11 @@ function saveSettings(s) {
     const kept = lockedSecrets[`${grp}.${key}`];
     if (kept && !copy.sync[grp][key]) copy.sync[grp][key + 'Enc'] = kept;
   }
-  if (safeStorage.isEncryptionAvailable()) {
-    for (const [grp, key] of SECRETS) {
-      const o = copy.sync[grp];
-      if (o[key]) {
-        o[key + 'Enc'] = safeStorage.encryptString(o[key]).toString('base64');
-        delete o[key];
-      }
+  for (const [grp, key] of SECRETS) {
+    const o = copy.sync[grp];
+    if (o[key] && safeStorage.isEncryptionAvailable()) {
+      o[key + 'Enc'] = safeStorage.encryptString(o[key]).toString('base64');
+      delete o[key];
     }
   }
   fs.mkdirSync(USER_DIR, { recursive: true });
@@ -862,12 +863,14 @@ async function installUpdate(password) {
 // ---------------------------------------------------------------- 창
 const APP_URL = pathToFileURL(path.join(__dirname, 'src', 'index.html')).href;
 const isDark = () => (settings.theme === 'system' ? nativeTheme.shouldUseDarkColors : settings.theme === 'dark');
+// 새로 고침: 쓰던 글부터 저장하고
+const RELOAD = { label: '새로 고침', accelerator: 'CommandOrControl+R', click: () => requestFlush().then(() => win && !win.isDestroyed() && win.webContents.reload()) };
 // 메뉴 줄 대신: 왼쪽 위 로고를 누르면 나오는 메뉴
 function popupAppMenu() {
   Menu.buildFromTemplate([
     { label: '빠른 메모', accelerator: settings.quickShortcut || undefined, registerAccelerator: false, click: showQuick },
     { type: 'separator' },
-    { role: 'reload', label: '새로 고침' },
+    RELOAD,
     { role: 'togglefullscreen', label: '전체 화면' },
     { type: 'separator' },
     { role: 'quit', label: '종료' },
@@ -919,12 +922,18 @@ function createWindow() {
       if (/^https?:/.test(url)) shell.openExternal(url);
     }
   });
-  // 트레이에 남기: 창을 닫으면 숨기기만 한다
+  // 창을 닫으면 쓰던 글부터 저장한 다음 트레이에 남기거나(숨기기) 닫는다. 끝낼 때(quitting)는 before-quit 에서 이미 저장했다
+  const me = win;
+  let saved = false;
   win.on('close', (e) => {
-    if (!quitting && settings.closeToTray && tray) {
-      e.preventDefault();
-      requestFlush().then(() => win && !win.isDestroyed() && win.hide());
-    }
+    if (quitting || saved) return;
+    e.preventDefault();
+    requestFlush().then(() => {
+      if (me.isDestroyed()) return;
+      if (settings.closeToTray && tray) return me.hide();
+      saved = true;
+      me.close();
+    });
   });
   // 화면이 죽으면(메모리 부족 등) 흰 창으로 남지 않게 다시 불러온다. 곧바로 또 죽으면 멈춘다
   let died = 0;
@@ -933,7 +942,11 @@ function createWindow() {
     died = Date.now();
     setTimeout(() => win && !win.isDestroyed() && win.webContents.reload(), 300);
   });
-  win.on('closed', () => (win = null));
+  win.on('closed', () => {
+    win = null;
+    // 숨겨 둔 빠른 메모 창이 있으면 window-all-closed 가 오지 않는다 → 직접 끝낸다 (맥은 창을 닫아도 앱이 남는다)
+    if (process.platform !== 'darwin') app.quit();
+  });
 }
 
 function showMain(date) {
@@ -1063,7 +1076,7 @@ function buildMenu() {
     {
       label: '보기',
       submenu: [
-        { role: 'reload', label: '새로 고침' },
+        RELOAD,
         { role: 'toggleDevTools', label: '개발자 도구' },
         { type: 'separator' },
         { role: 'togglefullscreen', label: '전체 화면' },

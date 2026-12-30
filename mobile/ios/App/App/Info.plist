@@ -37,6 +37,11 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<!-- 메모에 이미지를 넣을 때 "사진 찍기", 메모의 이미지를 길게 눌러 "사진에 저장" (없으면 누르는 순간 앱이 꺼진다) -->
+	<key>NSCameraUsageDescription</key>
+	<string>메모에 넣을 사진을 찍을 때 카메라를 사용합니다.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>메모에 있는 이미지를 사진 앱에 저장할 때 사용합니다.</string>
 	<!-- 앱 아이콘을 길게 누르면 나오는 메뉴 (SceneDelegate.swift) -->
 	<key>UIApplicationShortcutItems</key>
 	<array>

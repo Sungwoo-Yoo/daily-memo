@@ -1,8 +1,10 @@
-# 아이폰·아이패드 IPA 를 릴리스 페이지에 올린다: 릴리스 페이지에서 ios-v* 태그(예: ios-v0.1.1)로
-# 릴리스를 발행하거나 그 태그를 푸시하면 실제 기기용으로 빌드해서 올린다.
-# 애플 개발자 계정이 아직 없어서 "서명 안 된" IPA 다: Sideloadly / AltStore 가 내 애플 ID 로 서명해서 설치한다.
+# 아이폰·아이패드 앱: 릴리스 페이지에서 ios-v* 태그(예: ios-v0.1.1)로 릴리스를 발행하거나 그 태그를 푸시하면
+# 실제 기기용으로 한 번 빌드해서 두 곳에 올린다.
+#  1. TestFlight (App Store Connect): 애플이 관리하는 인증서로 서명해서 올린다.
+#     저장소 Settings → Secrets and variables → Actions 에 ASC_ISSUER_ID · ASC_KEY_ID · ASC_KEY_P8(관리자 권한 팀 키) · APPLE_TEAM_ID
+#  2. 릴리스 페이지: "서명 안 된" IPA. Sideloadly / AltStore 가 내 애플 ID 로 서명해서 설치한다
 # 데스크톱 자동 업데이트가 이 릴리스를 최신으로 착각하지 않도록 "Latest" 로 표시하지 않는다.
-# 이 파일을 mobile 브랜치에 고쳐 올리면 릴리스 없이 빌드·검사만 한다 (Artifacts 에 IPA).
+# 이 파일을 mobile 브랜치에 고쳐 올리면 릴리스는 건드리지 않고 빌드해서 TestFlight 에만 올린다 (Artifacts 에 IPA).
 name: ios-release
 on:
   push:
@@ -15,6 +17,8 @@ jobs:
   release:
     runs-on: macos-26
     timeout-minutes: 40
+    outputs:
+      build: ${{ steps.version.outputs.build }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,6 +33,7 @@ jobs:
           node build.mjs
           npx cap sync ios
       - name: Version
+        id: version
         run: |
           P=$(node -p "require('./mobile/package.json').version")
           if [[ "$GITHUB_REF" == refs/tags/ios-v* ]]; then V=${GITHUB_REF_NAME#ios-v}; else V=$P; fi
@@ -36,19 +41,26 @@ jobs:
           echo "tag $V / package.json $P / Xcode MARKETING_VERSION $X"
           [ "$V" = "$P" ] && [ "$V" = "$X" ] || { echo "::error::태그($V), mobile/package.json($P), Xcode MARKETING_VERSION($X) 이 같아야 해요"; exit 1; }
           echo "V=$V" >> "$GITHUB_ENV"
+          # TestFlight 는 올릴 때마다 빌드 번호가 커져야 한다: 17 → 17.<실행 번호>.<다시 실행한 횟수>
+          N=$(grep -m1 -oE 'CURRENT_PROJECT_VERSION = [^;]+' mobile/ios/App/App.xcodeproj/project.pbxproj | awk '{print $3}')
+          BUILD="$N.$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+          echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+      # 서명은 아래 testflight 작업이 한다 (여기서는 npm 패키지의 코드가 돌므로 애플 키를 주지 않는다)
       - name: Build (device, unsigned)
         working-directory: mobile/ios/App
         run: |
           xcodebuild -version
           xcodebuild -project App.xcodeproj -scheme App -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/dd" \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" -archivePath "$RUNNER_TEMP/DailyMemo.xcarchive" \
+            CURRENT_PROJECT_VERSION="$BUILD" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= \
-            build > "$RUNNER_TEMP/xcodebuild.log" 2>&1 || { grep -E 'error:' "$RUNNER_TEMP/xcodebuild.log" | head -40; tail -60 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
+            archive > "$RUNNER_TEMP/xcodebuild.log" 2>&1 || { grep -E 'error:' "$RUNNER_TEMP/xcodebuild.log" | head -40; tail -60 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
           tail -3 "$RUNNER_TEMP/xcodebuild.log"
       - name: Package IPA + check
         run: |
-          A="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/App.app"
+          A="$RUNNER_TEMP/DailyMemo.xcarchive/Products/Applications/App.app"
           ls "$A"
           # 실제 아이폰용(arm64, iOS) 인지
           lipo -archs "$A/App" | tee /dev/stderr | grep -qx arm64
@@ -56,6 +68,9 @@ jobs:
           # 버전 · 번들 ID
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' "$A/Info.plist"
           [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$A/Info.plist")" = "$V" ]
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$A/Info.plist")" = "$BUILD" ]
+          # 애플이 요구하는 개인정보 목록이 들어 있는지
+          plutil -lint "$A/PrivacyInfo.xcprivacy"
           # 화면 파일이 들어 있고 시험 코드는 빠졌는지
           grep -q 'src="mobile.js"' "$A/public/index.html"
           ! grep -q selftest "$A/public/index.html"
@@ -66,10 +81,16 @@ jobs:
           (cd ipa && zip -qry "../out/DailyMemo-$V-ios-unsigned.ipa" Payload)
           ls -l out
           (cd out && shasum -a 256 *.ipa | tee SHA256SUMS.txt)
+          ditto -c -k --keepParent "$RUNNER_TEMP/DailyMemo.xcarchive" archive.zip
       - uses: actions/upload-artifact@v4
         with:
           name: ios-ipa
           path: out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-archive
+          path: archive.zip
+          retention-days: 3
       - name: Release
         if: startsWith(github.ref, 'refs/tags/ios-v')
         env:
@@ -96,3 +117,90 @@ jobs:
           echo "desktop latest: $T"
           [ -n "$T" ] && gh release edit "$T" --latest
           gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name
+
+  # 애플 키가 맞는지 먼저 본다 (릴리스 페이지에 올리는 일과는 상관없이)
+  apple:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        run: node .github/asc.mjs check
+        env: &asc
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+  testflight:
+    needs: [release, apple]
+    if: needs.apple.outputs.ready == 'true'
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-archive
+      # 공개 저장소라 로그도 공개다: 도구의 출력은 파일로 받고, 이름을 가린 오류 줄만 보여 준다
+      - name: Sign + upload
+        env: *asc
+        run: |
+          umask 077
+          K="$RUNNER_TEMP/private_keys"
+          mkdir -p "$K"
+          trap 'rm -rf "$K"' EXIT
+          node .github/asc.mjs key > "$K/AuthKey_$ASC_KEY_ID.p8"
+          show() { grep -iE "$1" "$2" | sed -E 's/(Apple|iPhone|iOS) (Distribution|Development): [^("]*/\1 \2: ○○ /g; s/([Tt]eam|for|account|named) "[^"]*"/\1 "○○"/g; s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/○○/g' | sort -u | head -30; }
+
+          ditto -x -k archive.zip .
+          cat > "$RUNNER_TEMP/options.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          L="$RUNNER_TEMP/export.log"
+          xcodebuild -exportArchive -archivePath DailyMemo.xcarchive -exportPath "$RUNNER_TEMP/ipa" \
+            -exportOptionsPlist "$RUNNER_TEMP/options.plist" -allowProvisioningUpdates \
+            -authenticationKeyPath "$K/AuthKey_$ASC_KEY_ID.p8" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            > "$L" 2>&1 || { show 'error|fail|denied|permission' "$L"; exit 1; }
+
+          # 서명한 앱 확인: 우리 팀의 App Store 용 서명인지, 앱 ID 와 키체인 권한이 들어 있는지
+          IPA=$(ls "$RUNNER_TEMP"/ipa/*.ipa)
+          mkdir signed && ditto -x -k "$IPA" signed
+          A=signed/Payload/App.app
+          codesign --verify --deep --strict "$A"
+          codesign -d --entitlements - --xml "$A" 2>/dev/null > "$RUNNER_TEMP/ent.plist"
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :application-identifier' "$RUNNER_TEMP/ent.plist")" = "$APPLE_TEAM_ID.org.dailymemo.app" ]
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :get-task-allow' "$RUNNER_TEMP/ent.plist" 2>/dev/null || echo false)" = false ]
+          /usr/libexec/PlistBuddy -c 'Print :beta-reports-active' "$RUNNER_TEMP/ent.plist"
+
+          U="$RUNNER_TEMP/upload.log"
+          API_PRIVATE_KEYS_DIR="$K" xcrun altool --upload-app -t ios -f "$IPA" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" > "$U" 2>&1 \
+            || { show 'error|fail|invalid|message' "$U"; exit 1; }
+          show 'warn|no errors|succe' "$U"
+
+  # 애플이 다 처리했는지 (받아들였는지) 까지 본다
+  wait:
+    needs: [release, testflight]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - run: node .github/asc.mjs wait "${{ needs.release.outputs.build }}"
+        env: *asc

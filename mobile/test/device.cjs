@@ -100,7 +100,7 @@ const ok = (c, m) => {
   await device.shell('am start -n org.dailymemo.app/.MainActivity');
   let page2 = await connect('WebView 다시 연결');
   const appPid = async () => (await device.shell('pidof org.dailymemo.app').catch(() => '')).toString().trim();
-  const pid2 = await appPid();
+  let pid2 = await appPid();
   await page2.waitForFunction(() => document.querySelector('#editor') && /에뮬레이터에서 쓴 메모/.test(document.querySelector('#editor').textContent), null, { timeout: 60000 }).catch(() => {});
   ok((await page2.textContent('#editor')).includes('에뮬레이터에서 쓴 메모'), '앱을 다시 켜도 메모 유지');
   const s = await page2.evaluate(() => window.api.settings.get());
@@ -118,19 +118,31 @@ const ok = (c, m) => {
   // 알림 · 정확한 알람 권한은 사람이 누르는 대신 미리 허용해 둔다
   await device.shell('pm grant org.dailymemo.app android.permission.POST_NOTIFICATIONS').catch(() => {});
   await device.shell('appops set org.dailymemo.app SCHEDULE_EXACT_ALARM allow').catch(() => {});
-  const al = await page2.evaluate(async () => {
+  const setAlarm = () => page2.evaluate(async () => {
     const pad = (n) => String(n).padStart(2, '0');
     const d = new Date(Date.now() + 120000); // 2분 뒤 (분 단위라 1~2분 뒤에 울림)
     const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
     const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
     const r = await window.api.todos.get();
-    const todos = [...(r.ok === false ? [] : r), { id: 'alarm-test', text: '에뮬레이터 알림 시험', time, date, done: false, created: Date.now() }];
+    const todos = [...(r.ok === false ? [] : r).filter((x) => x.id !== 'alarm-test'), { id: 'alarm-test', text: '에뮬레이터 알림 시험', time, date, done: false, created: Date.now() }];
     await window.api.todos.set(todos);
     await window.api.settings.set({ alarms: true });
     await new Promise((res) => setTimeout(res, 3000));
     const s = await window.api.settings.get();
     return { time, alarms: s.alarms };
   }).catch((e) => ({ error: e.message }));
+  let al = await setAlarm();
+  // 막 부팅한 에뮬레이터의 구글 서비스가 꺼지면, 거기서 글꼴을 빌려 쓰던 앱도 안드로이드가 함께 끈다 (앱 잘못이 아님)
+  // → 기록에 그 까닭이 적혀 있을 때만 앱을 다시 켜고 한 번 더 한다
+  if (al.error && page2.isClosed() && /am_kill[^\n]*org\.dailymemo\.app[^\n]*depends on provider com\.google\./.test((await device.shell('logcat -d -b events').catch(() => '')).toString())) {
+    console.log('  구글 서비스가 꺼지며 앱도 꺼졌음 → 다시 켜고 한 번 더');
+    await device.shell('am start -n org.dailymemo.app/.MainActivity');
+    await new Promise((r) => setTimeout(r, 3000));
+    page2 = await connect('함께 꺼진 앱 다시 연결');
+    await page2.waitForSelector('#note-title', { timeout: 60000 });
+    pid2 = await appPid();
+    al = await setAlarm();
+  }
   let alarmDump = '';
   // 지난 기록이 아니라 지금 걸려 있는 알람을 본다
   const pendingAlarm = () => /RTC_WAKEUP[^\n]*org\.dailymemo\.app/.test(alarmDump);

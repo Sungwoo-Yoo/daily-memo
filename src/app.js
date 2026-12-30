@@ -401,6 +401,7 @@ async function openNote(target, read, show) {
 const navDate = () => noteDate(opening || current);
 const shiftDay = (n) => navDate() && openDaily(addDays(navDate(), n));
 
+const dayKicker = (date) => `${date.slice(0, 4)}년, ${relLabel(date)}`;
 function openDaily(date, { keepScroll = false } = {}) {
   const read = async () => {
     const todosRead = pullTodos(api.todos.ensure(date)); // 그 날의 반복 할 일이 들어간 목록
@@ -411,7 +412,7 @@ function openDaily(date, { keepScroll = false } = {}) {
   return openNote({ kind: 'daily', date }, read, (r) => {
     const d = parseYmd(date);
     viewMonth = { y: d.getFullYear(), m: d.getMonth() };
-    $('#note-kicker').textContent = `${d.getFullYear()}년, ${relLabel(date)}`;
+    $('#note-kicker').textContent = dayKicker(date);
     $('#note-title').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEK[d.getDay()]}요일`;
     $('#note-title').hidden = false;
     $('#pinned-title').hidden = true;
@@ -2186,18 +2187,32 @@ function bindEvents() {
   api.onOpenToday(() => openDaily(todayStr()));
   api.onToast(toast);
 
-  // 자정이 지나면 새 날의 메모를 연다
-  setInterval(() => {
-    const t = todayStr();
-    if (t === lastToday || composing) return;
-    const wasOnToday = current.kind === 'daily' && current.date === lastToday;
-    lastToday = t;
-    if (wasOnToday) openDaily(t);
-    else {
-      renderSide();
-      renderTodos();
-    }
-  }, 30 * 1000);
+}
+
+// 날이 바뀌면 새 날의 메모를 연다 (comeBack 이 부른다). 자정을 넘겨 쓰고 있으면 쓰던 메모를 그대로 두고 알려만 준다.
+// 손을 뗀 지 10분이 지나면 넘어간다
+let dayTold = '';
+async function newDay() {
+  const t = todayStr();
+  if (t === lastToday || composing || opening) return;
+  const onToday = current.kind === 'daily' && current.date === lastToday;
+  if (onToday && !locked && Date.now() - lastActive < 10 * 60 * 1000) {
+    if (dayTold === t) return;
+    dayTold = t;
+    $('#note-kicker').textContent = dayKicker(current.date);
+    renderSide();
+    renderTodos();
+    return toast('날짜가 바뀌었어요. 쓰던 메모는 그대로 두었어요.', { action: '오늘 메모 열기', onAction: () => openDaily(todayStr()) });
+  }
+  if (onToday) {
+    await openDaily(t);
+    // 여는 사이 다른 기기의 변경을 읽느라 어제 메모로 돌아왔으면 다음에 다시
+    if (current.kind === 'daily' && current.date === lastToday && !dirty) return;
+  } else {
+    renderSide();
+    renderTodos();
+  }
+  lastToday = t;
 }
 
 // 도움말: 단축키의 Ctrl / ⌘ 는 쓰는 컴퓨터에 맞춰 보여 준다

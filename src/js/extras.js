@@ -1,10 +1,10 @@
 'use strict';
 /* global readOnlyStop, api, Recur, settings, current, todos, saveTodos, renderTodos, viewDate, dailyDates, noteDate, subNotes, dayLabel, pinned, flush,
    openDaily, openPinned, renderPinned, mdToRich, renderMd, sanitize, el, $, $$, toast, isImeKey, uid, parseYmd,
-   addDays, todayStr, WEEK, noteTitle, editor, mdSrc, focusOnOpen, todosFor, imeResume, softKeys */
+   addDays, todayStr, WEEK, noteTitle, editor, mdSrc, focusOnOpen, todosFor, imeResume, softKeys, newDay */
 /* exported openRecur, skipRecur, templateFor, renderTags, scheduleRefs, tagSearch, decorateRefs,
    bindRefs, renderBacklinks, openRange, renderExtraSettings, readExtraSettings, bindExtraSettings,
-   applyLockSettings, initLock, lockNow, initUpdate */
+   applyLockSettings, initLock, lockNow, comeBack, initUpdate */
 // v1.1 기능: 반복 할 일 · 일일 양식 · 태그 · [[링크]] · 모아보기 · 백업 · 잠금 · 업데이트
 
 // =====================================================================
@@ -689,8 +689,17 @@ async function tryUnlock() {
   }
 }
 
+// 앱으로 돌아왔을 때와 건드리는 순간: 오래 비웠으면 잠그고, 날이 바뀌었으면 새 날의 메모를 연다.
+// 타이머만 믿을 수 없다: 휴대폰은 앱을 내리면, PC 는 절전하면 타이머도 멈춘다. 다음 날 돌아와 바로 건드리면 "방금 쓴 것" 이 되어 잠기지 않는다
+function comeBack() {
+  const m = Number(settings.lock.idleMin) || 0;
+  if (m > 0 && Date.now() - lastActive > m * 60 * 1000) lockNow();
+  newDay();
+}
+
 function initLock() {
   const touch = () => {
+    comeBack();
     if (!locked) lastActive = Date.now();
   };
   for (const ev of ['keydown', 'pointerdown', 'mousemove', 'wheel', 'touchstart', 'touchmove', 'input']) window.addEventListener(ev, touch, { capture: true, passive: true });
@@ -709,10 +718,9 @@ function initLock() {
     }
   });
   $('#lock-go').addEventListener('click', tryUnlock);
-  setInterval(() => {
-    const m = Number(settings.lock.idleMin) || 0;
-    if (m > 0 && Date.now() - lastActive > m * 60 * 1000) lockNow();
-  }, 15 * 1000);
+  setInterval(comeBack, 5 * 1000);
+  document.addEventListener('visibilitychange', () => document.hidden || comeBack());
+  window.addEventListener('focus', comeBack);
   if (!imeResume) lockNow(); // 켜져 있으면 시작하자마자 잠근다 (한글 입력 복구로 방금 새로 고친 경우는 제외)
 }
 

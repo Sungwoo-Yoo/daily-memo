@@ -169,7 +169,7 @@ function fromView(html) {
 function sanitize(html) {
   const tpl = document.createElement('template');
   tpl.innerHTML = fromView(html || '');
-  tpl.content.querySelectorAll('script,style,iframe,object,embed,link,meta,base,form,frame,frameset,svg,math').forEach((n) => n.remove());
+  tpl.content.querySelectorAll('script,style,iframe,object,embed,link,meta,base,form,frame,frameset,svg,math,noscript,template').forEach((n) => n.remove());
   tpl.content.querySelectorAll('*').forEach((n) => {
     for (const a of [...n.attributes]) {
       const name = a.name.toLowerCase();

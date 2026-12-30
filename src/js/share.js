@@ -1,18 +1,39 @@
 'use strict';
-/* global fromView, $, api, toast, current, isMd, mdSrc, editor, renderMd, noteTitle, pinned, flush, cloudActive, cloudState, WEEK, parseYmd, clFmtDate */
-/* exported initShare, shareRender, shareSaved */
+/* global fromView, $, api, toast, ask, current, isMd, mdSrc, editor, renderMd, noteTitle, pinned, flush, isWeb, cloudActive, cloudState, canPay, WEEK, parseYmd, clFmtDate */
+/* exported initShare, shareRender, shareSaved, shareDeleted, shareIsOn */
 // 링크 공유 (Daily Memo 클라우드 구독자 전용)
 //  - "공유" → 이 메모를 새 열쇠로 암호화해 올리고 링크를 만든다 (열쇠는 링크의 # 뒤에만)
 //  - 공유 중인 메모를 고치면 몇 초 뒤 같은 링크의 내용도 바뀐다
 //  - 기한(7일 · 30일 · 없음), 공유 끊기
 
 let shareMap = new Map(); // note → { id, link, expires, views, updated }
-let shareLoaded = false;
-const shareTimers = new Map(); // note → 갱신 예약
+let shareAt = 0; // 목록을 마지막으로 받은 때
+const shareTimers = new Map(); // note → 올리기 예약
+const shareTold = new Set(); // 너무 커서 못 올린다고 알린 메모 (고칠 때마다 알리지 않게)
 
-const shareRetry = new Map(); // note → 다시 올리기 (연결이 끊겨 못 올린 것)
+// 아직 공유 페이지에 반영하지 못한 것: note → 'update'(고친 내용 올리기) | 'stop'(공유 끊기).
+// 고치자마자 앱을 끄거나 인터넷이 끊겨도 잊지 않게 적어 두고, 다시 연결되면 이어서 한다 (shareCatchUp)
+const SHARE_TODO = 'dm-share-todo';
+const shareStore = () => (isWeb() && localStorage.getItem('dm-remember') !== '1' ? sessionStorage : localStorage);
+function shareTodo() {
+  try {
+    return JSON.parse(shareStore().getItem(SHARE_TODO)) || {};
+  } catch {
+    return {};
+  }
+}
+function shareMark(key, what) {
+  const all = shareTodo();
+  if (all[key] === what) return;
+  if (what) all[key] = what;
+  else delete all[key];
+  try {
+    shareStore().setItem(SHARE_TODO, JSON.stringify(all));
+  } catch {}
+}
 
 const shareNoteKey = (c = current) => (c.kind === 'daily' ? 'daily:' + c.date : 'pinned:' + c.id);
+const shareNoteOf = (key) => (key.startsWith('daily:') ? { kind: 'daily', date: key.slice(6) } : { kind: 'pinned', id: key.slice(7) });
 const shareAvailable = () => !!(api.cloud && api.cloud.share) && cloudActive();
 
 async function shareLoad() {
@@ -20,8 +41,19 @@ async function shareLoad() {
   const r = await api.cloud.shares();
   if (!r.ok) return;
   shareMap = new Map(r.shares.map((s) => [s.note, s]));
-  shareLoaded = true;
+  shareAt = Date.now();
   shareRender();
+  shareCatchUp();
+}
+
+// 남은 것 이어서 하기. 다른 기기의 변경까지 다 받은 뒤에만 (받기 전의 내용으로 되돌리지 않게)
+function shareCatchUp() {
+  if (cloudState.state !== 'online') return;
+  for (const [key, what] of Object.entries(shareTodo())) {
+    if (!shareMap.has(key)) shareMark(key, null); // 공유하지 않는 메모거나 이미 끊었다
+    else if (what === 'stop') shareEnd(key);
+    else shareSoon(key);
+  }
 }
 
 // 머리의 "공유" 단추: 클라우드를 쓸 때만, 공유 중이면 "공유 중"
@@ -47,28 +79,65 @@ function shareTitleOf(c) {
 // 휴대폰 · 웹에서는 화면의 이미지 주소가 그 기기 주소라서 memo:// 로 되돌려야 묶음에 이미지가 들어간다
 const shareHtmlOf = (content, format) => fromView(format === 'md' ? renderMd(content) : content);
 
-// app.js 의 저장(flush)이 끝날 때마다: 공유 중인 메모면 3초 뒤 새 내용을 올린다 (연달아 고치면 한 번만)
-function shareSaved(target, content, format) {
+// app.js 에서 메모를 저장할 때마다: 공유 중인 메모면 3초 뒤 새 내용을 올린다 (연달아 고치면 한 번만)
+function shareSaved(target) {
+  if (!shareAvailable()) return;
   const key = shareNoteKey(target);
-  if (!shareMap.has(key) || !shareAvailable()) return;
-  shareRetry.delete(key);
+  const old = Date.now() - shareAt > 5 * 60_000; // 그사이 다른 기기에서 공유했을 수 있다 → 목록부터 새로 받는다
+  if (!old && !shareMap.has(key)) return;
+  shareMark(key, 'update');
+  if (old) shareLoad();
+  else shareSoon(key);
+}
+function shareSoon(key) {
   clearTimeout(shareTimers.get(key));
-  shareTimers.set(key, setTimeout(async () => {
-    shareTimers.delete(key);
-    const r = await api.cloud.shareUpdate({ note: key, title: shareTitleOf(target), html: shareHtmlOf(content, format) });
-    if (r.ok && !r.share) {
-      // 다른 기기에서 공유를 끊었다
-      shareMap.delete(key);
-      shareRender();
-    } else if (r.ok) {
-      shareMap.set(key, { ...shareMap.get(key), updated: Date.now() });
-      if ($('#share-dlg').open) shareRenderDlg();
-    } else if (r.code === 'plan_expired') {
-      toast('구독이 끝나 공유 페이지를 고치지 못했어요');
-    } else if (!shareTimers.has(key)) {
-      shareRetry.set(key, () => shareSaved(target, content, format)); // 연결이 끊김 → 다시 연결되면 올린다
+  shareTimers.set(key, setTimeout(() => shareSend(key), 3000));
+}
+async function shareSend(key) {
+  shareTimers.delete(key);
+  const c = shareNoteOf(key);
+  let r;
+  try {
+    const n = c.kind === 'daily' ? await api.daily.read(c.date) : await api.pinned.read(c.id);
+    if (!n) return shareMark(key, null);
+    r = await api.cloud.shareUpdate({ note: key, title: shareTitleOf(c), html: shareHtmlOf(n.content, n.format) });
+  } catch (e) {
+    r = { ok: false, error: e.message };
+  }
+  if (shareTimers.has(key)) return; // 올리는 사이 또 고쳤다
+  if (!r.ok) {
+    if (r.code === 'plan_expired') toast('구독이 끝나 공유 페이지를 고치지 못했어요');
+    else if (/^(too_large|quota)$/.test(r.code) && !shareTold.has(key)) {
+      shareTold.add(key);
+      toast('공유 페이지에는 고친 내용을 올리지 못했어요. ' + r.error);
     }
-  }, 3000));
+    return; // 적어 둔 채로 둔다 → 다시 연결되면 올린다
+  }
+  shareTold.delete(key);
+  shareMark(key, null);
+  if (r.share) shareMap.set(key, { ...shareMap.get(key), updated: Date.now() });
+  else shareMap.delete(key); // 다른 기기에서 공유를 끊었다
+  shareRender();
+  if ($('#share-dlg').open) shareRenderDlg();
+}
+
+// 공유 중인 메모를 지웠다 → 링크도 닫는다 (메모가 없으면 공유 창을 열 수 없어 끊을 길이 없다)
+const shareIsOn = (id) => shareMap.has('pinned:' + id);
+function shareDeleted(id) {
+  if (!shareAvailable()) return;
+  const key = 'pinned:' + id;
+  shareMark(key, 'stop');
+  if (shareMap.has(key)) shareEnd(key);
+  else shareLoad(); // 방금 다른 기기에서 공유했을 수 있다
+}
+async function shareEnd(key) {
+  clearTimeout(shareTimers.get(key));
+  shareTimers.delete(key);
+  const r = await api.cloud.unshare(shareMap.get(key).id);
+  if (!r.ok && r.code !== 'not_found') return; // 다시 연결되면 끊는다
+  shareMark(key, null);
+  shareMap.delete(key);
+  shareRender();
 }
 
 // ---------------------------------------------------------------- 공유 창
@@ -123,7 +192,7 @@ async function shareCreate() {
   });
   btn.disabled = false;
   if (!r.ok) {
-    if (r.code === 'plan_expired') return shareMsg('구독 중일 때 링크를 만들 수 있어요.' + (api.cloud.subscribe ? ' 설정 → Daily Memo 클라우드에서 구독해 주세요.' : ''), true);
+    if (r.code === 'plan_expired') return shareMsg('구독 중일 때 링크를 만들 수 있어요.' + (canPay() ? ' 설정 → 클라우드·동기화 → 계정 관리에서 구독할 수 있어요.' : ''), true);
     return shareMsg(r.error, true);
   }
   shareMap.set(key, r.share);
@@ -178,20 +247,17 @@ function initShare() {
     const link = $('#share-link').value;
     if (/^https?:\/\//.test(link)) window.open(link, '_blank', 'noopener');
   });
-  if (api.cloud && api.cloud.onStatus) {
-    api.cloud.onStatus((s) => {
-      if (!cloudActive()) {
-        shareMap = new Map();
-        shareLoaded = false;
-      } else if (!shareLoaded && s && s.state !== 'loggedout') shareLoad();
-      if (s && s.state === 'online' && shareRetry.size) {
-        const todo = [...shareRetry.values()];
-        shareRetry.clear();
-        for (const fn of todo) fn();
-      }
-      shareRender();
-    });
-  }
+  let was = cloudState.state;
+  api.cloud?.onStatus?.((s) => {
+    if (!cloudActive()) {
+      shareMap = new Map();
+      shareAt = 0;
+      shareStore().removeItem(SHARE_TODO);
+    } else if (s.state === 'online' && was !== 'online') shareLoad();
+    was = s.state;
+    shareRender();
+  });
+  window.addEventListener('focus', () => Date.now() - shareAt > 60_000 && shareLoad()); // 다른 기기에서 공유하고 돌아왔을 때
   shareRender();
-  shareLoad();
+  api.cloud?.status().then(shareLoad); // initCloud 가 cloudState 를 채운 다음
 }

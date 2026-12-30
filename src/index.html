@@ -346,6 +346,8 @@
         <label><span id="cl-pw-label">비밀번호</span><input id="cl-pw" type="password" autocomplete="current-password" /></label>
         <label id="cl-pw2-row">비밀번호 확인<input id="cl-pw2" type="password" autocomplete="new-password" /></label>
       </div>
+      <label class="check cl-agree cl-terms-row"><input type="checkbox" id="cl-terms" />
+        <span>만 14세 이상이고, <a href="https://dailymemo.org/terms/" target="_blank" rel="noopener">이용약관</a>에 동의하며 <a href="https://dailymemo.org/privacy/" target="_blank" rel="noopener">개인정보 처리방침</a>을 확인했어요.</span></label>
       <label class="check cl-agree" id="cl-agree-row"><input type="checkbox" id="cl-agree" />
         <span>비밀번호와 가입 후 받는 <b>복구 코드를 모두 잃으면 아무도(운영자 포함) 메모를 되찾을 수 없다</b>는 걸 이해했어요.</span></label>
       <p class="hint" id="cl-mode-hint"></p>
@@ -359,6 +361,8 @@
         <label><span id="cl-lock-label">메모 잠금 비밀번호</span><input id="cl-lock" type="password" autocomplete="current-password" /></label>
         <label id="cl-lock2-row">잠금 비밀번호 확인<input id="cl-lock2" type="password" autocomplete="new-password" /></label>
       </div>
+      <label class="check cl-agree cl-terms-row"><input type="checkbox" id="cl-lock-terms" />
+        <span>만 14세 이상이고, <a href="https://dailymemo.org/terms/" target="_blank" rel="noopener">이용약관</a>에 동의하며 <a href="https://dailymemo.org/privacy/" target="_blank" rel="noopener">개인정보 처리방침</a>을 확인했어요.</span></label>
       <label class="check cl-agree" id="cl-lock-agree-row"><input type="checkbox" id="cl-lock-agree" />
         <span>잠금 비밀번호와 가입 후 받는 <b>복구 코드를 모두 잃으면 아무도(운영자 포함) 메모를 되찾을 수 없다</b>는 걸 이해했어요.</span></label>
       <p class="hint" id="cl-sv-hint"></p>
@@ -485,8 +489,9 @@
 
     <fieldset id="cloud-sec" data-tab="sync">
       <legend>Daily Memo 클라우드 <span class="cl-badge">실시간</span></legend>
-      <p class="hint">여러 기기에서 바로바로 맞춰지는 유료 동기화예요. 메모는 이 기기에서 암호화되어 서버도 내용을 볼 수 없어요.</p>
+      <p class="hint">여러 기기에서 바로바로 맞춰지는 <span class="no-ios">유료 </span>동기화예요. 메모는 이 기기에서 암호화되어 서버도 내용을 볼 수 없어요.</p>
       <div class="row"><span id="cloud-summary" class="cloud-summary">사용 안 함</span><span class="spacer"></span><button type="button" class="ghost-btn" id="set-cloud-open">로그인 / 가입</button></div>
+      <p class="hint cl-legal"><a href="https://dailymemo.org/terms/" target="_blank" rel="noopener">이용약관</a> · <a href="https://dailymemo.org/privacy/" target="_blank" rel="noopener">개인정보 처리방침</a></p>
     </fieldset>
 
     <fieldset data-tab="sync">

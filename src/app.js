@@ -560,7 +560,7 @@ async function flush({ force = false, forceSnapshot = false } = {}) {
       }
       setSaveState(`저장됨 ${fmtTime(new Date())}`);
       scheduleRefs();
-      shareSaved(target, r.content, format); // 링크로 공유 중이면 공유 페이지도 갱신
+      shareSaved(target); // 링크로 공유 중이면 공유 페이지도 갱신
     } catch (e) {
       dirty = true;
       setSaveState('저장하지 못했어요. 다시 시도하는 중… (' + e.message + ')');
@@ -594,9 +594,10 @@ async function renameNote(id) {
 async function deletePinned(id) {
   if (readOnlyStop()) return;
   const p = pinned.find((x) => x.id === id);
-  if (!(await ask({ title: `"${p ? p.title : '메모'}" 메모를 휴지통으로 옮길까요?`, text: '30일 동안 휴지통에서 복원할 수 있어요.', ok: '휴지통으로', danger: true }))) return;
+  if (!(await ask({ title: `"${p ? p.title : '메모'}" 메모를 휴지통으로 옮길까요?`, text: '30일 동안 휴지통에서 복원할 수 있어요.' + (shareIsOn(id) ? ' 공유한 링크는 바로 닫혀요.' : ''), ok: '휴지통으로', danger: true }))) return;
   await flush({ force: true });
   await api.pinned.remove(id);
+  shareDeleted(id);
   pinned = await api.pinned.list();
   toast('휴지통으로 옮겼어요');
   if (current.kind !== 'pinned' || current.id !== id) return renderSide();
@@ -1207,6 +1208,7 @@ async function onQuickAdd({ date, html, md }) {
     markDirty();
   } else {
     const r = await api.daily.append(date, { html, md });
+    shareSaved({ kind: 'daily', date });
     if (r.content && !dailyDates.has(date)) {
       dailyDates.add(date);
       renderCalendar();
@@ -1869,7 +1871,7 @@ function bindImeRecover() {
     block(e); // 이 글자는 깨진 채로 들어가므로 넣지 않는다
     recovering = true;
     sessionStorage.setItem(IME_RELOAD_N, String(n + 1));
-    imeReload();
+    imeReload().then((ok) => ok === false && (recovering = false));
   }, true);
 }
 
@@ -1884,12 +1886,12 @@ async function imeReload() {
     st.focus = 'md';
     st.caret = mdSrc.selectionStart;
   } else if (a && a.id && a !== document.body) st.focus = '#' + a.id;
-  try {
-    await flush({ force: true });
-  } catch {
-    /* 저장 실패는 아래 새로 고침 뒤 다시 읽은 내용으로 확인된다 */
+  await flush({ force: true });
+  // 저장하지 못했으면 (디스크가 가득 참 등) 새로 고치지 않는다. 화면에 있는 글이 사라진다
+  if (dirty) {
+    sessionStorage.setItem(IME_RELOAD_N, '0');
+    return false;
   }
-  if (dirty) return location.reload(); // 저장이 안 끝났으면 위치만 버리고라도 새로 고침은 한다
   sessionStorage.setItem(IME_RELOAD, JSON.stringify(st));
   location.reload();
 }

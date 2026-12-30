@@ -2,11 +2,15 @@
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 
-const PHONE = window.matchMedia('(max-width: 760px)');
+// 휴대폰 (세로, 눕힌 것 모두) 또는 좁은 창. mobile.css 와 같게.
+// 눕힌 휴대폰은 창 높이가 아니라 기기 크기로 알아본다: 창 높이는 자판이 올라오면 줄어, 아이패드에서 배치가 바뀌어 버린다
+const PHONE = window.matchMedia('(max-width: 760px), (max-device-width: 500px), (max-device-height: 500px)');
 const $ = (s) => document.querySelector(s);
 
 function setDrawer(open) {
   document.body.classList.toggle('drawer-open', !!open);
+  // 서랍을 닫으면 검색하던 자판도 내린다 (안 보이는 칸에 계속 써지지 않게)
+  if (!open && $('#sidebar').contains(document.activeElement)) document.activeElement.blur();
 }
 
 function init() {
@@ -41,6 +45,8 @@ function init() {
   });
   bindTapRefs();
   watchKeyboard();
+  hideKeyboard();
+  foldTodos();
   const fitTodoHint = () => ($('#todo-input').placeholder = PHONE.matches ? '할 일 추가' : '할 일 추가 (예: 15:00 회의)');
   fitTodoHint();
   PHONE.addEventListener('change', fitTodoHint);
@@ -87,13 +93,17 @@ function init() {
 function watchKeyboard() {
   const vv = window.visualViewport;
   const root = document.documentElement.style;
+  const touch = Capacitor.isNativePlatform() || navigator.maxTouchPoints > 0; // 컴퓨터 브라우저에는 화면 자판이 없다
   const seen = new Map(); // 화면 폭 → 자판이 없을 때의 높이 (돌리면 폭이 바뀐다)
+  let width = 0;
   let last = '';
+  let idle = 0;
 
   const field = () => {
     const a = document.activeElement;
     if (!a || a.closest('dialog')) return '';
     if (a.closest('#todo-bar')) return a.matches('input, [contenteditable="true"]') ? 'todo' : '';
+    if (a.id === 'search') return 'find';
     return a.closest('#editor-wrap') || a.matches('.title-input') ? 'note' : '';
   };
   const showCaret = () => {
@@ -110,12 +120,16 @@ function watchKeyboard() {
   const update = () => {
     if (vv && vv.scale > 1.01) return; // 확대해서 보는 중
     const h = vv ? vv.height : innerHeight;
+    // 자판을 띄운 채 돌림: 처음 보는 폭이면 돌리기 전의 폭이 이제 높이다
+    if (width && !seen.has(innerWidth) && document.body.classList.contains('kb') && typing()) seen.set(innerWidth, width);
+    width = innerWidth;
     seen.set(innerWidth, Math.max(seen.get(innerWidth) || 0, h, innerHeight));
-    const open = h < seen.get(innerWidth) - 140; // 주소창이 접히는 정도로는 바뀌지 않게
+    const open = touch && h < seen.get(innerWidth) - 140; // 주소창이 접히는 정도로는 바뀌지 않게
     const now = open ? field() : '';
     document.body.classList.toggle('kb', open);
     document.body.classList.toggle('kb-note', now === 'note');
     document.body.classList.toggle('kb-todo', now === 'todo');
+    document.body.classList.toggle('kb-find', now === 'find');
     if (open) {
       if (document.scrollingElement.scrollTop) window.scrollTo(0, 0);
       root.setProperty('--vv-height', `${Math.round(h)}px`);
@@ -128,18 +142,88 @@ function watchKeyboard() {
     const inDialog = open && a && a.closest('dialog') && a.matches('input:not([type=checkbox]), textarea, select') ? a : null;
     const state = `${open}${now}${Math.round(h)}${inDialog ? inDialog.id : ''}`;
     if (state !== last && now === 'note') requestAnimationFrame(showCaret);
+    if (state !== last && now === 'find') $('#sidebar').scrollTop = 0;
+    if (state !== last && now === 'todo') requestAnimationFrame(() => a.scrollIntoView({ block: 'nearest' })); // 고치는 할 일이 목록 끝에 잘리지 않게
     // 입력하는 칸을 보이는 자리의 가운데로 (자판 위의 "완료" 줄에 가려지지 않게)
     if (state !== last && inDialog) requestAnimationFrame(() => inDialog.scrollIntoView({ block: 'center' }));
     last = state;
+    // 커서가 없는데도 계속 낮으면 자판이 아니라 화면이 작아진 것이다 (화면 나누기): 이제 이 높이가 기준
+    clearTimeout(idle);
+    if (open && !(a && a.matches('input, textarea, select, [contenteditable="true"]'))) {
+      idle = setTimeout(() => {
+        seen.set(innerWidth, 0);
+        update();
+      }, 1500);
+    }
   };
   if (vv) {
     vv.addEventListener('resize', update);
     vv.addEventListener('scroll', update);
   }
   window.addEventListener('resize', update);
-  document.addEventListener('focusin', update);
-  document.addEventListener('focusout', () => setTimeout(update, 60));
+  // 누르는 도중(커서가 옮겨 간 뒤 click 이 오기 전)에 화면이 접히면 엉뚱한 곳이 눌린다 → 조금 뒤에
+  const later = () => setTimeout(update, 60);
+  document.addEventListener('focusin', later);
+  document.addEventListener('focusout', later);
   update();
+}
+
+// 자판 내리기: 자판 바로 위(상태 줄 오른쪽)의 단추, 또는 제목 · 창의 빈 곳을 누르면.
+// (쓰던 자리를 한 번 더 누르는 것은 아이폰 · 안드로이드 모두 "붙여넣기 · 선택" 메뉴라 쓸 수 없다)
+function hideKeyboard() {
+  const drop = () => document.activeElement && document.activeElement.blur();
+  const btn = document.createElement('button');
+  btn.id = 'btn-kb-hide';
+  btn.className = 'icon-btn';
+  btn.type = 'button';
+  btn.title = '키보드 내리기';
+  btn.setAttribute('aria-label', '키보드 내리기');
+  btn.innerHTML = '<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 3h13A1.5 1.5 0 0 1 18 4.5v6a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 10.5v-6A1.5 1.5 0 0 1 3.5 3ZM5 5.8h.01M8.3 5.8h.01M11.7 5.8h.01M15 5.8h.01M6.5 9.2h7M7 15l3 2.8 3-2.8"/></svg>';
+  // 누르는 순간 자판이 먼저 내려가 단추가 움직이면 눌린 것이 되지 않는다 → 손을 뗄 때 내린다
+  btn.addEventListener('pointerdown', (e) => e.preventDefault());
+  btn.addEventListener('click', drop);
+  $('#status-bar').append(btn);
+
+  // 빈 곳을 짧게 누름 (밀거나 길게 누른 것은 빼고). 아이폰은 빈 곳에 click 을 보내지 않아 손가락을 직접 본다
+  const LIVE = 'button, a, input, textarea, select, label, [contenteditable="true"], [role="button"], [tabindex], .nav-item, #editor-wrap, #toolbar';
+  let at = null;
+  document.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    at = document.body.classList.contains('kb') && e.touches.length === 1 && !e.target.closest(LIVE) ? { x: t.clientX, y: t.clientY, when: e.timeStamp } : null;
+  }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    const t = e.changedTouches[0];
+    if (at && e.timeStamp - at.when < 500 && Math.hypot(t.clientX - at.x, t.clientY - at.y) < 10) drop();
+    at = null;
+  }, { passive: true });
+}
+
+// 할 일이 많아도 메모 자리를 뺏지 않게, 휴대폰에서는 한 줄만 보인다 (옆으로 밀어 본다). ⌄ 를 누르면 모두 펼친다
+function foldTodos() {
+  const bar = $('#todo-bar');
+  const list = $('#todo-list');
+  const btn = $('#todo-toggle');
+  const fit = () => {
+    const open = bar.classList.contains('open');
+    if (PHONE.matches) {
+      btn.title = open ? '할 일 한 줄만 보기' : '할 일 모두 보기';
+      btn.setAttribute('aria-label', btn.title);
+      btn.setAttribute('aria-expanded', String(open));
+    }
+    // 한 줄에 다 들어가면 펼칠 것이 없다
+    bar.classList.toggle('fits', PHONE.matches && !open && list.scrollWidth <= list.clientWidth);
+  };
+  bar.addEventListener('click', (e) => {
+    if (!PHONE.matches || !e.target.closest('#todo-toggle, .todo-label')) return;
+    e.stopPropagation(); // 넓은 화면의 "접기" 대신
+    bar.classList.toggle('open');
+    list.scrollTo(0, 0);
+    fit();
+  }, true);
+  new MutationObserver(fit).observe(list, { childList: true });
+  new ResizeObserver(fit).observe(list);
+  PHONE.addEventListener('change', fit);
+  fit();
 }
 
 // 손가락으로는 Ctrl + 클릭을 할 수 없으므로, 편집 중에 [[링크]] · #태그 · 주소를 누르면 "열기" 단추를 띄운다

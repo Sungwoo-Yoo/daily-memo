@@ -9,6 +9,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         var type = connectionOptions.shortcutItem?.type
         #if DEBUG
         if UserDefaults.standard.string(forKey: "dmQuickTest") != nil { type = QuickMemoController.shortcutType }
+        // 시험용: 눕힌 화면으로 켜기 (test/ios-run.cjs)
+        if UserDefaults.standard.bool(forKey: "dmLandscape"), let ws = scene as? UIWindowScene {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                ws.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { NSLog("눕히기 실패: %@", "\($0)") }
+            }
+        }
         #endif
         open(type, in: scene)
     }

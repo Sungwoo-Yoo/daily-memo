@@ -62,6 +62,7 @@ let lastLog = 0; // 앱이 마지막으로 소식을 보낸 때
 const logs = [];
 const waiters = {};
 const reports = {};
+let udid = '';
 http.createServer((req, res) => {
   cors(res);
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
@@ -70,6 +71,16 @@ http.createServer((req, res) => {
     let b = '';
     req.on('data', (d) => (b += d));
     req.on('end', () => { res.writeHead(204); res.end(); lastLog = Date.now(); logs.push(b); console.log('  앱', b.slice(0, 300)); });
+    return;
+  }
+  // 앱이 부탁한 순간의 화면 (자판까지 찍힌다)
+  if (req.url === '/shot' && req.method === 'POST') {
+    let b = '';
+    req.on('data', (d) => (b += d));
+    req.on('end', () => {
+      try { if (udid) simctl('io', udid, 'screenshot', `ios-${KIND}-${b.replace(/[^\w-]/g, '')}.png`); } catch (e) { console.log('  캡처 실패', String(e.message).split('\n')[0]); }
+      res.writeHead(204); res.end();
+    });
     return;
   }
   if (req.url === '/report' && req.method === 'POST') {
@@ -140,6 +151,7 @@ function pickDevice() {
     await browser.close();
   } else {
     const d = pickDevice();
+    udid = d.udid;
     note(`시뮬레이터 ${d.name} (${d.rt.split('.').pop()})`);
     if (d.state !== 'Booted') simctl('boot', d.udid);
     simctl('bootstatus', d.udid, '-b');
@@ -222,6 +234,15 @@ function pickDevice() {
       lines.push((r5 && seen.length >= 6 && seen.every((x) => /^\d+$/.test(x)) ? '✓ ' : '✗ ') + `쓰는 도중에 꺼져도 메모가 온전함: 6번 중 쓰는 도중 ${midway}번, 반쪽 파일이 남은 것 ${broken}번 → ` + seen.join(' · '));
       phase = '3';
     }
+    // 진짜 자판을 띄워 본다 (아이패드는 앱이 스스로 눕힐 수 없어 세로만)
+    for (const [key, label, args] of [['kb', '자판', []], ['kbl', '자판 (가로)', ['-dmLandscape', 'YES']]].slice(0, KIND === 'iphone' ? 2 : 1)) {
+      phase = key;
+      try { simctl('terminate', d.udid, BUNDLE); } catch {}
+      await new Promise((r) => setTimeout(r, 2000));
+      const r = await launchUntil(key, label, 3 * 60 * 1000, args);
+      lines.push(...(r ? r.results : [`✗ ${label}: 보고가 오지 않음`]));
+    }
+    phase = '3';
     // 어두운 화면으로 켤 때 흰 화면이 끼지 않는지: 켜기 전부터 녹화해서 바뀐 장면마다 평균 밝기를 본다
     // (screenshot 은 launch 가 끝난 뒤에야 찍혀 켜지는 순간을 놓친다. 밝은 바탕은 약 250, 어두운 바탕은 약 30)
     if (KIND === 'iphone') {

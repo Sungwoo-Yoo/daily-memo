@@ -130,6 +130,82 @@
       const line = (/\d\d:\d\d · \S+ 시뮬레이터 빠른 메모/.exec(document.querySelector('#editor').textContent) || [''])[0];
       ok(/· (아이폰|아이패드) /.test(line), '적은 시각 · 기기: ' + line);
       await send('3', { done: true });
+    } else if (phase === 'kb' || phase === 'kbl') {
+      // 진짜 자판: 켤 때 저절로 올라오지 않고, 로그인 칸 · 단추와 쓰는 줄이 자판 위에 보이고, 단추로 내려간다 (src/ui.js)
+      /* global openCloud, clProv:writable, CLOUD_SERVER, pullTodos, renderTodos, todayStr, typing */
+      const $ = (s) => document.querySelector(s);
+      const kb = () => document.body.classList.contains('kb');
+      const land = phase === 'kbl', name = land ? 'land' : 'port';
+      const shot = (n) => fetch(HOST + '/shot', { method: 'POST', body: `${name}-${n}` }).catch(() => {});
+      let kh = 0; // 기기가 알려 주는 자판 높이
+      window.addEventListener('keyboardDidShow', (e) => { kh = e.keyboardHeight; });
+      window.addEventListener('keyboardDidHide', () => { kh = 0; });
+      if (land) ok(await waitFor(() => innerWidth > innerHeight, 15000), `눕힘 ${innerWidth}×${innerHeight}`);
+      await sleep(3000);
+      const H = innerHeight, side = Math[land ? 'min' : 'max'](screen.width, screen.height);
+      ok(!kh && !kb() && !typing() && H > side * 0.9, `켤 때 자판이 올라오지 않음 (${name} ${innerWidth}×${H}, 화면 ${side})`);
+      const up = async () => { const r = await waitFor(() => kh > 0 && kb(), 8000); await sleep(700); return r; };
+      const down = async () => { const r = await waitFor(() => !kh && !kb() && innerHeight === H, 6000); await sleep(400); return r; };
+      const box = (s) => (typeof s === 'string' ? $(s) : s).getBoundingClientRect();
+      const above = (s) => { const r = box(s); return r.height > 0 && r.top >= -1 && r.bottom <= H - kh + 1; };
+      const where = (...list) => list.map((s) => `${s} ${Math.round(box(s).top)}~${Math.round(box(s).bottom)}`).join(', ') + ` · 자판 위 끝 ${Math.round(H - kh)} · 웹 화면 ${innerHeight}`;
+
+      // 할 일이 많아도 메모가 보인다
+      await window.api.todos.set([...Array(12)].map((_, i) => ({ id: 'kb' + i, text: `할 일 ${i + 1}`, done: i % 5 === 4, date: todayStr(), created: Date.now() + i })));
+      await pullTodos(window.api.todos.ensure(todayStr()));
+      renderTodos();
+      await sleep(500);
+      ok(box('#editor-wrap').height > H * (land ? 0.35 : 0.45), `할 일 12개일 때 메모 자리 ${Math.round(box('#editor-wrap').height)}/${H}`);
+      await shot('1main');
+
+      step('로그인 창');
+      clProv = { server: CLOUD_SERVER, providers: [{ id: 'kakao', name: '카카오' }, { id: 'google', name: 'Google' }, { id: 'apple', name: 'Apple' }], verifyEmail: true }; // 서버에 묻지 않게
+      openCloud();
+      await sleep(1500);
+      ok(!kh && !kb(), '로그인 창을 열어도 자판이 저절로 올라오지 않음');
+      await shot('2login');
+      for (const f of ['#cl-email', '#cl-pw']) {
+        $(f).focus();
+        const need = land ? [f, '#cl-go'] : ['#cl-email', '#cl-pw', '#cl-go'];
+        ok((await up()) && need.every(above), `로그인 ${f}: ` + where(...need));
+        await shot('3login' + f.slice(3));
+      }
+      document.activeElement.blur();
+      ok(await down(), `자판을 내리면 원래 높이 ${innerHeight}/${H}`);
+      $('#cloud-dlg').close();
+
+      step('쓰기');
+      const ed = $('#editor');
+      ed.focus();
+      const s = getSelection(), r = document.createRange();
+      r.selectNodeContents(ed);
+      r.collapse(false);
+      s.removeAllRanges();
+      s.addRange(r);
+      for (let i = 1; i <= 25; i++) document.execCommand(i % 2 ? 'insertText' : 'insertParagraph', false, i % 2 ? `자판 위에서 쓰는 줄 ${i}` : null);
+      ok((await up()) && above('#btn-kb-hide') && above('#toolbar'), '쓸 때: ' + where('#toolbar', '#btn-kb-hide'));
+      const c = s.getRangeAt(0).getClientRects()[0] || s.anchorNode.parentElement.getBoundingClientRect();
+      const w = box('#editor-wrap');
+      ok(c.top >= w.top - 1 && c.bottom <= Math.min(w.bottom, H - kh) + 1, `쓰는 줄이 보임 ${Math.round(c.top)}~${Math.round(c.bottom)} (칸 ${Math.round(w.top)}~${Math.round(w.bottom)})`);
+      await shot('4edit');
+      $('#btn-kb-hide').click();
+      ok(await down(), `단추로 자판 내리기 ${innerHeight}/${H}`);
+
+      // 휴대폰은 밝고 앱만 어둡게: 상태 표시줄 글자와 자판도 어두운 바탕에 맞게
+      step('밝기');
+      const pick = async (t) => { for (let i = 0; i < 3 && (await window.api.settings.get()).theme !== t; i++) { $('#btn-theme').click(); await sleep(500); } };
+      const dark = () => matchMedia('(prefers-color-scheme: dark)').matches;
+      const was = dark();
+      await pick(was ? 'light' : 'dark');
+      ok(await waitFor(() => dark() !== was, 5000), `앱에서 고른 밝기를 기기도 따름 (${was ? '어두운' : '밝은'} 휴대폰)`);
+      ed.focus();
+      await up();
+      await shot('5theme');
+      ed.blur();
+      await window.api.settings.set({ theme: 'system' });
+      ok(await waitFor(() => dark() === was, 5000), "'시스템 따라' 로 되돌림");
+      await down();
+      await send(phase, { done: true });
     } else if (phase === '4' || phase === '5') {
       // 쓰는 도중에 꺼짐 (안드로이드 시험 device.cjs 와 같다): 앞에서 쓰다 꺼진 메모를 보고, 4 면 다시 쉬지 않고 쓴다
       const N = 12, got = [];

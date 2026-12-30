@@ -1,6 +1,7 @@
 // 휴대폰 기본 기능 (Android 의 NativePlugin.java 와 같은 API, JS 쪽: mobile/src/native.js)
 //  - request: WKWebView 의 fetch 는 CORS 에 막히고 WebDAV 의 PROPFIND/MKCOL 도 못 보낸다 → 기기에서 직접 HTTP
 //  - secure*: 비밀번호·로그인 토큰은 iOS 키체인(이 기기에서만, 잠금 해제 후 읽기)에 둔다
+//  - setNightMode: 앱에서 고른 밝기를 상태 표시줄 글자 · 키보드에도
 //  - quickList/quickDone: 바로가기로 적은 빠른 메모 꺼내기 (QuickMemo.swift)
 import Foundation
 import Capacitor
@@ -15,6 +16,7 @@ public class DailyMemoNativePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "secureGet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "secureSet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "secureRemove", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setNightMode", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "quickList", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "quickDone", returnType: CAPPluginReturnPromise),
     ]
@@ -22,6 +24,16 @@ public class DailyMemoNativePlugin: CAPPlugin, CAPBridgedPlugin {
     public override func load() {
         NotificationCenter.default.addObserver(forName: QuickInbox.changed, object: nil, queue: .main) { [weak self] _ in
             self?.notifyListeners("quick", data: [:])
+        }
+    }
+
+    // 휴대폰 설정과 다른 밝기를 골랐을 때 시계 · 배터리가 바탕에 묻히거나 키보드만 밝지 않게. system 이면 휴대폰 설정을 따른다
+    @objc func setNightMode(_ call: CAPPluginCall) {
+        let theme = call.getString("theme") ?? "system"
+        DispatchQueue.main.async {
+            self.bridge?.viewController?.view.window?.overrideUserInterfaceStyle =
+                theme == "dark" ? .dark : theme == "light" ? .light : .unspecified
+            call.resolve()
         }
     }
 
@@ -153,17 +165,17 @@ public class DailyMemoNativePlugin: CAPPlugin, CAPBridgedPlugin {
 
 // 앱 화면: Capacitor 화면에 위 플러그인을 붙인다 (CapacitorView.swift 가 이걸 띄운다)
 class MainViewController: CAPBridgeViewController {
+    // 웹 화면이 그려지기 전의 바탕: 시작 화면(Splash)과 같은 색으로 해서 흰 화면이 번쩍이지 않게 (키보드 뒤의 바탕도 같은 색: App.swift)
+    static let paper = UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 27 / 255, green: 29 / 255, blue: 34 / 255, alpha: 1)
+        : UIColor(red: 251 / 255, green: 250 / 255, blue: 247 / 255, alpha: 1) }
     private var loading: NSKeyValueObservation?
 
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(DailyMemoNativePlugin())
-        // 웹 화면이 그려지기 전의 바탕: 시작 화면(Splash)과 같은 색으로 해서 흰 화면이 번쩍이지 않게
-        let paper = UIColor { $0.userInterfaceStyle == .dark
-            ? UIColor(red: 27 / 255, green: 29 / 255, blue: 34 / 255, alpha: 1)
-            : UIColor(red: 251 / 255, green: 250 / 255, blue: 247 / 255, alpha: 1) }
         webView?.isOpaque = false
-        webView?.backgroundColor = paper
-        webView?.scrollView.backgroundColor = paper
+        webView?.backgroundColor = Self.paper
+        webView?.scrollView.backgroundColor = Self.paper
         keepSplash()
     }
 

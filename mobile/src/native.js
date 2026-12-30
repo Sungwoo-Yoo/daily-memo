@@ -2,7 +2,7 @@
 //  - request: WebView 의 fetch 는 다른 서버로 보낼 때 CORS 에 막히고, WebDAV 의 PROPFIND/MKCOL 도 못 보낸다
 //            → 기기에서 직접 HTTP 요청을 보낸다
 //  - secure*: 비밀번호·로그인 토큰은 기기의 보안 저장소(Android Keystore 로 암호화 / iOS 키체인)에 둔다
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin, SystemBars } from '@capacitor/core';
 import { Buffer } from 'buffer';
 
 export const isNative = Capacitor.isNativePlatform();
@@ -81,13 +81,15 @@ export const secure = {
   },
 };
 
-// 앱에서 고른 밝기(light/dark/system)를 기기에 알린다 → 다음에 켤 때 시스템이 보여 주는 첫 화면부터 이 밝기로.
-// Android 12 이상만 (iOS 는 첫 화면이 늘 휴대폰 설정을 따른다)
+// 앱에서 고른 밝기(light/dark/system)를 기기에 알린다 → 상태 표시줄의 시계 · 배터리, 자판도 이 밝기로.
+// Android 12 이상은 다음에 켤 때 시스템이 보여 주는 첫 화면부터 이 밝기로 (iOS 는 첫 화면이 늘 휴대폰 설정을 따른다)
 let nightMode;
 export function setNightMode(theme) {
-  if (theme === nightMode || Capacitor.getPlatform() !== 'android') return;
+  if (theme === nightMode || !isNative) return;
   nightMode = theme;
   Native.setNightMode({ theme }).catch((e) => console.warn('[밝기]', e));
+  // Android 11 이하: 상태 표시줄 글자색만 맞춘다
+  if (Capacitor.getPlatform() === 'android') SystemBars.setStyle({ style: { dark: 'DARK', light: 'LIGHT' }[theme] || 'DEFAULT' }).catch(() => {});
 }
 
 // ---------------------------------------------------------------- 빠른 메모 (위젯 · 바로가기 · 다른 앱의 공유)

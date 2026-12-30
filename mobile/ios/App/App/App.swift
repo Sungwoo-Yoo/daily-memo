@@ -7,14 +7,19 @@ struct CapacitorApp: App {
 
     var body: some Scene {
         WindowGroup {
-            CapacitorView()
-                .ignoresSafeArea()
-                .onOpenURL { url in
-                    SceneDelegateProxy.shared.handle(openURL: url)
-                }
-                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-                    SceneDelegateProxy.shared.handle(userActivity: activity)
-                }
+            ZStack {
+                // 키보드 뒤로 비치는 바탕
+                Color(uiColor: MainViewController.paper).ignoresSafeArea()
+                // 상태 표시줄 · 홈 막대 아래까지 채우되, 키보드 자리는 비운다.
+                // (Capacitor 의 기본값 .ignoresSafeArea() 는 키보드까지 무시해서, 키보드가 입력칸을 덮는다: ionic-team/capacitor#8822)
+                CapacitorView().ignoresSafeArea(.container)
+            }
+            .onOpenURL { url in
+                SceneDelegateProxy.shared.handle(openURL: url)
+            }
+            .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                SceneDelegateProxy.shared.handle(userActivity: activity)
+            }
         }
     }
 }

@@ -27,14 +27,25 @@ body.kb-note #note-head { padding-top: 6px; padding-bottom: 4px; }
 body.kb-note #editor-wrap { padding-bottom: 0; }
 body.kb-note #editor { padding-bottom: 60px; }
 body.kb-note #md-src { min-height: 0; }
-/* 창(로그인 · 설정 …) 안에서 입력할 때: 자판과 그 위의 "완료" 줄을 뺀 보이는 자리에 맞춘다 */
+/* 자판 내리기 단추 (ui.js 의 hideKeyboard): 자판 바로 위 */
+#btn-kb-hide { display: none; }
+body.kb #btn-kb-hide { display: grid; place-items: center; min-width: 48px; min-height: 36px; margin-left: 2px; color: var(--accent); }
+body.kb #status-bar { align-items: center; padding-top: 0; padding-bottom: 0; padding-right: 4px; }
+/* 창(로그인 · 설정 …) 안에서 입력할 때: 자판 바로 위에 붙이고, 상태 표시줄과 자판 사이에 들어가게 한다 */
 body.kb dialog[open] {
-  top: var(--vv-top, 0px); bottom: auto; margin-top: 0; margin-bottom: 0;
-  max-height: var(--vv-height, 100dvh); padding-bottom: 0; overscroll-behavior: contain;
+  top: calc(var(--vv-top, 0px) + var(--vv-height, 100dvh)); bottom: auto; margin-top: 0; margin-bottom: 0; transform: translateY(-100%);
+  max-height: calc(var(--vv-height, 100dvh) - var(--sa-top)); padding-bottom: 0; overscroll-behavior: contain;
 }
 body.kb dialog[open]:not(#settings) { overflow-y: auto; }
-body.kb dialog#settings { height: var(--vv-height, 100dvh); }
+body.kb dialog#settings { height: calc(var(--vv-height, 100dvh) - var(--sa-top)); }
 body.kb #settings-form { height: 100%; }
+/* 로그인 · 가입: 적는 동안은 입력칸만 남기고(소개 글 · 카카오 등은 자판을 내리면 다시 나온다), 단추는 늘 자판 바로 위에 */
+body.kb #cl-auth > .hint:first-child, body.kb #cl-social, body.kb #cl-or { display: none; }
+body.kb #cloud-dlg .dialog-actions { position: sticky; bottom: 0; z-index: 1; margin: 4px -22px -18px; padding: 8px 22px 12px; background: var(--bg-elev); }
+/* 아래쪽에 붙어 있던 것도 보이는 자리로 (예전 아이폰 사파리는 자판이 화면을 덮는다) */
+body.kb #toast { top: calc(var(--vv-top, 0px) + var(--vv-height, 100dvh) - 44px); bottom: auto; transform: translate(-50%, calc(-100% + 8px)); }
+body.kb #toast.show { transform: translate(-50%, -100%); }
+body.kb #lock-screen { top: var(--vv-top, 0px); bottom: auto; height: var(--vv-height, 100dvh); }
 body.kb-todo #todo-list { max-height: 34dvh; }
 body.kb-todo .note-actions, body.kb-todo #toolbar { display: none; }
 #toast { bottom: calc(40px + var(--sa-bottom)); }
@@ -86,14 +97,17 @@ body.is-mobile :is(input:not([type=checkbox]):not([type=color]), select, textare
 body.is-mobile .todo { padding: 7px 8px 7px 10px; font-size: 14px; }
 body.is-mobile .todo .x { opacity: 1; }
 
-/* ---------------------------------------------------------------- 휴대폰 */
-@media (max-width: 760px) {
+/* ---------------------------------------------------------------- 휴대폰 (세로, 눕힌 것 모두) 또는 좁은 창. ui.js 의 PHONE 과 같게 */
+@media (max-width: 760px), (max-device-width: 500px), (max-device-height: 500px) {
   #sidebar {
     position: fixed; z-index: 50; left: 0; top: 0; bottom: 0; width: min(86vw, 320px);
     padding-top: var(--sa-top); padding-bottom: var(--sa-bottom); padding-left: var(--sa-left);
     transform: translateX(-105%); transition: transform .2s ease; box-shadow: var(--shadow);
   }
   body.drawer-open #sidebar { transform: none; }
+  body.kb #sidebar { top: var(--vv-top, 0px); bottom: auto; height: var(--vv-height, 100dvh); padding-bottom: 0; }
+  /* 찾는 동안은 결과가 자판 위에 보이게 (자주 보는 메모도 결과에 ★ 로 나온다) */
+  body.kb-find #sidebar :is(.cal, .side-foot), #sidebar:has(#search:not(:placeholder-shown)) .side-sec:not(:has(#tree)) { display: none; }
   #drawer-scrim { display: block; position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .35); opacity: 0; pointer-events: none; transition: opacity .2s; }
   body.drawer-open #drawer-scrim { opacity: 1; pointer-events: auto; }
   #btn-drawer { display: inline-flex; align-items: center; justify-content: center; }
@@ -101,9 +115,21 @@ body.is-mobile .todo .x { opacity: 1; }
   #todo-bar { padding: 8px 12px; }
   #todo-bar .ghost-btn { padding: 4px 6px; }
   #todo-input { min-width: 0; }
-  .todo-label { display: none; } /* 날짜는 바로 아래 제목에 있다 */
-  #todo-list { max-height: 142px; }
   #todo-repeat span { display: none; }
+  /* 할 일은 한 줄만 보이고 옆으로 민다. ⌄ 를 누르면(.open) 모두 펼치고, 적는 중에는(kb-todo) 펼쳐 둔다 (ui.js 의 foldTodos) */
+  #todo-list, #todo-bar.collapsed #todo-list { display: flex; max-height: 44dvh; }
+  #todo-list:empty { display: none; }
+  body:not(.kb-todo) #todo-bar:not(.open) #todo-list { flex-wrap: nowrap; overflow: auto hidden; scrollbar-width: none; margin: 8px -12px 0; padding: 0 12px; }
+  body:not(.kb-todo) #todo-bar:not(.open) #todo-list::-webkit-scrollbar { display: none; }
+  body:not(.kb-todo) #todo-bar:not(.open) .todo { flex: none; max-width: 82vw; }
+  body:not(.kb-todo) #todo-bar:not(.open) .todo .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .todo-label { order: 1; margin-right: -8px; } /* 끝낸 수 / 모두 */
+  .todo-label > :not(#todo-count) { display: none; } /* 날짜는 바로 아래 제목에 있다 */
+  #todo-toggle { order: 2; }
+  #todo-bar #todo-toggle .i { transition: transform .15s; }
+  #todo-bar #todo-toggle { transform: none; }
+  #todo-bar.open #todo-toggle .i { transform: rotate(180deg); }
+  #todo-bar.fits :is(#todo-toggle, .todo-label), #todo-bar:not(.open):not(.fits) #todo-clear { display: none; }
 
   #note-head { flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px 6px; }
   #note-title, .title-input { font-size: 19px; }
@@ -155,8 +181,35 @@ body.is-mobile .todo .x { opacity: 1; }
   .split-pane .preview-pane { max-height: 40vh; }
 }
 
+/* ---------------------------------------------------------------- 눕힌 휴대폰: 높이가 모자라므로 할 일 · 제목을 한 줄씩으로 */
+@media (min-width: 501px) and (max-device-width: 500px), (min-width: 501px) and (max-device-height: 500px) {
+  #todo-bar { display: flex; flex-wrap: wrap; align-items: center; padding-top: 5px; padding-bottom: 5px; }
+  .todo-row { flex: 0 0 42%; }
+  #todo-bar.open .todo-row, body.kb-todo .todo-row { flex: 1 1 100%; }
+  #todo-list, #todo-bar.collapsed #todo-list { flex: 1 1 100%; max-height: 30dvh; }
+  body:not(.kb-todo) #todo-bar:not(.open) #todo-list { flex: 1 1 0; min-width: 0; margin: 0 -12px 0 10px; padding: 0 12px 0 0; }
+  .kicker { display: none; }
+  #note-head { flex-wrap: nowrap; padding: 4px 12px; }
+  .note-actions { width: auto; margin-left: auto; }
+  #editor-wrap { padding-top: 6px; }
+  #status-bar { padding-top: 2px; padding-bottom: 2px; }
+  #sidebar { overflow-y: auto; }
+  .side-scroll { flex: none; overflow: visible; }
+  .side-foot { position: sticky; bottom: 0; background: inherit; }
+  dialog:not(.ask) { width: min(640px, 100vw - var(--sa-left) - var(--sa-right)) !important; margin: auto auto 0; }
+  /* 자판까지 올라오면 지금 쓰는 것만. 메모를 쓸 때는 내리기 단추를 글 오른쪽 아래에 띄운다 */
+  body:is(.kb-note, .kb-todo) #note-head { display: none; }
+  body.kb-todo #todo-list { max-height: calc(var(--vv-height, 100dvh) - 104px); }
+  body.kb-find .brand { display: none; }
+  body.kb #cloud-dlg .dialog-actions { padding-top: 4px; padding-bottom: 6px; }
+  body.kb #settings :is(h2, #set-tabs, .dialog-actions) { display: none; }
+  body.kb-note #status-bar { position: absolute; right: var(--sa-right); bottom: 0; padding: 0; border: 0; }
+  body.kb-note #status-bar > :not(#btn-kb-hide) { display: none; }
+  body.kb-note #btn-kb-hide { border-radius: 10px 0 0 0; background: var(--bg-elev); border: 1px solid var(--line); }
+}
+
 /* ---------------------------------------------------------------- 태블릿 (아이패드 세로 등) */
-@media (min-width: 761px) and (max-width: 1100px) {
+@media (min-width: 761px) and (max-width: 1100px) and (min-device-width: 501px) and (min-device-height: 501px) {
   :root { --side-w: 276px; }
   #note-head, #todo-bar { padding-left: 18px; padding-right: 18px; }
   #toolbar { margin: 0 18px; }

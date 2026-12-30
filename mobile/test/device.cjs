@@ -251,6 +251,139 @@ const ok = (c, m) => {
   console.log('  서랍', JSON.stringify(sb));
   fs.writeFileSync('device-screenshot.png', await device.screenshot());
 
+  step('자판');
+  // 진짜 자판: 켤 때 저절로 올라오지 않고, 로그인 칸 · 단추와 쓰는 줄이 자판 위에 보이고, 단추 · 빈 곳 · 뒤로 가기로 내려간다 (src/ui.js)
+  {
+    /* global openCloud, clProv:writable, CLOUD_SERVER, pullTodos, renderTodos, todayStr, typing */
+    const p = page3;
+    const sh = async (c) => (await device.shell(c).catch(() => '')).toString();
+    const imeUp = async () => /mInputShown=true/.test(await sh('dumpsys input_method'));
+    const ime = async (want) => {
+      for (let i = 0; i < 25; i++) {
+        if ((await imeUp()) === want) { await sleep(900); return (await imeUp()) === want; }
+        await sleep(300);
+      }
+      return false;
+    };
+    const dpr = await p.evaluate(() => devicePixelRatio);
+    // 웹 화면이 기기 화면의 어디에서 시작하는지 (px)
+    let off = { x: 0, y: 0 };
+    const locate = async () => {
+      const m = /class="android\.webkit\.WebView"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(await ui());
+      if (m) off = { x: +m[1], y: +m[2] };
+      return m ? m.slice(1).join() : '못 찾음';
+    };
+    // 자판이 덮기 시작하는 높이 (웹 화면 기준 CSS px)
+    const kbTop = async () => {
+      const m = /type=(?:ITYPE_)?ime[^\n]*?frame=\[(-?\d+),(-?\d+)\]\[(\d+),(\d+)\][^\n]*?visible=true/i.exec(await sh('dumpsys window'));
+      return m ? Math.round((+m[2] - off.y) / dpr) : -1;
+    };
+    const boxes = (...sels) => p.evaluate((l) => l.map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { s, t: Math.round(r.top), b: Math.round(r.bottom), x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height }; }), sels);
+    const press = async (sel, dx = 0, dy = 0) => {
+      const [r] = await boxes(sel);
+      await device.shell(`input tap ${Math.round(off.x + (r.x + dx) * dpr)} ${Math.round(off.y + (r.y + dy) * dpr)}`);
+      await sleep(400);
+    };
+    const kb = () => p.evaluate(() => document.body.className.split(' ').filter((c) => c.startsWith('kb')).join(' '));
+    const shot = async (n) => fs.writeFileSync(`device-kb-${n}.png`, await device.screenshot());
+    // 이 칸들이 모두 자판 위에 보이는지
+    const above = async (label, ...sels) => {
+      const top = await kbTop(), l = await boxes(...sels);
+      ok(top > 0 && l.every((r) => r.h > 0 && r.t >= -1 && r.b <= top + 1), `${label}: ` + l.map((r) => `${r.s} ${r.t}~${r.b}`).join(', ') + ` · 자판 위 끝 ${top} · 웹 화면 ${await p.evaluate(() => innerHeight)}`);
+    };
+
+    await p.evaluate(() => document.querySelector('#drawer-scrim').click());
+    await sleep(600);
+    ok(!(await imeUp()) && !(await p.evaluate(() => typing())), '켤 때 자판이 올라오지 않음');
+    console.log('  웹 화면 자리', await locate(), 'dpr', dpr);
+    await p.evaluate(async () => {
+      await window.api.todos.set([...Array(12)].map((_, i) => ({ id: 'kb' + i, text: `할 일 ${i + 1}`, done: i % 5 === 4, date: todayStr(), created: Date.now() + i })));
+      await pullTodos(window.api.todos.ensure(todayStr()));
+      renderTodos();
+      // 서버에 묻지 않고 소셜 단추까지 있는 모습으로
+      clProv = { server: CLOUD_SERVER, providers: [{ id: 'kakao', name: '카카오' }, { id: 'google', name: 'Google' }, { id: 'apple', name: 'Apple' }], verifyEmail: true };
+    });
+    await sleep(500);
+    const H = await p.evaluate(() => innerHeight);
+    const [ed0] = await boxes('#editor-wrap');
+    ok(ed0.h > H * 0.45, `할 일 12개일 때 메모 자리 ${Math.round(ed0.h)}/${H}`);
+    await shot('1main');
+
+    await p.evaluate(() => openCloud());
+    await sleep(1500);
+    ok(!(await imeUp()), '로그인 창을 열어도 자판이 저절로 올라오지 않음');
+    await shot('2login');
+    await press('#cl-email');
+    ok(await ime(true), '이메일 칸을 누르면 자판이 올라옴');
+    await above('로그인 이메일', '#cl-email', '#cl-pw', '#cl-go');
+    await device.shell('input text me@example.com');
+    await sleep(500);
+    await shot('3email');
+    await press('#cl-pw');
+    await sleep(900);
+    await above('로그인 비밀번호', '#cl-email', '#cl-pw', '#cl-go');
+    ok(await p.evaluate(() => document.activeElement.id === 'cl-pw' && document.querySelector('#cl-email').value === 'me@example.com'), '손가락으로 옮겨 간 칸에 입력');
+    await shot('4pw');
+    await device.shell('input keyevent KEYCODE_BACK');
+    ok((await ime(false)) && (await p.evaluate(() => document.querySelector('#cloud-dlg').open)) && (await kb()) === '', '뒤로 가기: 자판만 내려가고 창은 그대로');
+    await device.shell('input keyevent KEYCODE_BACK');
+    await sleep(800);
+    ok(!(await p.evaluate(() => document.querySelector('#cloud-dlg').open)), '한 번 더 누르면 창이 닫힘');
+
+    const write = async () => {
+      await press('#editor-wrap');
+      const r = await ime(true);
+      return r && (await kb()) === 'kb kb-note';
+    };
+    ok(await write(), '메모를 누르면 쓰는 화면 ' + (await kb()));
+    await p.evaluate(() => {
+      const s = getSelection();
+      s.selectAllChildren(document.querySelector('#editor'));
+      s.collapseToEnd();
+      for (let i = 1; i <= 25; i++) document.execCommand(i % 2 ? 'insertText' : 'insertParagraph', false, i % 2 ? `자판 위에서 쓰는 줄 ${i}` : null);
+    });
+    await device.shell('input text Z');
+    await sleep(900);
+    await above('쓸 때', '#toolbar', '#btn-kb-hide');
+    const c = await p.evaluate(() => { const r = getSelection().getRangeAt(0).getBoundingClientRect(), w = document.querySelector('#editor-wrap').getBoundingClientRect(); return [r.top, r.bottom, w.top, w.bottom].map(Math.round); });
+    ok(c[0] >= c[2] - 1 && c[1] <= c[3] + 1 && c[3] <= (await kbTop()) + 1, `쓰는 줄이 보임 ${c[0]}~${c[1]} (칸 ${c[2]}~${c[3]})`);
+    await shot('5edit');
+    await press('#btn-kb-hide');
+    ok((await ime(false)) && (await kb()) === '' && (await p.evaluate(() => innerHeight)) === H, '단추로 자판 내리기');
+    ok(await write(), '다시 누르면 다시 올라옴');
+    await press('#note-title', 0, 0);
+    ok((await ime(false)) && (await kb()) === '', '제목을 누르면 자판이 내려감');
+    ok(await write(), '또 누르면 또 올라옴');
+    await device.shell('input keyevent KEYCODE_BACK');
+    ok((await ime(false)) && (await kb()) === '' && /dailymemo/.test((await sh('dumpsys activity activities')).split('\n').find((l) => /ResumedActivity/.test(l)) || ''), '뒤로 가기로도 내려가고 앱은 그대로');
+
+    // 눕힌 화면
+    await p.evaluate(() => document.activeElement.blur());
+    await device.shell('settings put system accelerometer_rotation 0');
+    await device.shell('settings put system user_rotation 1');
+    await p.waitForFunction(() => innerWidth > innerHeight, null, { timeout: 15000 }).catch(() => {});
+    await sleep(1500);
+    console.log('  눕힌 웹 화면 자리', await locate());
+    const L = await p.evaluate(() => ({ w: innerWidth, h: innerHeight, over: document.documentElement.scrollWidth - innerWidth, ed: document.querySelector('#editor-wrap').getBoundingClientRect().height }));
+    ok(L.w > L.h && L.over <= 0 && L.ed > L.h * 0.35, `눕힌 화면: 메모 자리 ${Math.round(L.ed)}/${L.h} (폭 ${L.w})`);
+    await shot('6land');
+    ok(await write(), '눕힌 화면에서 쓰기 ' + (await kb()));
+    await above('눕혀서 쓸 때', '#toolbar', '#btn-kb-hide');
+    const [le] = await boxes('#editor-wrap');
+    ok(le.h > 60, `눕혀서 쓰는 칸 ${Math.round(le.h)}`);
+    await shot('7landedit');
+    // 자판을 띄운 채 다시 세우기: 자판이 남아 있으면 쓰는 화면도 그대로여야 한다
+    await device.shell('settings put system user_rotation 0');
+    await p.waitForFunction(() => innerWidth < innerHeight || innerWidth < 500, null, { timeout: 15000 }).catch(() => {});
+    await sleep(2000);
+    const still = await imeUp();
+    ok((await kb()) === (still ? 'kb kb-note' : ''), `세운 뒤: 자판 ${still ? '있음' : '없음'} · ${(await kb()) || '보통 화면'}`);
+    await shot('8back');
+    await p.evaluate(() => document.activeElement.blur());
+    await ime(false);
+    await p.evaluate(() => window.api.todos.set([]));
+  }
+
   step('첫 화면 밝기');
   // 휴대폰은 어둡게, 앱만 밝게(그 반대도) → 켜는 순간을 녹화해 첫 화면부터 앱의 밝기인지 본다
   const { execFileSync } = require('child_process');
@@ -313,6 +446,10 @@ const ok = (c, m) => {
     ok(first && first.k === theme && !kinds.some((x) => x.k !== '-' && x.k !== theme), `첫 화면부터 앱의 밝기 (${label}): ` + kinds.map((x) => x.t + 's ' + x.k).join(' → '));
     pg = await connect('밝기 시험 뒤 연결');
     await pg.waitForSelector('#note-title', { timeout: 60000 });
+    await sleep(1500);
+    // 시계 · 배터리가 바탕에 묻히지 않는지: 밝은 바탕이면 어두운 글자(LIGHT_STATUS_BARS)
+    const win = (await device.shell('dumpsys window windows')).toString().split(/\n {2}Window #/).find((w) => /org\.dailymemo\.app\/[^\n]*MainActivity/.test(w.split('\n')[0])) || '';
+    ok(!!win && /\bLIGHT_STATUS_BARS/.test(win) === (theme === 'light'), `상태 표시줄 글자색 (${label}) ` + ((/apr=[^\n]*/.exec(win) || ['apr 없음'])[0]).slice(0, 80));
   }
   // '시스템 따라' 로 되돌리면 다시 휴대폰 설정을 따른다
   const seen = [`앱 어둡게 ${await untilDark(true)}`];

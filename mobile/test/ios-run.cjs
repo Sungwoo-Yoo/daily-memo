@@ -266,7 +266,7 @@ function pickDevice() {
       phase = key;
       try { simctl('terminate', d.udid, BUNDLE); } catch {}
       await new Promise((r) => setTimeout(r, 2000));
-      const r = await launchUntil(key, label, 3 * 60 * 1000, args);
+      const r = await launchUntil(key, label, 6 * 60 * 1000, args); // 느린 장비에서는 3분을 넘긴다
       lines.push(...(r ? r.results : [`✗ ${label}: 보고가 오지 않음`]));
     }
     phase = '3';

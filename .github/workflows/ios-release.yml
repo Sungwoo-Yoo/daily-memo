@@ -4,13 +4,13 @@
 #     저장소 Settings → Secrets and variables → Actions 에 ASC_ISSUER_ID · ASC_KEY_ID · ASC_KEY_P8(관리자 권한 팀 키) · APPLE_TEAM_ID
 #  2. 릴리스 페이지: "서명 안 된" IPA. Sideloadly / AltStore 가 내 애플 ID 로 서명해서 설치한다
 # 데스크톱 자동 업데이트가 이 릴리스를 최신으로 착각하지 않도록 "Latest" 로 표시하지 않는다.
-# 이 파일을 mobile 브랜치에 고쳐 올리면 릴리스는 건드리지 않고 빌드해서 TestFlight 에만 올린다 (Artifacts 에 IPA).
+# .github/testflight 에 버전을 적어 mobile 브랜치에 올리면 릴리스는 건드리지 않고 빌드해서 TestFlight 에만 올린다 (Artifacts 에 IPA).
 name: ios-release
 on:
   push:
     tags: ['ios-v*']
     branches: [mobile]
-    paths: ['.github/workflows/ios-release.yml']
+    paths: ['.github/testflight', '.github/workflows/ios-release.yml']
 permissions:
   contents: write
 jobs:

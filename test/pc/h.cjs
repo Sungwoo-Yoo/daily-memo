@@ -1,0 +1,69 @@
+// PC 프로그램 시험 도우미 (Windows · Mac · Linux). 소스에서 바로 띄우고, 사람이 하듯 누르고 쓴다
+//   npm i --no-save playwright && node test/pc/run.cjs [이름…]
+const { _electron } = require('playwright');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const APP = path.resolve(__dirname, '../..');
+const MAC = process.platform === 'darwin';
+const END = MAC ? 'Meta+ArrowDown' : 'Control+End'; // 글 끝으로
+const CMD = MAC ? 'Meta' : 'Control';
+const WORD = MAC ? 'Shift+Alt+ArrowLeft' : 'Shift+Control+ArrowLeft'; // 앞 낱말 고르기
+const TMP = fs.realpathSync.native(os.tmpdir()); // 윈도우의 짧은 이름(RUNNER~1), 맥의 /private 을 풀어 둔다
+
+let n = 0;
+let bad = 0;
+const ok = (c, m, x) => {
+  n++;
+  if (!c) bad++;
+  console.log(c ? '  ✓' : '  ✗', m, c || x === undefined ? '' : JSON.stringify(x).slice(0, 700));
+};
+const Z = (ms) => new Promise((r) => setTimeout(r, ms));
+const T = (p) => fs.mkdtempSync(path.join(TMP, 'dm-' + p));
+
+// 앱을 켠다. home 을 주면 그 설정 · 메모로 이어서 켠다
+async function start(home = T('h')) {
+  // 여러 개를 함께 띄우므로 컴퓨터 전체에서 하나뿐인 빠른 메모 단축키는 끈다
+  const set = path.join(home, 'ud', 'settings.json');
+  if (!fs.existsSync(set)) {
+    fs.mkdirSync(path.dirname(set), { recursive: true });
+    fs.writeFileSync(set, JSON.stringify({ quickShortcut: '' }));
+  }
+  const app = await _electron.launch({
+    executablePath: require(path.join(APP, 'node_modules/electron')),
+    args: [APP, ...(process.platform === 'linux' ? ['--no-sandbox'] : []), '--user-data-dir=' + path.join(home, 'ud')],
+    env: { ...process.env, HOME: MAC ? process.env.HOME : home, LANG: 'ko_KR.UTF-8' },
+  });
+  const w = await app.firstWindow();
+  w.setDefaultTimeout(10000);
+  w.errs = [];
+  w.on('pageerror', (e) => {
+    w.errs.push(e.message);
+    console.log('  화면 오류', e.message);
+  });
+  app.process().stderr.on('data', (d) => /Error|exception/i.test(d) && !/ERROR:|dbus|Gtk|libva/i.test(d) && console.log('  주 프로세스:', String(d).slice(0, 300)));
+  await w.waitForFunction(() => /일|메모/.test(document.querySelector('#note-title')?.textContent || ''));
+  await Z(300);
+  return { app, w, home, notes: (await w.evaluate(() => window.api.settings.get())).dataDir };
+}
+// 오늘에서 k 일 뒤의 날짜
+const Y = (k = 0) => {
+  const d = new Date();
+  d.setDate(d.getDate() + k);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const end = () => {
+  console.log(`${n - bad}/${n}`);
+  process.exit(bad ? 1 : 0);
+};
+const run = (f) =>
+  f()
+    .then(end)
+    .catch((e) => {
+      n++;
+      bad++;
+      console.log('  ✗ 멈춤', e.stack.slice(0, 900));
+      end();
+    });
+module.exports = { start, ok, Z, T, Y, run, fs, path, APP, MAC, END, CMD, WORD };

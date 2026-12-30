@@ -7,8 +7,8 @@
   const ok = (c, m) => results.push((c ? '✓ ' : '✗ ') + m);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const waitFor = async (fn, ms) => {
-    const t = Date.now();
-    while (Date.now() - t < ms) {
+    const t = performance.now(); // 시계를 옮기는 시험이 있다
+    while (performance.now() - t < ms) {
       try { if (await fn()) return true; } catch {}
       await sleep(250);
     }
@@ -137,18 +137,20 @@
       const kb = () => document.body.classList.contains('kb');
       const land = phase === 'kbl', name = land ? 'land' : 'port';
       const shot = (n) => fetch(HOST + '/shot', { method: 'POST', body: `${name}-${n}` }).catch(() => {});
-      let kh = 0; // 기기가 알려 주는 자판 높이
-      window.addEventListener('keyboardDidShow', (e) => { kh = e.keyboardHeight; });
-      window.addEventListener('keyboardDidHide', () => { kh = 0; });
+      // 기기가 알려 주는 자판 높이. 아이패드는 자판이 웹 화면을 덮는 높이를 주어서, 웹 화면이 자판 위에서 끝나면 0 이다
+      let kh = 0, shown = false;
+      window.addEventListener('keyboardDidShow', (e) => { kh = e.keyboardHeight; shown = true; });
+      window.addEventListener('keyboardDidHide', () => { kh = 0; shown = false; });
       if (land) ok(await waitFor(() => innerWidth > innerHeight, 15000), `눕힘 ${innerWidth}×${innerHeight}`);
       await sleep(3000);
       const H = innerHeight, side = Math[land ? 'min' : 'max'](screen.width, screen.height);
-      ok(!kh && !kb() && !typing() && H > side * 0.9, `켤 때 자판이 올라오지 않음 (${name} ${innerWidth}×${H}, 화면 ${side})`);
-      const up = async () => { const r = await waitFor(() => kh > 0 && kb(), 8000); await sleep(700); return r; };
-      const down = async () => { const r = await waitFor(() => !kh && !kb() && innerHeight === H, 6000); await sleep(400); return r; };
+      const kt = () => (kh ? H - kh : innerHeight); // 자판의 위 끝
+      ok(!shown && !kb() && !typing() && H > side * 0.9, `켤 때 자판이 올라오지 않음 (${name} ${innerWidth}×${H}, 화면 ${side})`);
+      const up = async () => { const r = await waitFor(() => shown && kb() && kt() < H - 140, 8000); await sleep(700); return r; };
+      const down = async () => { const r = await waitFor(() => !shown && !kb() && innerHeight === H, 6000); await sleep(400); return r; };
       const box = (s) => (typeof s === 'string' ? $(s) : s).getBoundingClientRect();
-      const above = (s) => { const r = box(s); return r.height > 0 && r.top >= -1 && r.bottom <= H - kh + 1; };
-      const where = (...list) => list.map((s) => `${s} ${Math.round(box(s).top)}~${Math.round(box(s).bottom)}`).join(', ') + ` · 자판 위 끝 ${Math.round(H - kh)} · 웹 화면 ${innerHeight}`;
+      const above = (s) => { const r = box(s); return r.height > 0 && r.top >= -1 && r.bottom <= kt() + 1; };
+      const where = (...list) => list.map((s) => `${s} ${Math.round(box(s).top)}~${Math.round(box(s).bottom)}`).join(', ') + ` · 자판 위 끝 ${Math.round(kt())} · 웹 화면 ${innerHeight}`;
 
       // 할 일이 많아도 메모가 보인다
       await window.api.todos.set([...Array(12)].map((_, i) => ({ id: 'kb' + i, text: `할 일 ${i + 1}`, done: i % 5 === 4, date: todayStr(), created: Date.now() + i })));
@@ -162,7 +164,7 @@
       clProv = { server: CLOUD_SERVER, providers: [{ id: 'kakao', name: '카카오' }, { id: 'google', name: 'Google' }, { id: 'apple', name: 'Apple' }], verifyEmail: true }; // 서버에 묻지 않게
       openCloud();
       await sleep(1500);
-      ok(!kh && !kb(), '로그인 창을 열어도 자판이 저절로 올라오지 않음');
+      ok(!shown && !kb(), '로그인 창을 열어도 자판이 저절로 올라오지 않음');
       await shot('2login');
       for (const f of ['#cl-email', '#cl-pw']) {
         $(f).focus();
@@ -186,7 +188,7 @@
       ok((await up()) && above('#btn-kb-hide') && above('#toolbar'), '쓸 때: ' + where('#toolbar', '#btn-kb-hide'));
       const c = s.getRangeAt(0).getClientRects()[0] || s.anchorNode.parentElement.getBoundingClientRect();
       const w = box('#editor-wrap');
-      ok(c.top >= w.top - 1 && c.bottom <= Math.min(w.bottom, H - kh) + 1, `쓰는 줄이 보임 ${Math.round(c.top)}~${Math.round(c.bottom)} (칸 ${Math.round(w.top)}~${Math.round(w.bottom)})`);
+      ok(c.top >= w.top - 1 && c.bottom <= Math.min(w.bottom, kt()) + 1, `쓰는 줄이 보임 ${Math.round(c.top)}~${Math.round(c.bottom)} (칸 ${Math.round(w.top)}~${Math.round(w.bottom)})`);
       await shot('4edit');
       $('#btn-kb-hide').click();
       ok(await down(), `단추로 자판 내리기 ${innerHeight}/${H}`);
@@ -205,6 +207,22 @@
       await window.api.settings.set({ theme: 'system' });
       ok(await waitFor(() => dark() === was, 5000), "'시스템 따라' 로 되돌림");
       await down();
+
+      // 내려 두었다가 다음 날 다시 열면 바로 새 날의 메모 (화면의 시계만 하루 앞으로)
+      if (!land) {
+        step('다음 날');
+        const D = Date, now = D.now.bind(D), day = $('#note-title').textContent;
+        let off = 0, back = 0;
+        window.Date = class Date extends D {
+          constructor(...a) { if (a.length) super(...a); else super(now() + off); }
+          static now() { return now() + off; }
+        };
+        document.addEventListener('visibilitychange', () => { if (document.hidden) off = 864e5; else back = performance.now(); });
+        fetch(HOST + '/home', { method: 'POST' }).catch(() => {});
+        const came = await waitFor(() => back > 0, 90000);
+        const moved = await waitFor(() => $('#note-title').textContent !== day, 4000);
+        ok(came && moved && /오늘/.test($('#note-kicker').textContent), `내려 두었다가 다음 날 열면 새 날의 메모: ${came ? '' : '다시 올라온 소식 없음 · '}${day} → ${$('#note-title').textContent} (${Math.round(performance.now() - back)}ms 안)`);
+      }
       await send(phase, { done: true });
     } else if (phase === '4' || phase === '5') {
       // 쓰는 도중에 꺼짐 (안드로이드 시험 device.cjs 와 같다): 앞에서 쓰다 꺼진 메모를 보고, 4 면 다시 쉬지 않고 쓴다

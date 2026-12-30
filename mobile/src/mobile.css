@@ -95,6 +95,7 @@ body.is-mobile dialog .cl-agree input { margin-top: 0; }
 /* 16px 보다 작은 입력칸을 누르면 아이폰이 화면을 확대한다 */
 body.is-mobile :is(input:not([type=checkbox]):not([type=color]), select, textarea):not(#toolbar *) { font-size: 16px; }
 body.is-mobile .todo { padding: 7px 8px 7px 10px; font-size: 14px; }
+body.is-mobile dialog:focus { outline: none; } /* 창을 열 때 커서를 창 자체에 둔다 (ui.js) */
 body.is-mobile .todo .x { opacity: 1; }
 
 /* ---------------------------------------------------------------- 휴대폰 (세로, 눕힌 것 모두) 또는 좁은 창. ui.js 의 PHONE 과 같게 */

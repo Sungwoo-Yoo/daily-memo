@@ -591,6 +591,7 @@ const ready = (async () => {
     if (settings.sync.enabled && !settings.cloud.enabled) runSync();
   });
   App.addListener('resume', () => {
+    if (typeof comeBack !== 'undefined') comeBack(); // 오래 비웠으면 잠그고, 날이 바뀌었으면 새 날로 (extras.js)
     takeQuick();
     if (cloud) cloud.reconnectNow();
     if (settings.sync.enabled && !settings.cloud.enabled) runSync();

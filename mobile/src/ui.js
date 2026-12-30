@@ -47,6 +47,7 @@ function init() {
   watchKeyboard();
   hideKeyboard();
   foldTodos();
+  plainDialogs();
   const fitTodoHint = () => ($('#todo-input').placeholder = PHONE.matches ? '할 일 추가' : '할 일 추가 (예: 15:00 회의)');
   fitTodoHint();
   PHONE.addEventListener('change', fitTodoHint);
@@ -169,6 +170,19 @@ function watchKeyboard() {
   update();
 }
 
+// 창을 열면 브라우저가 첫 단추(대개 ✕)에 커서를 두어 아이폰에서는 테두리가 보인다 → 창 자체에 둔다.
+// 고를 단추를 정해 둔 확인 창은 그대로
+function plainDialogs() {
+  if (!softKeys()) return;
+  const show = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () {
+    show.call(this);
+    if (this.querySelector('[autofocus]')) return;
+    this.tabIndex = -1;
+    this.focus({ preventScroll: true });
+  };
+}
+
 // 자판 내리기: 자판 바로 위(상태 줄 오른쪽)의 단추, 또는 제목 · 창의 빈 곳을 누르면.
 // (쓰던 자리를 한 번 더 누르는 것은 아이폰 · 안드로이드 모두 "붙여넣기 · 선택" 메뉴라 쓸 수 없다)
 function hideKeyboard() {
@@ -186,7 +200,7 @@ function hideKeyboard() {
   $('#status-bar').append(btn);
 
   // 빈 곳을 짧게 누름 (밀거나 길게 누른 것은 빼고). 아이폰은 빈 곳에 click 을 보내지 않아 손가락을 직접 본다
-  const LIVE = 'button, a, input, textarea, select, label, [contenteditable="true"], [role="button"], [tabindex], .nav-item, #editor-wrap, #toolbar';
+  const LIVE = 'button, a, input, textarea, select, label, [contenteditable="true"], [role="button"], [tabindex]:not(dialog), .nav-item, #editor-wrap, #toolbar';
   let at = null;
   document.addEventListener('touchstart', (e) => {
     const t = e.touches[0];

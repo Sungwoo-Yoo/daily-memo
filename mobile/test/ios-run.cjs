@@ -6,7 +6,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFile, execFileSync } = require('child_process');
 
 const WEB = process.argv[2] === '--web';
 const BOOT = process.argv[2] === '--boot';
@@ -72,6 +72,12 @@ http.createServer((req, res) => {
     req.on('data', (d) => (b += d));
     req.on('end', () => { res.writeHead(204); res.end(); lastLog = Date.now(); logs.push(b); console.log('  앱', b.slice(0, 300)); });
     return;
+  }
+  // 앱을 내렸다가 다시 올린다 (홈 화면으로 가는 명령이 없어 다른 앱을 연다)
+  if (req.url === '/home' && req.method === 'POST') {
+    res.writeHead(204); res.end();
+    const open = (id, next) => execFile('xcrun', ['simctl', 'launch', udid, id], { timeout: 60000 }, () => next && setTimeout(next, 4000));
+    return open('com.apple.Preferences', () => open(BUNDLE));
   }
   // 앱이 부탁한 순간의 화면 (자판까지 찍힌다)
   if (req.url === '/shot' && req.method === 'POST') {

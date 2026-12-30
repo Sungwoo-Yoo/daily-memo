@@ -400,6 +400,26 @@ const ok = (c, m) => {
     await sh('wm size reset');
     await sh('wm density reset');
     await sleep(3000);
+
+    step('다음 날');
+    // 내려 두었다가 다음 날 다시 열면 바로 새 날의 메모 (화면의 시계만 하루 앞으로)
+    const day = await p.evaluate(() => {
+      const D = Date, now = D.now.bind(D);
+      window.__off = window.__back = 0;
+      window.Date = class Date extends D {
+        constructor(...a) { if (a.length) super(...a); else super(now() + window.__off); }
+        static now() { return now() + window.__off; }
+      };
+      document.addEventListener('visibilitychange', () => { if (document.hidden) window.__off = 864e5; else window.__back = performance.now(); });
+      return document.querySelector('#note-title').textContent;
+    });
+    await device.shell('input keyevent KEYCODE_HOME');
+    await sleep(3000);
+    await device.shell('am start -n org.dailymemo.app/.MainActivity');
+    await p.waitForFunction(() => window.__back > 0, null, { timeout: 20000 }).catch(() => {});
+    await sleep(1500);
+    const nx = await p.evaluate(() => ({ back: window.__back > 0, title: document.querySelector('#note-title').textContent, rel: document.querySelector('#note-kicker').textContent }));
+    ok(nx.back && nx.title !== day && /오늘/.test(nx.rel), `내려 두었다가 다음 날 열면 새 날의 메모: ${nx.back ? '' : '다시 올라온 소식 없음 · '}${day} → ${nx.title} (${nx.rel})`);
   }
 
   step('첫 화면 밝기');

@@ -1,20 +1,29 @@
 # GitHub에 올리면 Windows / macOS / Linux 설치 파일을 자동으로 빌드합니다 (Actions → Artifacts).
-# v* 태그(예: v1.0.1)를 푸시하면 빌드 후 릴리스 페이지에도 자동으로 올라갑니다.
+# v* 태그(예: v1.0.1)를 푸시하거나 웹에서 그 태그로 릴리스를 발행하면 (태그가 생기므로 같은 일) 빌드 후 릴리스 페이지에도 자동으로 올라갑니다.
 name: build
 on:
   workflow_dispatch:
   push:
     branches: [main]
     tags: ['v*']
-  release:
-    types: [published]
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  # 웹에서 발행하면 파일이 올라올 때까지 (10분쯤) 빈 릴리스가 "Latest" 다 → 그동안 그 전 버전을 Latest 로 둔다.
+  # 빌드가 실패해도 쓰던 사람의 자동 업데이트에는 영향이 없다
+  hold:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash .github/latest.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   build:
-    # 안드로이드 릴리스(android-v*)가 발행될 때는 데스크톱을 빌드하지 않는다
-    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
     strategy:
       fail-fast: false
       matrix:
@@ -54,7 +63,6 @@ jobs:
   # Microsoft Store 제출용 패키지 (.appx). 서명은 스토어가 하므로 여기선 서명하지 않는다.
   # 릴리스에는 올리지 않는다 (서명 없는 .appx 는 직접 설치할 수 없음) → Actions 의 Artifacts 에서 받아 Partner Center 에 올린다
   store:
-    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -102,8 +110,11 @@ jobs:
           NOTES=.github/release-notes/${GITHUB_REF_NAME}.md
           if [ -f "$NOTES" ]; then ARGS=(--notes-file "$NOTES"); else ARGS=(--generate-notes); fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            # 웹에서 릴리스를 먼저 만든 경우: 파일만 붙이고, 노트 파일이 있으면 노트도 채운다
-            gh release upload "$GITHUB_REF_NAME" out/* --clobber
+            # 웹에서 릴리스를 먼저 만든 경우: 파일만 붙이고, 노트 파일이 있으면 노트도 채운다.
+            # 자동 업데이트가 보는 latest*.yml 은 설치 파일이 다 올라간 뒤에
+            mapfile -t FILES < <(find out -type f ! -name 'latest*.yml')
+            gh release upload "$GITHUB_REF_NAME" "${FILES[@]}" --clobber
+            gh release upload "$GITHUB_REF_NAME" out/latest*.yml --clobber
             if [ -f "$NOTES" ]; then gh release edit "$GITHUB_REF_NAME" --notes-file "$NOTES"; fi
             # 제목을 비워두고 발행했으면 채운다
             if [ -z "$(gh release view "$GITHUB_REF_NAME" --json name --jq .name)" ]; then
@@ -112,3 +123,4 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" out/* --title "Daily Memo ${GITHUB_REF_NAME}" "${ARGS[@]}"
           fi
+          bash .github/latest.sh

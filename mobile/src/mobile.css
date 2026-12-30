@@ -47,6 +47,15 @@ body.kb #toast { top: calc(var(--vv-top, 0px) + var(--vv-height, 100dvh) - 44px)
 body.kb #toast.show { transform: translate(-50%, -100%); }
 body.kb #lock-screen { top: var(--vv-top, 0px); bottom: auto; height: var(--vv-height, 100dvh); }
 body.kb-todo #todo-list { max-height: 34dvh; }
+/* 남는 자리가 서너 줄뿐이면 (눕힌 휴대폰의 큰 자판): 지금 쓰는 것만. 로그인 단추도 칸을 덮지 않게 제자리로 */
+body.kb-low #toolbar, body.kb-low.kb-item .todo-row { display: none; }
+body.kb-low.kb-item #todo-list { margin-top: 0; max-height: calc(var(--vv-height, 100dvh) - 12px); }
+body.kb-low #cloud-dlg .dialog-actions { position: static; }
+body.kb-low .lock-box { flex-flow: row wrap; width: 320px; }
+body.kb-low .lock-box > :is(.brand-mark, h2, .hint:not(.err)) { display: none; }
+body.kb-low #lock-pin { flex: 1; min-width: 0; }
+body.kb-low #lock-go { width: auto; padding: 9px 20px; }
+body.kb-low #lock-msg { flex-basis: 100%; }
 body.kb-todo .note-actions, body.kb-todo #toolbar { display: none; }
 #toast { bottom: calc(40px + var(--sa-bottom)); }
 #btn-drawer { display: none; align-self: center; }
@@ -205,15 +214,16 @@ body.is-mobile .todo .x { opacity: 1; }
   .side-foot { position: sticky; bottom: 0; background: inherit; }
   dialog:not(.ask) { width: min(640px, 100vw - var(--sa-left) - var(--sa-right)) !important; margin: auto auto 0; }
   /* 자판까지 올라오면 지금 쓰는 것만. 메모를 쓸 때는 내리기 단추를 글 오른쪽 아래에 띄운다 */
-  body:is(.kb-note, .kb-todo) #note-head { display: none; }
-  body.kb-todo #todo-list { max-height: calc(var(--vv-height, 100dvh) - 104px); }
+  body.kb-todo #note-head, body.kb-note:not(.kb-title) #note-head { display: none; }
+  body.kb-title #toolbar { display: none; }
+  body.kb-todo #todo-list { max-height: calc(var(--vv-height, 100dvh) - 62px); padding-right: 52px; }
   body.kb-find .brand { display: none; }
   body.kb #cloud-dlg .dialog-actions { padding-top: 4px; padding-bottom: 6px; }
   body.kb #settings :is(h2, #set-tabs, .dialog-actions) { display: none; }
   body.kb #lock-box :is(.brand-mark, h2) { display: none; }
-  body.kb-note #status-bar { position: absolute; right: var(--sa-right); bottom: 0; padding: 0; border: 0; }
-  body.kb-note #status-bar > :not(#btn-kb-hide) { display: none; }
-  body.kb-note #btn-kb-hide { border-radius: 10px 0 0 0; background: var(--bg-elev); border: 1px solid var(--line); }
+  body:is(.kb-note, .kb-todo) #status-bar { position: absolute; right: var(--sa-right); bottom: 0; padding: 0; border: 0; }
+  body:is(.kb-note, .kb-todo) #status-bar > :not(#btn-kb-hide) { display: none; }
+  body:is(.kb-note, .kb-todo) #btn-kb-hide { border-radius: 10px 0 0 0; background: var(--bg-elev); border: 1px solid var(--line); }
 }
 
 /* ---------------------------------------------------------------- 태블릿 (아이패드 세로 등) */

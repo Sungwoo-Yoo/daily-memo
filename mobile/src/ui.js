@@ -106,7 +106,8 @@ function watchKeyboard() {
     if (!a || a.closest('dialog')) return '';
     if (a.closest('#todo-bar')) return a.matches('input, [contenteditable="true"]') ? 'todo' : '';
     if (a.id === 'search') return 'find';
-    return a.closest('#editor-wrap') || a.matches('.title-input') ? 'note' : '';
+    if (a.matches('.title-input')) return 'title';
+    return a.closest('#editor-wrap') ? 'note' : '';
   };
   const showCaret = () => {
     const wrap = $('#editor-wrap');
@@ -129,8 +130,11 @@ function watchKeyboard() {
     const open = touch && h < seen.get(innerWidth) - 140; // 주소창이 접히는 정도로는 바뀌지 않게
     const now = open ? field() : '';
     document.body.classList.toggle('kb', open);
-    document.body.classList.toggle('kb-note', now === 'note');
+    document.body.classList.toggle('kb-low', open && h < 150); // 눕힌 휴대폰의 큰 자판: 서너 줄 자리뿐이다
+    document.body.classList.toggle('kb-note', now === 'note' || now === 'title');
+    document.body.classList.toggle('kb-title', now === 'title');
     document.body.classList.toggle('kb-todo', now === 'todo');
+    document.body.classList.toggle('kb-item', now === 'todo' && !!document.activeElement.closest('#todo-list')); // 적어 둔 할 일을 고치는 중
     document.body.classList.toggle('kb-find', now === 'find');
     if (open) {
       if (document.scrollingElement.scrollTop) window.scrollTo(0, 0);

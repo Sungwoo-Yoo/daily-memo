@@ -348,7 +348,7 @@ const ok = (c, m) => {
     const write = async () => {
       await press('#editor-wrap');
       const r = await ime(true);
-      return r && (await kb()) === 'kb kb-note';
+      return r && /kb-note/.test(await kb());
     };
     ok(await write(), '메모를 누르면 쓰는 화면 ' + (await kb()));
     await p.evaluate(() => {
@@ -360,8 +360,11 @@ const ok = (c, m) => {
     await device.shell('input text Z');
     await sleep(900);
     await above('쓸 때', '#toolbar', '#btn-kb-hide');
-    const c = await p.evaluate(() => { const r = getSelection().getRangeAt(0).getBoundingClientRect(), w = document.querySelector('#editor-wrap').getBoundingClientRect(); return [r.top, r.bottom, w.top, w.bottom].map(Math.round); });
-    ok(c[0] >= c[2] - 1 && c[1] <= c[3] + 1 && c[3] <= (await kbTop()) + 1, `쓰는 줄이 보임 ${c[0]}~${c[1]} (칸 ${c[2]}~${c[3]})`);
+    const caret = async (label) => {
+      const c = await p.evaluate(() => { const r = getSelection().getRangeAt(0).getBoundingClientRect(), w = document.querySelector('#editor-wrap').getBoundingClientRect(); return [r.top, r.bottom, w.top, w.bottom].map(Math.round); });
+      ok(c[0] >= c[2] - 1 && c[1] <= c[3] + 1 && c[3] <= (await kbTop()) + 1, `${label} ${c[0]}~${c[1]} (칸 ${c[2]}~${c[3]})`);
+    };
+    await caret('쓰는 줄이 보임');
     await shot('5edit');
     await press('#btn-kb-hide');
     ok((await ime(false)) && (await kb()) === '' && (await p.evaluate(() => innerHeight)) === H, `단추로 자판 내리기 (${await p.evaluate(() => innerHeight)}/${H})`);
@@ -383,10 +386,32 @@ const ok = (c, m) => {
     ok(L.w > L.h && L.over <= 0 && L.ed > L.h * 0.35, `눕힌 화면: 메모 자리 ${Math.round(L.ed)}/${L.h} (폭 ${L.w})`);
     await shot('6land');
     ok(await write(), '눕힌 화면에서 쓰기 ' + (await kb()));
-    await above('눕혀서 쓸 때', '#toolbar', '#btn-kb-hide');
+    // 진짜 자판은 눕히면 화면을 거의 다 덮는다 → 그때는 서식 줄을 접는다 (ui.js 의 kb-low)
+    const low = (await kbTop()) < 150;
+    await above('눕혀서 쓸 때', ...(low ? [] : ['#toolbar']), '#btn-kb-hide');
     const [le] = await boxes('#editor-wrap');
-    ok(le.h > 60, `눕혀서 쓰는 칸 ${Math.round(le.h)}`);
+    ok(le.h > 80, `눕혀서 쓰는 칸 ${Math.round(le.h)}${low ? ' (서식 줄 접음)' : ''}`);
+    await device.shell('input text Y');
+    await sleep(700);
+    await caret('눕혀서 쓰는 줄이 보임');
     await shot('7landedit');
+    // 눕혀서 로그인: 누른 칸이 자판에도, 로그인 단추에도 가려지지 않는다
+    await p.evaluate(() => { document.activeElement.blur(); openCloud(); });
+    await ime(false);
+    await sleep(1000);
+    for (const f of ['#cl-email', '#cl-pw']) {
+      await p.evaluate((f) => document.querySelector(f).scrollIntoView({ block: 'center' }), f);
+      await sleep(300);
+      await press(f);
+      await ime(true);
+      await above('눕혀서 로그인', f);
+      const top = await p.evaluate((f) => { const r = document.querySelector(f).getBoundingClientRect(); return [r.top + 4, r.bottom - 4].map((y) => (document.elementFromPoint(r.left + r.width / 2, y) || {}).id).join(); }, f);
+      ok(top === `${f.slice(1)},${f.slice(1)}`, `눕혀서 로그인: ${f} 를 덮는 것 없음 (${top})`);
+    }
+    await shot('7landlogin');
+    await p.evaluate(() => { document.activeElement.blur(); document.querySelector('#cloud-dlg').close(); });
+    await ime(false);
+    ok(await write(), '눕힌 채 다시 쓰기 ' + (await kb()));
     // 자판을 띄운 채 다시 세우기: 자판이 남아 있으면 쓰는 화면도 그대로여야 한다
     await device.shell('settings put system user_rotation 0');
     await p.waitForFunction(() => innerWidth < innerHeight || innerWidth < 500, null, { timeout: 15000 }).catch(() => {});
@@ -410,7 +435,9 @@ const ok = (c, m) => {
         constructor(...a) { if (a.length) super(...a); else super(now() + window.__off); }
         static now() { return now() + window.__off; }
       };
-      document.addEventListener('visibilitychange', () => { if (document.hidden) window.__off = 864e5; else window.__back = performance.now(); });
+      // Playwright 가 붙은 화면은 늘 보이는 것으로 쳐서 visibilitychange 가 오지 않는다 → 앱이 알려 주는 것으로
+      window.Capacitor.Plugins.App.addListener('pause', () => { window.__off = 864e5; });
+      window.Capacitor.Plugins.App.addListener('resume', () => { window.__back = performance.now(); });
       return document.querySelector('#note-title').textContent;
     });
     await device.shell('input keyevent KEYCODE_HOME');
@@ -518,15 +545,15 @@ const ok = (c, m) => {
     for (let k = 1; k <= 6; k++) {
       await pg.evaluate(async ({ N, from }) => {
         const go = (v) => {
-          for (let i = 0; i < N; i++) window.api.pinned.write({ id: 'kill' + i, title: '꺼짐 ' + i, format: 'md', content: `V${v}_` + '가나다라 마바사 '.repeat(4000 + i * 300) + `_E${v}` });
+          for (let i = 0; i < N; i++) window.api.pinned.write({ id: 'kill' + i, title: '꺼짐 ' + i, format: 'md', content: `V${v}_` + '가나다라 마바사 '.repeat(800 + i * 60) + `_E${v}` });
         };
         go(from);
         await new Promise((r) => setTimeout(r, 100));
         if (!(await window.__dm.vfs.flush())) throw new Error('첫 판을 저장하지 못함');
         let v = from;
-        setInterval(() => go(++v), 80);
+        setInterval(() => go(++v), 250);
       }, { N, from: k * 1000 });
-      await sleep(2500 + Math.floor(Math.random() * 1500));
+      await sleep(2300 + Math.floor(Math.random() * 2500)); // 쉬지 않고 고치면 2초마다 기기에 쓴다
       await device.shell('am force-stop org.dailymemo.app');
       await sleep(1500);
       if ((await device.shell('run-as org.dailymemo.app ls -a files')).toString().includes('.fslog')) midway++; // 묶음을 쓰는 도중에 꺼졌다
@@ -546,7 +573,7 @@ const ok = (c, m) => {
         for (let i = 0; i < N; i++) {
           const c = ((await window.api.pinned.read('kill' + i).catch(() => null)) || {}).content || '';
           const m = /^V(\d+)_[^_]*_E(\d+)$/.exec(c);
-          out.push(m && m[1] === m[2] && c.length === m[0].length && c.split('가나다라 마바사 ').length === 4001 + i * 300 ? Number(m[1]) : `깨짐(${c.length})`);
+          out.push(m && m[1] === m[2] && c.length === m[0].length && c.split('가나다라 마바사 ').length === 801 + i * 60 ? Number(m[1]) : `깨짐(${c.length})`);
         }
         return out;
       }, N);

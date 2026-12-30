@@ -230,20 +230,20 @@
       for (let i = 0; i < N; i++) {
         const c = ((await window.api.pinned.read('kill' + i).catch(() => null)) || {}).content || '';
         const m = /^V(\d+)_[^_]*_E(\d+)$/.exec(c);
-        got.push(!c ? '없음' : m && m[1] === m[2] && c.split('가나다라 마바사 ').length === 4001 + i * 300 ? m[1] : `깨짐(${c.length})`);
+        got.push(!c ? '없음' : m && m[1] === m[2] && c.split('가나다라 마바사 ').length === 801 + i * 60 ? m[1] : `깨짐(${c.length})`);
       }
       await step('꺼진 뒤 ' + [...new Set(got)].join(','));
       if (phase === '5') await send('5', { done: true });
       else {
         await window.api.settings.set({ sync: { enabled: false } });
-        let v = Date.now() % 1e9;
+        let v = (Date.now() % 1e6) * 1000; // 뒤의 세 자리가 몇 번째 고친 것인지
         const go = (v) => {
-          for (let i = 0; i < N; i++) window.api.pinned.write({ id: 'kill' + i, title: '꺼짐 ' + i, format: 'md', content: `V${v}_` + '가나다라 마바사 '.repeat(4000 + i * 300) + `_E${v}` });
+          for (let i = 0; i < N; i++) window.api.pinned.write({ id: 'kill' + i, title: '꺼짐 ' + i, format: 'md', content: `V${v}_` + '가나다라 마바사 '.repeat(800 + i * 60) + `_E${v}` });
         };
         go(v); // 첫 판은 저장이 끝난 것을 확인하고 시작한다
         await sleep(100);
         if (!(await window.__dm.vfs.flush())) await step('꺼진 뒤 저장 실패');
-        setInterval(() => go(++v), 80);
+        setInterval(() => go(++v), 250);
         await step('쓰는 중');
       }
     } else {

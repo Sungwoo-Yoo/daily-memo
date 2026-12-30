@@ -75,8 +75,8 @@ function later(ms) {
 }
 function schedule(p, op) {
   if (isVolatile(p)) return;
-  pending.delete(p); // 다시 바뀌었으면 맨 뒤로: 바뀐 순서대로 쓴다
   if (!pending.size) since = Date.now();
+  pending.delete(p); // 다시 바뀌었으면 맨 뒤로: 바뀐 순서대로 쓴다
   pending.set(p, op);
   metaDirty = true;
   later(Math.max(0, Math.min(300, since + 2000 - Date.now()))); // 쉬지 않고 바뀌어도 2초를 넘기지 않는다

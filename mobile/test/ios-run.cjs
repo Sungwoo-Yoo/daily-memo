@@ -226,7 +226,7 @@ function pickDevice() {
           try { execFileSync('xcrun', ['simctl', 'launch', '--terminate-running-process', d.udid, BUNDLE], { stdio: 'ignore', timeout: 60000 }); } catch {}
           for (let t = 0; t < 120 && !logs.slice(n).some((l) => l.includes('쓰는 중')); t++) await new Promise((r) => setTimeout(r, 250));
         }
-        await new Promise((r) => setTimeout(r, 1500 + Math.floor(Math.random() * 1500)));
+        await new Promise((r) => setTimeout(r, 2300 + Math.floor(Math.random() * 2500))); // 쉬지 않고 고치면 2초마다 기기에 쓴다
         try { simctl('terminate', d.udid, BUNDLE); } catch {}
         await new Promise((r) => setTimeout(r, 700));
         if (fs.readdirSync(root).some((f) => f.startsWith('.fslog'))) midway++;
@@ -237,7 +237,7 @@ function pickDevice() {
       const r5 = await launchUntil('5', '꺼진 뒤 확인', 2 * 60 * 1000);
       const seen = logs.filter((l) => l.includes('꺼진 뒤 ')).map((l) => l.split('꺼진 뒤 ')[1].trim());
       while (seen[0] === '없음') seen.shift(); // 처음 켰을 때
-      lines.push((r5 && seen.length >= 6 && seen.every((x) => /^\d+$/.test(x)) ? '✓ ' : '✗ ') + `쓰는 도중에 꺼져도 메모가 온전함: 6번 중 쓰는 도중 ${midway}번, 반쪽 파일이 남은 것 ${broken}번 → ` + seen.join(' · '));
+      lines.push((r5 && seen.length >= 6 && seen.every((x) => /^\d+$/.test(x)) ? '✓ ' : '✗ ') + `쓰는 도중에 꺼져도 메모가 온전함: 6번 중 쓰는 도중 ${midway}번, 반쪽 파일이 남은 것 ${broken}번 → ` + seen.map((x) => (/^\d+$/.test(x) ? `${x % 1000}번째` : x)).join(' · '));
       phase = '3';
     }
     // 진짜 자판을 띄워 본다 (아이패드는 앱이 스스로 눕힐 수 없어 세로만)

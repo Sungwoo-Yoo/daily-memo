@@ -59,6 +59,7 @@ if (WEB) {
 // ---------------------------------------------------------------- 결과 받는 곳
 let phase = '1';
 let lastLog = 0; // 앱이 마지막으로 소식을 보낸 때
+const logs = [];
 const waiters = {};
 const reports = {};
 http.createServer((req, res) => {
@@ -68,7 +69,7 @@ http.createServer((req, res) => {
   if (req.url === '/log' && req.method === 'POST') {
     let b = '';
     req.on('data', (d) => (b += d));
-    req.on('end', () => { res.writeHead(204); res.end(); lastLog = Date.now(); console.log('  앱', b.slice(0, 300)); });
+    req.on('end', () => { res.writeHead(204); res.end(); lastLog = Date.now(); logs.push(b); console.log('  앱', b.slice(0, 300)); });
     return;
   }
   if (req.url === '/report' && req.method === 'POST') {
@@ -194,6 +195,33 @@ function pickDevice() {
     // 입력창 화면: 언제 뜰지 몰라 여러 장 찍는다 (launch 가 멈춰도 찍히게 따로 돌린다)
     require('child_process').spawn('sh', ['-c', 'for i in 1 2 3 4 5 6 7 8; do sleep 6; xcrun simctl io "$0" screenshot "ios-$1-quick$i.png"; done', d.udid, KIND], { stdio: 'ignore' }).unref();
     r3 = await launchUntil('3', '빠른 메모', 3 * 60 * 1000, ['-dmQuickTest', '시뮬레이터 빠른 메모']);
+    // 쓰는 도중에 꺼짐: 큰 메모 12개를 쉬지 않고 고치는 중에 끈다 → 켜면 모두 온전하고 같은 판이어야 한다
+    if (KIND === 'iphone') {
+      const root = settingsFile ? path.dirname(settingsFile) : box;
+      let midway = 0, broken = 0;
+      for (let k = 0; k < 6; k++) {
+        phase = '4';
+        try { simctl('terminate', d.udid, BUNDLE); } catch {}
+        await new Promise((r) => setTimeout(r, 1000));
+        const n = logs.length;
+        for (let i = 0; i < 3 && !logs.slice(n).some((l) => l.includes('쓰는 중')); i++) {
+          try { execFileSync('xcrun', ['simctl', 'launch', '--terminate-running-process', d.udid, BUNDLE], { stdio: 'ignore', timeout: 60000 }); } catch {}
+          for (let t = 0; t < 120 && !logs.slice(n).some((l) => l.includes('쓰는 중')); t++) await new Promise((r) => setTimeout(r, 250));
+        }
+        await new Promise((r) => setTimeout(r, 1500 + Math.floor(Math.random() * 1500)));
+        try { simctl('terminate', d.udid, BUNDLE); } catch {}
+        await new Promise((r) => setTimeout(r, 700));
+        if (fs.readdirSync(root).some((f) => f.startsWith('.fslog'))) midway++;
+        const raw = fs.readdirSync(path.join(root, 'pinned')).filter((f) => f.startsWith('kill')).map((f) => fs.readFileSync(path.join(root, 'pinned', f), 'utf8'));
+        if (raw.some((t) => { const m = /V(\d+)_[^_]*_E(\d+)/.exec(t); return !m || m[1] !== m[2]; })) broken++;
+      }
+      phase = '5';
+      const r5 = await launchUntil('5', '꺼진 뒤 확인', 2 * 60 * 1000);
+      const seen = logs.filter((l) => l.includes('꺼진 뒤 ')).map((l) => l.split('꺼진 뒤 ')[1].trim());
+      while (seen[0] === '없음') seen.shift(); // 처음 켰을 때
+      lines.push((r5 && seen.length >= 6 && seen.every((x) => /^\d+$/.test(x)) ? '✓ ' : '✗ ') + `쓰는 도중에 꺼져도 메모가 온전함: 6번 중 쓰는 도중 ${midway}번, 반쪽 파일이 남은 것 ${broken}번 → ` + seen.join(' · '));
+      phase = '3';
+    }
     // 어두운 화면으로 켤 때 흰 화면이 끼지 않는지: 켜기 전부터 녹화해서 바뀐 장면마다 평균 밝기를 본다
     // (screenshot 은 launch 가 끝난 뒤에야 찍혀 켜지는 순간을 놓친다. 밝은 바탕은 약 250, 어두운 바탕은 약 30)
     if (KIND === 'iphone') {

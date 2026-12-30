@@ -99,7 +99,19 @@ function emit(ch, ...args) {
     }
   }
 }
-const toast = (m) => emit('app:toast', m);
+// 화면이 준비되기 전의 알림은 모아 두었다가 보여 준다 (onToast)
+const early = [];
+const toast = (m) => (listeners.has('app:toast') ? emit('app:toast', m) : early.push(m));
+// 기기에 쓰지 못했다 (대개 저장 공간이 없을 때). 조용히 넘어가면 앱을 껐다 켰을 때 글이 사라진다. 뒤에서 계속 다시 해 본다
+let saveWarned = 0;
+function saveFailed(e) {
+  console.warn('[저장소]', e);
+  if (Date.now() - saveWarned < 60 * 1000) return;
+  saveWarned = Date.now();
+  toast(WEB
+    ? '브라우저에 저장할 공간이 모자라요. 메모는 클라우드에 저장되지만, 다음에 열 때 다시 받아야 해요.'
+    : '휴대폰에 저장하지 못했어요. 저장 공간이 남아 있는지 확인해 주세요. 공간이 생기면 자동으로 저장돼요.');
+}
 
 // ---------------------------------------------------------------- 설정
 function publicSettings(s) {
@@ -327,11 +339,14 @@ function startCloud() {
     baseDir: CLOUD_DIR,
     account: { server: c.server, email: c.email, token: c.token, vaultKey: Buffer.from(c.vault, 'base64') },
     log: (m) => console.warn(m),
+    lazyImages: WEB, // 웹은 볼 때 받는다 (열 때마다 이미지를 모두 받지 않게) → webAssets
+    settle: vfs.flush,
   });
   store.onChange = (rel) => cloud && cloud.onLocalChange(rel);
   store.mergeHook = (...a) => (cloud ? cloud.merge(...a) : null);
   cloud.on('changed', dataChanged);
   cloud.on('status', sendCloudStatus);
+  cloud.on('notice', toast);
   cloud.start();
   sendCloudStatus(cloud.status());
 }
@@ -460,8 +475,7 @@ async function webAssets() {
     if (/^[^/\\]+$/.test(name) && name !== '..') {
       try {
         const file = DATA_DIR + '/attachments/' + name;
-        // 아직 클라우드에서 받는 중이면 잠깐 기다린다 (깨진 그림이 먼저 보이지 않게)
-        for (let i = 0; i < 60 && cloud && !vfs.existsSync(file); i++) await new Promise((r) => setTimeout(r, 250));
+        if (cloud && !vfs.existsSync(file)) await cloud.fetchImage(name); // 못 받으면 나중에 받아서 화면에 알린다
         const b = await vfs.promises.readFile(file);
         out = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
       } catch {
@@ -510,8 +524,7 @@ async function takeQuickNow(starting) {
       }
       quickTaken.add(it.id);
     }
-    await vfs.flush();
-    if (vfs.unsaved()) throw new Error('메모를 저장하지 못해 빠른 메모를 남겨 둡니다');
+    if (!(await vfs.flush())) throw new Error('메모를 저장하지 못해 빠른 메모를 남겨 둡니다');
     await quickInbox.done([it.id]);
   }
 }
@@ -521,7 +534,7 @@ function takeQuick(starting = false) {
 }
 
 const ready = (async () => {
-  await vfs.load([''], { errorHandler: (e) => console.warn('[저장소]', e) });
+  await vfs.load([''], { errorHandler: saveFailed });
   settings = await loadSettings();
   setNightMode(settings.theme);
   // 웹: "로그인 유지" 가 아니면 메모를 브라우저 저장소에 남기지 않는다 (메모리에만, 클라우드에서 다시 받는다).
@@ -562,18 +575,19 @@ const ready = (async () => {
     // 브라우저에 메모를 남기지 않는 때에는, 아직 서버에 올리지 못한 글이 있으면 정말 나갈지 묻는다
     window.addEventListener('beforeunload', (e) => {
       if (!WEB || !cloud || localStorage.getItem(REMEMBER_KEY) === '1') return;
-      const unsent = cloud.pending.size > 0 || cloud.localQueue.size > 0 || (typeof dirty !== 'undefined' && dirty);
-      if (!unsent) return;
+      if (!cloud.hasUnsent() && !(typeof dirty !== 'undefined' && dirty)) return;
       requestFlush();
       e.preventDefault();
     });
   }
 
+  window.addEventListener('online', () => cloud && cloud.reconnectNow()); // 인터넷이 돌아왔다
   // 앱이 뒤로 가거나 다시 올라올 때
   App.addListener('pause', async () => {
     await requestFlush();
     await vfs.flush().catch(() => {});
     if (cloud) await cloud.flush(1500).catch(() => {});
+    await vfs.flush().catch(() => {}); // 보내면서 바뀐 동기화 기록까지
     if (settings.sync.enabled && !settings.cloud.enabled) runSync();
   });
   App.addListener('resume', () => {
@@ -722,6 +736,10 @@ export const api = {
     await ready;
     const name = store.saveAttachment(Buffer.from(bytes), ext);
     await vfs.flush(); // 화면에 바로 보이도록 기기 저장소에 먼저 쓴다
+    if (isNative && !vfs.stored(store.attachmentPath(name))) {
+      store.removeAttachment(name);
+      throw new Error('기기에 저장하지 못했어요');
+    }
     scheduleSyncSoon();
     return name;
   },
@@ -886,15 +904,14 @@ export const api = {
       return { settings: cloudSignedOut() };
     })),
     reconnect: call(() => (cloud && cloud.reconnectNow(), true)),
-    // 복구 코드: 파일 저장 대신 클립보드로
-    saveCode: call(async ({ code, email }) => {
-      try {
-        await navigator.clipboard.writeText(`Daily Memo 클라우드 복구 코드\n계정: ${email}\n복구 코드: ${code}`);
-        toast('복구 코드를 복사했어요. 메모 앱이나 비밀번호 관리자에 붙여넣어 보관하세요');
-        return true;
-      } catch {
-        return false;
-      }
+    // 웹: 복구 코드를 텍스트 파일로 내려받는다 (휴대폰 앱에는 이 단추가 없다)
+    saveCode: call((text) => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      a.download = 'DailyMemo-복구코드.txt';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+      return true;
     }),
     onStatus: (cb) => on('cloud:status', cb),
   },
@@ -902,7 +919,10 @@ export const api = {
   onDataChanged: (cb) => on('data:changed', cb),
   onFlushRequest: (cb) => flushers.push(cb),
   onOpenToday: (cb) => on('app:open-today', cb),
-  onToast: (cb) => on('app:toast', cb),
+  onToast: (cb) => {
+    on('app:toast', cb);
+    early.splice(0).forEach(toast);
+  },
 };
 
 // 시험용 (화면에서 window.__dm)

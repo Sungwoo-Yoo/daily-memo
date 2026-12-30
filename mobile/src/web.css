@@ -6,8 +6,7 @@ body.is-web fieldset:has(#set-update-auto),
 body.is-web .field:has(#set-shortcut),
 body.is-web .field:has(#set-tray),
 body.is-web #btn-export,
-body.is-web #export-menu,
-body.is-web #cloud-sec .row:has(#set-cloud-open) + * { display: none !important; }
+body.is-web #export-menu { display: none !important; }
 
 /* 로그인 전: 뒤의 앱 화면을 가린다 */
 #cloud-dlg.web-gate #cl-x { display: none; }

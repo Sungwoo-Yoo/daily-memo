@@ -42,7 +42,7 @@ public class DailyMemoNativePlugin: CAPPlugin, CAPBridgedPlugin {
         c.urlCache = nil
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
         c.timeoutIntervalForRequest = 60
-        c.timeoutIntervalForResource = 300
+        c.timeoutIntervalForResource = 600 // 느린 데이터로 큰 이미지를 주고받을 때 (lib/cloud.js 의 FILE_SEC 과 같게)
         return URLSession(configuration: c)
     }()
 

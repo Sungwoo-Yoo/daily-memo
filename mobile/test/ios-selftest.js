@@ -130,6 +130,27 @@
       const line = (/\d\d:\d\d · \S+ 시뮬레이터 빠른 메모/.exec(document.querySelector('#editor').textContent) || [''])[0];
       ok(/· (아이폰|아이패드) /.test(line), '적은 시각 · 기기: ' + line);
       await send('3', { done: true });
+    } else if (phase === '4' || phase === '5') {
+      // 쓰는 도중에 꺼짐 (안드로이드 시험 device.cjs 와 같다): 앞에서 쓰다 꺼진 메모를 보고, 4 면 다시 쉬지 않고 쓴다
+      const N = 12, got = [];
+      for (let i = 0; i < N; i++) {
+        const c = ((await window.api.pinned.read('kill' + i).catch(() => null)) || {}).content || '';
+        const m = /^V(\d+)_[^_]*_E(\d+)$/.exec(c);
+        got.push(!c ? '없음' : m && m[1] === m[2] && c.split('가나다라 마바사 ').length === 4001 + i * 300 ? m[1] : `깨짐(${c.length})`);
+      }
+      await step('꺼진 뒤 ' + [...new Set(got)].join(','));
+      if (phase === '5') await send('5', { done: true });
+      else {
+        await window.api.settings.set({ sync: { enabled: false } });
+        let v = Date.now() % 1e9;
+        const go = () => {
+          v++;
+          for (let i = 0; i < N; i++) window.api.pinned.write({ id: 'kill' + i, title: '꺼짐 ' + i, format: 'md', content: `V${v}_` + '가나다라 마바사 '.repeat(4000 + i * 300) + `_E${v}` });
+        };
+        go();
+        setInterval(go, 80);
+        await step('쓰는 중');
+      }
     } else {
       await waitFor(() => /시뮬레이터에서 쓴 메모/.test(document.querySelector('#editor').textContent), 20000);
       ok(document.querySelector('#editor').textContent.includes('시뮬레이터에서 쓴 메모'), '앱을 다시 켜도 메모 유지');

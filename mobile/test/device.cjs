@@ -329,6 +329,54 @@ const ok = (c, m) => {
   const light = !(await mqDark());
   seen.push(`밝은 휴대폰 ${!light}`);
   ok(!back && sysDark && light, "'시스템 따라' 는 휴대폰 밝기를 따름 (어두운지): " + seen.join(' → '));
+
+  step('쓰는 도중에 꺼짐');
+  // 큰 메모 12개를 쉬지 않고 고치는 중에 앱을 강제로 끈다. 기기의 파일에는 반쪽이 남을 수 있어도,
+  // 켜면 메모가 모두 온전하고 한 번에 고친 것끼리 같은 판이어야 한다 (src/shims/fs.js 의 일지)
+  {
+    await pg.evaluate(() => window.api.settings.set({ sync: { enabled: false } }));
+    const N = 12, rounds = [];
+    let midway = 0, broken = 0, whole = true;
+    for (let k = 1; k <= 6; k++) {
+      await pg.evaluate(({ N, from }) => {
+        let v = from;
+        const go = () => {
+          v++;
+          for (let i = 0; i < N; i++) window.api.pinned.write({ id: 'kill' + i, title: '꺼짐 ' + i, format: 'md', content: `V${v}_` + '가나다라 마바사 '.repeat(4000 + i * 300) + `_E${v}` });
+        };
+        go();
+        setInterval(go, 80);
+      }, { N, from: k * 1000 });
+      await sleep(2500 + Math.floor(Math.random() * 1500));
+      await device.shell('am force-stop org.dailymemo.app');
+      await sleep(1500);
+      if ((await device.shell('run-as org.dailymemo.app ls -a files')).toString().includes('.fslog')) midway++; // 묶음을 쓰는 도중에 꺼졌다
+      // 기기에 실제로 남은 파일의 앞과 뒤: 판 번호가 다르거나 뒤가 없으면 반쪽이다
+      const raw = (await device.shell(`run-as org.dailymemo.app sh -c 'for f in files/pinned/kill*.json; do echo "$(head -c 300 $f | base64 -w 0) $(tail -c 200 $f | base64 -w 0)"; done'`)).toString().trim().split('\n');
+      const vs = raw.map((l) => {
+        const [h = '', t = ''] = l.trim().split(' ').map((x) => Buffer.from(x, 'base64').toString('utf8'));
+        const a = /V(\d+)_/.exec(h), b = /_E(\d+)"/.exec(t);
+        return a && b && a[1] === b[1] ? a[1] : 'x';
+      });
+      if (vs.includes('x')) broken++;
+      await device.shell('am start -n org.dailymemo.app/.MainActivity');
+      pg = await connect('꺼진 뒤 연결');
+      await pg.waitForSelector('#note-title', { timeout: 60000 });
+      const got = await pg.evaluate(async (N) => {
+        const out = [];
+        for (let i = 0; i < N; i++) {
+          const c = ((await window.api.pinned.read('kill' + i).catch(() => null)) || {}).content || '';
+          const m = /^V(\d+)_[^_]*_E(\d+)$/.exec(c);
+          out.push(m && m[1] === m[2] && c.length === m[0].length && c.split('가나다라 마바사 ').length === 4001 + i * 300 ? Number(m[1]) : `깨짐(${c.length})`);
+        }
+        return out;
+      }, N);
+      const same = new Set(got).size === 1 && got[0] > k * 1000;
+      if (!same) whole = false;
+      rounds.push(`${same ? got[0] - k * 1000 + '번째' : got.join(',')}${vs.includes('x') || new Set(vs).size > 1 ? ' (기기: ' + [...new Set(vs)].join('/') + ')' : ''}`);
+    }
+    ok(whole, `쓰는 도중에 꺼져도 메모가 온전함: 6번 중 쓰는 도중 ${midway}번, 반쪽 파일이 남은 것 ${broken}번 → ` + rounds.join(' · '));
+  }
   await device.close();
   // GitHub 주석은 단계마다 10개까지라 한 줄로 모은다
   console.log(`::${fail ? 'error' : 'notice'} title=device ${pass} passed ${fail} failed::` + results.filter((l) => !l.startsWith('…')).join(' / '));

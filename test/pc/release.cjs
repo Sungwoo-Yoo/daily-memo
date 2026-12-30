@@ -40,7 +40,7 @@ const until = async (f, ms, step = 500) => {
 const desk = (name) => {
   const f = path.join(OUT, name + '.jpg');
   if (MAC)
-    sh('screencapture', ['-x', '-t', 'jpg', f], { timeout: 15000 }); // 암호를 묻는 창이 떠 있으면 찍히지 않고 멈춘다
+    sh('screencapture', ['-x', '-t', 'jpg', f], { timeout: 15000, killSignal: 'SIGKILL' });
   else
     ps(
       `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; ` +
@@ -321,7 +321,7 @@ async function mac(prev, cur, dir, feed) {
   console.log('     예전 버전이 만든 키체인 항목:', key('find') ? '있음' : '없음');
   const exe = path.join(now, 'Contents/MacOS/Daily Memo');
   if (!nowOn) {
-    const opened = await open(exe).catch(() => null);
+    const opened = await start(exe, []).catch(() => null); // 화면은 찍지 않는다 (묻는 창이 떠 있으면 찍는 명령도 멈춘다)
     console.log(
       '     1.2.13 까지는 여기서 암호를 묻는다:',
       opened ? '묻지 않고 열림' : '답할 때까지 멈춤',

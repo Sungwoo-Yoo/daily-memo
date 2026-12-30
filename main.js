@@ -172,6 +172,26 @@ function saveSettings(s) {
   writeAtomic(SETTINGS_FILE, JSON.stringify(copy, null, 2));
 }
 
+const NOTE_DIRS = ['daily', 'pinned', 'attachments', '.history', '.trash'];
+// 저장 폴더 안에서 앱이 쓰는 폴더(daily 등)이거나 그 안쪽인지
+const insideNotes = (root, dir) => NOTE_DIRS.some((sub) => {
+  const rel = path.relative(path.join(root, sub), dir);
+  return !rel.startsWith('..') && !path.isAbsolute(rel);
+});
+// 저장 폴더를 옮길 때: 새 폴더에 없는 파일만 복사한다. 도중에 실패해도 반쪽 파일이 남지 않는다
+function copyNotes(from, to) {
+  const copy = (rel) => {
+    const src = path.join(from, rel);
+    const dst = path.join(to, rel);
+    if (!fs.existsSync(src)) return;
+    if (fs.statSync(src).isDirectory()) {
+      fs.mkdirSync(dst, { recursive: true });
+      for (const name of fs.readdirSync(src)) copy(path.join(rel, name));
+    } else if (!fs.existsSync(dst) && !/\.tmp-\d+$/.test(rel)) writeAtomic(dst, fs.readFileSync(src), { flush: false });
+  };
+  for (const sub of [...NOTE_DIRS, 'todos.json', 'recurring.json']) copy(sub);
+}
+
 function checkWritable(dir) {
   fs.mkdirSync(dir, { recursive: true });
   const probe = path.join(dir, `.write-test-${process.pid}`);
@@ -244,11 +264,28 @@ let syncSoonTimer = null;
 let syncing = false;
 let syncAgain = false;
 let lastSyncWarn = '';
+// 알림은 차례로 하나씩. 화면이 열리는 중이거나 창이 트레이에 숨어 있으면 보일 때까지 모아 둔다 (최근 5개)
+const toasts = [];
+let toastTimer = null;
+function toast(msg) {
+  if (!toasts.includes(msg)) toasts.push(msg);
+  toasts.splice(0, toasts.length - 5);
+  nextToast();
+}
+function nextToast() {
+  if (toastTimer || !toasts.length || !win || win.isDestroyed() || !win.isVisible() || win.webContents.isLoading()) return;
+  const msg = toasts.shift();
+  win.webContents.send('app:toast', msg);
+  toastTimer = setTimeout(() => {
+    toastTimer = null;
+    nextToast();
+  }, Math.max(3000, msg.length * 75)); // 화면에 떠 있는 시간(util.js)보다 조금 길게
+}
 // 안전장치로 멈췄을 때는 상태 칩 툴팁만으로는 놓치기 쉬워서 한 번 알려 준다
 function warnSync(msg) {
   if (!msg || msg === lastSyncWarn) return;
   lastSyncWarn = msg;
-  if (win && !win.isDestroyed()) win.webContents.send('app:toast', msg);
+  toast(msg);
 }
 let syncResume = false; // 동기화를 방금 다시 켰음 → 안전장치에 걸려도 지우지 않고 다시 합친다
 
@@ -383,6 +420,7 @@ function startCloud() {
     if (win && !win.isDestroyed()) win.webContents.send('data:changed', rels);
   });
   cloud.on('status', sendCloudStatus);
+  cloud.on('notice', toast); // 꼭 알려야 하는 것 (너무 커서 못 올림, 사라진 메모를 다시 받음 …)
   cloud.start();
   sendCloudStatus(cloud.status());
 }
@@ -537,10 +575,10 @@ function registerCloudIpc() {
   }));
   ipcMain.handle('cloud:reconnect', () => (cloud && cloud.reconnectNow(), true));
   // 복구 코드를 텍스트 파일로 저장
-  ipcMain.handle('cloud:saveCode', async (_e, { code, email }) => {
+  ipcMain.handle('cloud:saveCode', async (_e, text) => {
     const r = await dialog.showSaveDialog(win, { defaultPath: 'DailyMemo-복구코드.txt', filters: [{ name: '텍스트', extensions: ['txt'] }] });
     if (r.canceled || !r.filePath) return false;
-    fs.writeFileSync(r.filePath, `Daily Memo 클라우드 복구 코드\n\n계정: ${email}\n복구 코드: ${code}\n\n비밀번호를 잊었을 때 이 코드로 메모를 되찾을 수 있습니다.\n이 코드와 비밀번호를 모두 잃으면 아무도(운영자 포함) 메모를 복구할 수 없습니다.\n`);
+    fs.writeFileSync(r.filePath, String(text));
     return true;
   });
 }
@@ -593,9 +631,19 @@ function startAlarms() {
 
 // ---------------------------------------------------------------- 자동 백업
 let backupTimer = null;
-function doBackup(opts = {}) {
+let backingUp = null; // 한 번에 하나만
+let backupWarned = ''; // 외장 드라이브가 빠져 있는 동안 한 시간마다 같은 알림이 뜨지 않게
+const backupErrorKo = (e) => {
+  if (e.code === 'ENOSPC') return '백업 폴더의 저장 공간이 부족해요.';
+  if (!/^E[A-Z]+$/.test(e.code || '')) return e.message;
+  if (String(e.path || '').startsWith(settings.dataDir + path.sep)) return `메모 파일을 읽지 못했어요 (${e.code}).`;
+  return `백업 폴더에 쓸 수 없어요. 외장 드라이브라면 연결돼 있는지 확인해 주세요 (${e.code}).`;
+};
+const doBackup = (opts) => (backingUp ||= backup(opts).finally(() => (backingUp = null)));
+async function backup(opts = {}) {
   const b = { ...settings.backup, ...opts };
-  const r = runBackup({ dataDir: settings.dataDir, backupDir: b.dir, keep: Math.max(1, Number(b.keep) || 30) });
+  const r = await runBackup({ dataDir: settings.dataDir, backupDir: b.dir, keep: Math.max(1, Number(b.keep) || 30) });
+  backupWarned = '';
   settings.backup = { ...settings.backup, last: Date.now() };
   saveSettings(settings);
   if (win && !win.isDestroyed()) win.webContents.send('backup:done', { last: settings.backup.last, file: r.file });
@@ -603,18 +651,20 @@ function doBackup(opts = {}) {
 }
 function scheduleBackup(delay = 60 * 1000) {
   clearTimeout(backupTimer);
-  backupTimer = setTimeout(async function check() {
+  const me = (backupTimer = setTimeout(async () => {
     const b = settings.backup;
     if (b.enabled && b.dir && Date.now() - (b.last || 0) > 23 * 3600 * 1000) {
       try {
         await requestFlush();
-        doBackup();
+        await doBackup();
       } catch (e) {
-        if (win && !win.isDestroyed()) win.webContents.send('app:toast', '자동 백업 실패: ' + e.message);
+        const msg = '자동 백업을 하지 못했어요. ' + backupErrorKo(e);
+        if (msg !== backupWarned && (e.code !== 'empty' || b.last)) toast(msg); // 아직 메모를 하나도 안 썼으면 조용히
+        backupWarned = msg;
       }
     }
-    backupTimer = setTimeout(check, 3600 * 1000); // 1시간마다 확인, 하루에 한 번 백업
-  }, delay);
+    if (backupTimer === me) scheduleBackup(3600 * 1000); // 1시간마다 확인, 하루에 한 번 백업
+  }, delay));
 }
 
 // ---------------------------------------------------------------- 앱 잠금
@@ -649,6 +699,7 @@ async function verifyPin(pin) {
 const RELEASES_URL = 'https://github.com/Sungwoo-Yoo/daily-memo/releases/latest';
 let updater = null;
 let updateState = { state: process.windowsStore ? 'store' : 'idle' };
+let updateGot = null; // 다 내려받은 새 버전. 그 뒤의 확인이 실패해도 설치할 수 있다
 // electron-builder 가 deb/rpm 패키지에 resources/package-type 을 넣어 준다
 function linuxPackageType() {
   try {
@@ -669,6 +720,15 @@ function sendUpdate(st) {
   updateState = { ...updateState, ...st };
   if (win && !win.isDestroyed()) win.webContents.send('update:status', updateState);
 }
+function updateErrorKo(e) {
+  const msg = String((e && e.message) || e).split('\n')[0];
+  const all = `${(e && e.code) || ''} ${msg}`;
+  if (/CHANNEL_FILE_NOT_FOUND|LATEST_VERSION_NOT_FOUND|NO_PUBLISHED|Cannot find .*\.yml/.test(all)) return '새 버전을 올리는 중일 수 있어요. 잠시 뒤 다시 확인해 주세요.';
+  if (/CHECKSUM/.test(all)) return '받은 파일이 온전하지 않아요. 잠시 뒤 다시 확인해 주세요.';
+  if (/net::ERR_|ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT|EPIPE|timed out/i.test(all)) return '인터넷 연결을 확인해 주세요.';
+  return msg;
+}
+const updateFailed = (e) => sendUpdate({ ...(updateGot || { state: 'error' }), error: updateErrorKo(e) });
 function setupUpdater() {
   if (!app.isPackaged) return;
   // Microsoft Store 버전은 스토어가 업데이트한다 (GitHub 에서 받은 설치 파일로 덮어쓰면 안 됨)
@@ -682,23 +742,40 @@ function setupUpdater() {
   updater.autoInstallOnAppQuit = canAutoInstall() && !isDebInstall();
   // 업데이트 기록 (설치가 안 될 때 원인을 볼 수 있게): <설정 폴더>/logs/update.log
   updater.logger = updateLog;
-  updater.on('update-available', (i) => sendUpdate({ state: canAutoInstall() ? 'downloading' : 'available', version: i.version }));
+  updater.on('update-available', (i) => {
+    if (updateGot && updateGot.version === i.version) return; // 이미 받아 둔 것을 다시 확인했을 뿐
+    updateGot = null;
+    sendUpdate({ state: canAutoInstall() ? 'downloading' : 'available', version: i.version, percent: 0 });
+  });
   updater.on('update-not-available', () => sendUpdate({ state: 'latest' }));
   updater.on('download-progress', (p) => sendUpdate({ state: 'downloading', percent: Math.round(p.percent || 0) }));
-  updater.on('update-downloaded', (i) => sendUpdate({ state: 'ready', version: i.version, admin: isDebInstall(), installError: null }));
-  updater.on('error', (e) => sendUpdate({ state: 'error', error: String((e && e.message) || e).split('\n')[0] }));
-  const auto = () => settings.autoUpdate && updater.checkForUpdates().catch(() => {});
-  setTimeout(auto, 15 * 1000);
-  setInterval(auto, 6 * 3600 * 1000);
+  updater.on('update-downloaded', (i) => {
+    updateGot = { state: 'ready', version: i.version, admin: isDebInstall() };
+    sendUpdate({ ...updateGot, installError: null });
+  });
+  updater.on('error', updateFailed);
+  // 6시간마다. 인터넷이 끊겨 있었으면 (노트북을 막 열었을 때 등) 30분 뒤 다시
+  let timer = null;
+  const next = (ms) => {
+    clearTimeout(timer);
+    timer = setTimeout(auto, ms);
+  };
+  const failed = () => next(30 * 60 * 1000);
+  const auto = () => {
+    next(6 * 3600 * 1000);
+    if (settings.autoUpdate) updater.checkForUpdates().then((r) => r && r.downloadPromise && r.downloadPromise.catch(failed), failed);
+  };
+  next(15 * 1000);
 }
 async function checkForUpdates() {
   if (process.windowsStore) return { state: 'store' };
   if (!updater) return { state: 'unsupported' };
   try {
     sendUpdate({ state: 'checking', error: null });
-    await updater.checkForUpdates();
+    const r = await updater.checkForUpdates();
+    if (r && r.downloadPromise) r.downloadPromise.catch(() => {}); // 'error' 로 알린다
   } catch (e) {
-    sendUpdate({ state: 'error', error: String((e && e.message) || e).split('\n')[0] });
+    updateFailed(e);
   }
   return updateState;
 }
@@ -732,10 +809,11 @@ const DEB_MSG = {
 let finalDone = false;
 // password: pkexec 를 못 쓸 때(i3 처럼 비밀번호 창 프로그램이 없는 환경) 앱 안에서 받은 sudo 비밀번호. 저장하지 않는다.
 async function installUpdate(password) {
-  if (!updater || updateState.state !== 'ready') return false;
-  const ready = { ...updateState };
+  if (!updater || !updateGot) return false;
+  const ready = { ...updateGot };
   await requestFlush();
   if (settings.sync.enabled && password == null) await Promise.race([runSync(), new Promise((r) => setTimeout(r, 6000))]);
+  if (cloud) await cloud.flush(2500);
   if (isDebInstall()) {
     // (updater.installerPath 는 셸용으로 특수문자를 고쳐 놓은 값이라 원래 경로를 쓴다)
     const file = updater.downloadedUpdateHelper && updater.downloadedUpdateHelper.file;
@@ -825,6 +903,8 @@ function createWindow() {
     win.webContents.on('did-finish-load', () => fs(win.isFullScreen()));
   }
   win.webContents.once('did-finish-load', restartSyncTimer);
+  win.webContents.on('did-finish-load', nextToast);
+  for (const ev of ['show', 'restore', 'focus']) win.on(ev, nextToast);
   bindZoom(win);
   // 메모 안의 링크는 기본 브라우저로 연다
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -1105,10 +1185,18 @@ function registerIpc() {
     const prevDir = settings.dataDir;
     // 새 저장 폴더를 쓸 수 없으면 (권한 없음, 빠진 드라이브) 아무것도 바꾸지 않는다
     if (patch.dataDir && patch.dataDir !== prevDir) {
+      if (insideNotes(prevDir, patch.dataDir)) return { ...publicSettings(settings), error: '지금 메모가 들어 있는 폴더의 안쪽이에요. 다른 폴더를 골라 주세요.' };
       try {
         checkWritable(patch.dataDir);
       } catch (e) {
         return { ...publicSettings(settings), error: `저장 폴더를 쓸 수 없어요: ${patch.dataDir} (${e.code || e.message}). 다른 폴더를 골라 주세요.` };
+      }
+      // 다 복사한 다음에 바꾼다. 먼저 바꾸면 덜 복사된 폴더로 다시 켜져 메모가 사라진 것처럼 보인다
+      try {
+        if (copyData) copyNotes(prevDir, patch.dataDir);
+      } catch (e) {
+        const why = e.code === 'ENOSPC' ? '저장 공간이 부족해요' : e.code || e.message;
+        return { ...publicSettings(settings), error: `새 폴더로 메모를 다 복사하지 못해서 저장 폴더를 바꾸지 않았어요 (${why}). 메모는 지금 폴더에 그대로 있어요.` };
       }
     }
     const prevSync = JSON.stringify(settings.sync);
@@ -1130,12 +1218,6 @@ function registerIpc() {
     if (settings.cloud.enabled) settings.sync.enabled = false; // 클라우드와 파일 동기화는 함께 쓰지 않는다
     saveSettings(settings);
     if (settings.dataDir !== prevDir) {
-      if (copyData) {
-        for (const sub of ['daily', 'pinned', 'attachments', '.history', '.trash', 'todos.json', 'recurring.json']) {
-          const from = path.join(prevDir, sub);
-          if (fs.existsSync(from)) fs.cpSync(from, path.join(settings.dataDir, sub), { recursive: true, force: false, errorOnExist: false });
-        }
-      }
       stopCloud();
       store.setDir(settings.dataDir);
       startCloud(); // 저장 폴더가 바뀌면 새 폴더와 다시 맞춘다
@@ -1187,9 +1269,9 @@ function registerIpc() {
   ipcMain.handle('backup:now', async (_e, opts = {}) => {
     try {
       await requestFlush();
-      return { ok: true, ...doBackup({ ...(opts.dir ? { dir: opts.dir } : {}), ...(opts.keep ? { keep: opts.keep } : {}) }), last: settings.backup.last };
+      return { ok: true, ...(await doBackup({ ...(opts.dir ? { dir: opts.dir } : {}), ...(opts.keep ? { keep: opts.keep } : {}) })), last: settings.backup.last };
     } catch (e) {
-      return { ok: false, error: e.message };
+      return { ok: false, error: backupErrorKo(e) };
     }
   });
   ipcMain.handle('backup:open', (_e, dir) => (dir || settings.backup.dir) && shell.openPath(dir || settings.backup.dir));
@@ -1295,7 +1377,7 @@ if (!gotLock) {
     powerMonitor.on('unlock-screen', () => cloud && cloud.reconnectNow());
     setupUpdater();
     const sc = registerShortcut();
-    if (!sc.ok) win.webContents.once('did-finish-load', () => win.webContents.send('app:toast', sc.error));
+    if (!sc.ok) toast(sc.error);
 
     app.on('activate', () => showMain());
   });

@@ -3,6 +3,10 @@ const { contextBridge, ipcRenderer } = require('electron');
 const inv = (ch) => (...args) => ipcRenderer.invoke(ch, ...args);
 const on = (ch) => (cb) => ipcRenderer.on(ch, (_e, ...a) => cb(...a));
 
+const early = [];
+let showToast = null;
+ipcRenderer.on('app:toast', (_e, m) => (showToast ? showToast(m) : early.push(m)));
+
 contextBridge.exposeInMainWorld('api', {
   platform: process.platform,
   win: { menu: inv('window:menu'), theme: inv('window:theme') },
@@ -94,5 +98,9 @@ contextBridge.exposeInMainWorld('api', {
       }
     }),
   onOpenToday: on('app:open-today'),
-  onToast: on('app:toast'),
+  // 화면이 준비되기 전에 온 알림은 모아 두었다가 보여 준다
+  onToast: (cb) => {
+    showToast = cb;
+    early.splice(0).forEach((m) => cb(m));
+  },
 });

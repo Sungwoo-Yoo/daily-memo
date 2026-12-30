@@ -244,20 +244,35 @@
       ok(await waitFor(() => dark() === was, 5000), "'시스템 따라' 로 되돌림");
       await down();
 
-      // 내려 두었다가 다음 날 다시 열면 바로 새 날의 메모 (화면의 시계만 하루 앞으로)
+      // 내려 두었다가 다음 날 다시 열면 바로 새 날의 메모 (화면의 시계만 하루 앞으로). 앱이 잠드는 때가 그때그때 달라 세 번
       if (!land) {
+        /* global lastToday, opening, composing, current */
         step('다음 날');
-        const D = Date, now = D.now.bind(D), day = $('#note-title').textContent;
-        let off = 0, back = 0;
+        const D = Date, now = D.now.bind(D), seen = [];
+        let off = 0, next = 0, back = 0;
         window.Date = class Date extends D {
           constructor(...a) { if (a.length) super(...a); else super(now() + off); }
           static now() { return now() + off; }
         };
-        document.addEventListener('visibilitychange', () => { if (document.hidden) off = 864e5; else back = performance.now(); });
-        fetch(HOST + '/home', { method: 'POST' }).catch(() => {});
-        const came = await waitFor(() => back > 0, 90000);
-        const moved = await waitFor(() => $('#note-title').textContent !== day, 4000);
-        ok(came && moved && /오늘/.test($('#note-kicker').textContent), `내려 두었다가 다음 날 열면 새 날의 메모: ${came ? '' : '다시 올라온 소식 없음 · '}${day} → ${$('#note-title').textContent} (${Math.round(performance.now() - back)}ms 안)`);
+        // 앱이 잠드는 사이 밀린 소식은 돌아올 때 한꺼번에 오는데, 그때는 "가려졌다" 는 소식도 이미 보이는 상태로 읽힌다
+        // → 어느 소식이든 오면 앱보다 먼저(capture) 시계를 옮긴다
+        window.addEventListener('visibilitychange', () => {
+          off = next;
+          seen.push(document.hidden ? '가려짐' : '보임');
+          if (!document.hidden) back = performance.now();
+        }, true);
+        for (let i = 1; i <= 3; i++) {
+          const day = $('#note-title').textContent;
+          next = i * 864e5;
+          back = seen.length = 0;
+          fetch(HOST + '/home', { method: 'POST' }).catch(() => {});
+          const came = await waitFor(() => back > 0, 60000);
+          const moved = await waitFor(() => $('#note-title').textContent !== day, 4000), ms = Math.round(performance.now() - back);
+          const good = came && moved && /오늘/.test($('#note-kicker').textContent);
+          ok(good, `내려 두었다가 다음 날 열면 새 날의 메모 ${i}: ${came ? '' : '다시 올라온 소식 없음 · '}${day} → ${$('#note-title').textContent} (소식 ${seen}, ${ms}ms 안)`
+            + (good ? '' : ' ' + JSON.stringify({ kicker: $('#note-kicker').textContent, today: new Date().toString().slice(0, 24), lastToday, opening, composing, current, toast: $('#toast')?.textContent })));
+          await sleep(1000);
+        }
       }
       await send(phase, { done: true });
     } else if (phase === 'login') {

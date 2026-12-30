@@ -158,8 +158,10 @@ async function clLoadProviders() {
   clRenderProviders();
   const r = await api.cloud.providers({ server });
   if ($('#cl-server').value.trim() !== server) return;
-  if (r.ok) clProv = { server, providers: r.providers || [], verifyEmail: !!r.verifyEmail };
+  clProv = r.ok ? { server, providers: r.providers || [], verifyEmail: !!r.verifyEmail } : null;
   clRenderProviders();
+  // 인터넷이 끊겨 있었으면 돌아왔을 때 단추가 나오게
+  if (!r.ok) setTimeout(() => !clProv && $('#cloud-dlg').open && clView === 'auth' && clLoadProviders(), 3000);
 }
 function clRenderProviders() {
   const p = clProv || { providers: [], verifyEmail: false };
@@ -214,6 +216,8 @@ function clOauthStart(p) {
   const server = $('#cl-server').value.trim();
   clOauthWait(api.cloud.oauthStart({ server, provider: p.id }), p.name);
 }
+// 서버가 거절한 것이 아니라 묻고 답하는 길이 끊긴 것인지
+const clLost = (r) => !r.ok && /^(network|internal|rate_limited|http_(5\d\d|429))$/.test(r.code || '');
 // started: { ok, id } 를 주는 약속. 웹은 로그인하고 돌아온 뒤 여기서부터 이어진다 (mobile/src/web.js)
 function clOauthWait(started, name, now) {
   clSocial = { name, step: 'wait' };
@@ -225,6 +229,7 @@ function clOauthWait(started, name, now) {
     if (!r.ok) return clOauthFail(r.error);
     me.id = r.id;
     const until = Date.now() + 14 * 60_000;
+    let missed = 0;
     while (clSocial === me && me.step === 'wait') {
       if (!now) await new Promise((res) => setTimeout(res, 2000));
       now = false;
@@ -232,6 +237,13 @@ function clOauthWait(started, name, now) {
       if (Date.now() > until) return clOauthFail('로그인 시간이 지났어요. 다시 시도해 주세요.');
       const q = await api.cloud.oauthPoll({ id: me.id });
       if (clSocial !== me) return;
+      // 브라우저로 넘어가 앱이 잠들거나 와이파이가 바뀌면 묻던 것이 끊긴다. 서버가 안 된다고 한 것이 아니면 계속 기다린다
+      if (clLost(q)) {
+        if (++missed === 3) clMsg(q.error, true);
+        continue;
+      }
+      if (missed >= 3) clMsg('');
+      missed = 0;
       if (!q.ok) return clOauthFail(q.error);
       if (q.status === 'expired') return clOauthFail('로그인 시간이 지났어요. 다시 시도해 주세요.');
       if (q.status === 'done') {
@@ -299,11 +311,10 @@ function clOauthFinish() {
       }
       throw new Error(r.error);
     }
-    const isNew = x.step === 'new';
     clSocial = null;
     $('#cl-lock').value = $('#cl-lock2').value = '';
     $('#cl-lock-agree').checked = $('#cl-lock-terms').checked = false;
-    clSignedIn(r, isNew, isNew ? '' : '로그인했어요. 메모를 맞추는 중이에요.');
+    clSignedIn(r, '로그인했어요. 메모를 맞추는 중이에요.');
   });
 }
 
@@ -341,9 +352,10 @@ async function closeCloud() {
   renderCloudSummary();
 }
 
-// 앱 잠금이 걸리면 열린 창을 모두 닫는다. 복구 코드는 다시 볼 수 없으니, 보관하기 전이었으면 풀었을 때 다시 띄운다
+// 앱 잠금이 걸리면 열린 창을 모두 닫는다. 복구 코드는 다시 볼 수 없으니, 보관하기 전이었으면 풀었을 때 다시 띄운다.
+// 소셜 로그인을 하러 다녀온 사이에 잠겼을 때도
 function clResumeCode() {
-  if (!clRecovery || $('#cloud-dlg').open) return false;
+  if (!(clRecovery || clSocial) || $('#cloud-dlg').open) return false;
   $('#cloud-dlg').showModal();
   return true;
 }
@@ -390,7 +402,7 @@ function clSubmit() {
     const r = await api.cloud[clMode]({ server, email, password, code, emailCode: $('#cl-ecode').value.replace(/\D/g, '') });
     if (!r.ok) throw new Error(r.error);
     $('#cl-ecode').value = '';
-    clSignedIn(r, clMode === 'register', clMode === 'recover' ? '새 비밀번호로 바꿨어요. 메모를 맞추는 중이에요.' : '로그인했어요. 메모를 맞추는 중이에요.');
+    clSignedIn(r, clMode === 'recover' ? '새 비밀번호로 바꿨어요. 메모를 맞추는 중이에요.' : '로그인했어요. 메모를 맞추는 중이에요.');
   });
 }
 
@@ -398,15 +410,15 @@ function clSubmit() {
 const clCantSave = () => !!settings.cloud && settings.cloud.canSave === false;
 const CL_CANT_SAVE = '이 컴퓨터에서 키링(비밀번호 보관함)을 쓸 수 없어서, 앱을 끄면 다시 로그인해야 해요. gnome-keyring을 설치하고 켠 뒤 앱을 다시 실행해 주세요.';
 
-// 로그인 · 가입이 끝난 뒤 (이메일 · 소셜 공통)
-function clSignedIn(r, isNew, text) {
+// 로그인 · 가입이 끝난 뒤 (이메일 · 소셜 공통). 가입했으면 복구 코드부터
+function clSignedIn(r, text) {
   {
     settings = r.settings;
     $('#cl-pw').value = $('#cl-pw2').value = $('#cl-code').value = '';
     if (typeof draft !== 'undefined' && draft) draft.sync.enabled = false;
     renderSync();
     renderCloudSummary();
-    if (isNew) {
+    if (r.recoveryCode) {
       clRecovery = r.recoveryCode;
       $('#cl-code-text').textContent = clRecovery;
       $('#cl-code-ok').checked = false;

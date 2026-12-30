@@ -1,5 +1,5 @@
 'use strict';
-/* global compressImage, api, $, $$, ymd, parseYmd, addDays, todayStr, uid, dayId, dayOfId, popMenu, el, toast, sanitize, isImeKey, escapeHtml, WEEK,
+/* global compressImage, api, $, $$, ymd, parseYmd, addDays, todayStr, uid, dayId, dayOfId, popMenu, el, toast, sanitize, isImeKey, typing, escapeHtml, WEEK,
    relLabel, fmtTime, whyText, renderMd, htmlToMd, mdToRich, toggleMdTask */
 
 // =====================================================================
@@ -2180,9 +2180,12 @@ function bindEvents() {
       e.preventDefault();
       openSettings();
     }
-    if (e.altKey && noteDate(current) && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+    // 하루씩 넘기기: Alt ← →. 맥과 아이패드에서는 글을 쓰는 동안 ⌥ ← → 가 낱말 단위로 움직이는 키라서 ⌘ [ ] 를 쓴다
+    let day = e.altKey && !(MAC_KEYS && typing()) ? { ArrowLeft: -1, ArrowRight: 1 }[e.code] : 0;
+    if (MAC_KEYS && e.metaKey && !e.altKey && !e.shiftKey) day = { BracketLeft: -1, BracketRight: 1 }[e.code];
+    if (day && noteDate(current)) {
       e.preventDefault();
-      shiftDay(e.code === 'ArrowLeft' ? -1 : 1);
+      shiftDay(day);
     }
   });
 
@@ -2225,11 +2228,15 @@ async function newDay() {
   lastToday = t;
 }
 
-// 도움말: 단축키의 Ctrl / ⌘ 는 쓰는 컴퓨터에 맞춰 보여 준다
+// 맥 · 아이패드 자판이면 도움말과 단추 설명의 단축키를 거기에 맞춘다
+const MAC_KEYS = api.platform === 'darwin' || /Mac|iPhone|iPad/.test(navigator.platform);
+if (MAC_KEYS) {
+  for (const k of $$('#help-dlg [data-mod]')) k.textContent = '⌘';
+  for (const k of $$('#help-dlg [data-mac]')) k.textContent = k.dataset.mac;
+  $('#btn-prev-day').title = '이전 날 (⌘ + [)';
+  $('#btn-next-day').title = '다음 날 (⌘ + ])';
+}
 function openHelp() {
-  const mac = api.platform === 'darwin' || /Mac|iPhone|iPad/.test(navigator.platform);
-  for (const k of $$('#help-dlg [data-mod]')) k.textContent = mac ? '⌘' : 'Ctrl';
-  for (const k of $$('#help-dlg [data-alt]')) k.textContent = mac ? '⌥' : 'Alt';
   $('#help-quick-row').hidden = !settings.quickShortcut;
   $('#help-quick').textContent = prettyAcc(settings.quickShortcut);
   $('#help-dlg').showModal();

@@ -41,7 +41,15 @@ jobs:
 
   next:
     if: github.event_name != 'workflow_run'
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            build: --win nsis portable
+          - os: macos-15-intel
+            build: --mac zip --x64
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -52,7 +60,7 @@ jobs:
       - run: npm i --no-save --no-audit --no-fund playwright@1
         env: *pw
       # 발행한 것보다 높은 번호로 만든다
-      - run: npx electron-builder --win nsis portable --publish never -c.extraMetadata.version=99.0.0
+      - run: npx electron-builder ${{ matrix.build }} --publish never -c.extraMetadata.version=99.0.0
         shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false

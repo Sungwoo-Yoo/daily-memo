@@ -16,6 +16,15 @@
       ; 전에 설치한 그대로. 모든 사용자용으로 설치했으면 그쪽을 고친다 (윈도우가 관리자 확인을 묻는다)
       ${if} $hasPerMachineInstallation == "1"
       ${andIf} $hasPerUserInstallation == "0"
+        ${ifNot} ${UAC_IsAdmin}
+          ShowWindow $HWNDPARENT ${SW_HIDE}
+          !insertmacro UAC_RunElevated
+          ; "아니요" 를 눌러 설치하지 못했으면 쓰던 버전을 다시 켠다 (업데이트하려고 앱을 이미 껐다)
+          ${if} $0 != 0
+            Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}"'
+          ${endIf}
+          Quit
+        ${endIf}
         StrCpy $isForceMachineInstall "1"
       ${else}
         StrCpy $isForceCurrentInstall "1"

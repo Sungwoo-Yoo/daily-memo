@@ -50,6 +50,12 @@ const desk = (name) => {
 const shot = (w, name) => w.screenshot({ path: path.join(OUT, name + '.jpg'), type: 'jpeg', quality: 80 });
 
 async function open(exe, args = []) {
+  return start(exe, args).catch((e) => {
+    desk('stuck'); // 무엇에 막혔는지 본다
+    throw e;
+  });
+}
+async function start(exe, args) {
   const app = await _electron.launch({ executablePath: exe, args });
   const w = await app.firstWindow();
   w.setDefaultTimeout(15000);
@@ -288,7 +294,9 @@ async function windows(prev, cur, dir, feed) {
   ok(fs.existsSync(file) && /업데이트한 뒤에 쓴 글/.test(fs.readFileSync(file, 'utf8')), '프로그램을 지워도 메모는 남음');
 }
 
-async function mac(prev, cur, dir) {
+async function mac(prev, cur, dir, feed) {
+  const nowOn = feed || Number(cur.split('.')[2]) >= 14; // 1.2.14 부터 로그인하지 않으면 키체인을 건드리지 않는다
+  const key = (what) => sh('security', [`${what}-generic-password`, '-s', 'Daily Memo Safe Storage']).status === 0;
   const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
   const app1 = (v) => {
     const d = T('app');
@@ -301,21 +309,40 @@ async function mac(prev, cur, dir) {
   let { app, w, ver: v } = await open(path.join(old, 'Contents/MacOS/Daily Memo'));
   ok(v === prev, `${prev} 이 켜짐`, v);
   await add(w, '업데이트 전에 쓴 메모');
-  let st = await ready(w, 'available');
-  ok(st.state === 'available' && st.version === cur, `${cur} 이 나왔다고 알려 줌`, st);
-  console.log('    ', await w.textContent('#update-text'), '/', await w.textContent('#update-go'));
+  if (!feed) {
+    const st = await ready(w, 'available');
+    ok(st.state === 'available' && st.version === cur, `${cur} 이 나왔다고 알려 줌`, st);
+    console.log('    ', await w.textContent('#update-text'), '/', await w.textContent('#update-go'));
+  }
   await shot(w, 'mac-1-prev');
   await app.close();
-  ({ app, w, ver: v } = await open(path.join(now, 'Contents/MacOS/Daily Memo')));
+  // 서명이 없는 앱은 버전마다 다른 앱으로 보여서, 키체인을 열면 맥이 "키체인 암호" 를 묻고 답할 때까지 앱이 멈춘다
+  console.log('     예전 버전이 만든 키체인 항목:', key('find') ? '있음' : '없음');
+  const exe = path.join(now, 'Contents/MacOS/Daily Memo');
+  if (!nowOn) {
+    const opened = await open(exe).catch(() => null);
+    console.log('     1.2.13 까지는 여기서 암호를 묻는다:', opened ? '묻지 않고 열림' : '답할 때까지 멈춤 (stuck.jpg)');
+    sh('pkill', ['-9', '-f', 'Daily Memo.app/Contents']);
+    key('delete');
+    await Z(2000);
+  }
+  ({ app, w, ver: v } = await open(exe));
   ok(v === cur && /업데이트 전에 쓴 메모/.test(await text(w)), `${cur} 로 바꿔도 메모가 그대로`, [v, await text(w)]);
   await add(w, ' 바꾼 뒤에 쓴 글');
   ok(/저장됨/.test(await w.textContent('#save-state')), '이어서 쓰고 저장됨');
-  st = await ready(w, 'latest');
+  const st = await ready(w, 'latest');
   ok(st.state === 'latest', '새 버전에서는 최신이라고 함', st);
   desk('mac-2-new');
   await shot(w, 'mac-3-new');
   ok(!w.errs.length, '화면 오류 없음', w.errs);
   await app.close();
+  if (nowOn) {
+    key('delete');
+    ({ app, w } = await open(exe));
+    await w.evaluate(() => api.settings.set({ fontSize: 17 }));
+    await app.close();
+    ok(!key('find'), '로그인하지 않으면 키체인을 건드리지 않음 (암호를 묻지 않는다)');
+  }
 }
 
 // dist/ 의 새 버전을 이 컴퓨터에서 내준다 (릴리스 페이지 대신)
@@ -343,7 +370,7 @@ run(async () => {
   let feed = '';
   if (DIST) {
     prev = cur;
-    cur = /^version: (.+)$/m.exec(fs.readFileSync(path.join(DIST, 'latest.yml'), 'utf8'))[1].trim();
+    cur = /^version: (.+)$/m.exec(fs.readFileSync(path.join(DIST, MAC ? 'latest-mac.yml' : 'latest.yml'), 'utf8'))[1].trim();
     for (const f of names(cur)) fs.copyFileSync(path.join(DIST, f), path.join(dir, f));
     feed = await serve();
   } else await load(cur);

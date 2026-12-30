@@ -20,7 +20,7 @@ const one = (name) =>
     for (const s of [p.stdout, p.stderr]) s.setEncoding('utf8').on('data', (d) => (out += d));
     p.on('close', (code) => {
       clearTimeout(timer);
-      const lines = out.split('\n').filter((l) => /^ {2}✗|화면 오류 |주 프로세스/.test(l));
+      const lines = out.split('\n').filter((l) => /^ {2}(✗|화면 오류 |주 프로세스)/.test(l));
       const good = (out.match(/^ {2}✓/gm) || []).length;
       const fail = (out.match(/^ {2}✗/gm) || []).length;
       console.log(`\n=== ${name} (${Math.round((Date.now() - t0) / 1000)}초)\n${out.trim()}`);

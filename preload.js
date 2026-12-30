@@ -84,6 +84,8 @@ contextBridge.exposeInMainWorld('api', {
     revoke: inv('cloud:revoke'),
     remove: inv('cloud:delete'),
     reconnect: inv('cloud:reconnect'),
+    codeLeft: inv('cloud:codeLeft'),
+    codeSeen: inv('cloud:codeSeen'),
     saveCode: inv('cloud:saveCode'),
     onStatus: on('cloud:status'),
   },

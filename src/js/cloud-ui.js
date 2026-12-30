@@ -346,6 +346,7 @@ async function closeCloud() {
     if (!(await ask({ title: '복구 코드를 보관하지 않고 닫을까요?', text: '이 코드는 다시 볼 수 없어요. 비밀번호를 잊으면 메모를 되찾을 수 없게 돼요.', ok: '그냥 닫기', cancel: '돌아가서 보관하기', danger: true }))) return;
   }
   if (clSocial) clOauthBack();
+  clCodeSeen();
   clRecovery = '';
   $('#cl-code-text').textContent = '';
   $('#cloud-dlg').close();
@@ -358,6 +359,20 @@ function clResumeCode() {
   if (!(clRecovery || clSocial) || $('#cloud-dlg').open) return false;
   $('#cloud-dlg').showModal();
   return true;
+}
+
+// 복구 코드 보여 주기. 보관했다고 하기 전에 앱이 꺼지면 (휴대폰은 다른 앱에 가 있는 사이 끄기도 한다) 다음에 켤 때 또 보여 준다
+function clShowCode(code) {
+  clRecovery = code;
+  $('#cl-code-text').textContent = code;
+  $('#cl-code-ok').checked = false;
+  clShow('code');
+  clMsg('');
+}
+function clCodeSeen() {
+  if (!settings.cloud.codeLeft) return;
+  settings.cloud.codeLeft = false;
+  api.cloud.codeSeen();
 }
 
 async function clBusyRun(text, fn) {
@@ -418,16 +433,9 @@ function clSignedIn(r, text) {
     if (typeof draft !== 'undefined' && draft) draft.sync.enabled = false;
     renderSync();
     renderCloudSummary();
-    if (r.recoveryCode) {
-      clRecovery = r.recoveryCode;
-      $('#cl-code-text').textContent = clRecovery;
-      $('#cl-code-ok').checked = false;
-      clShow('code');
-      clMsg('');
-    } else {
-      clShow('account');
-      clMsg(text);
-    }
+    if (r.recoveryCode) return clShowCode(r.recoveryCode);
+    clShow('account');
+    clMsg(text);
   }
 }
 
@@ -724,7 +732,7 @@ function bindCloud() {
   $('#cl-go').addEventListener('click', () => {
     if (clView === 'auth') clSubmit();
     else if (clView === 'social') clOauthFinish();
-    else if (clView === 'code') clShow('account');
+    else if (clView === 'code') clCodeSeen(), clShow('account');
     else closeCloud();
   });
   $('#cl-x').addEventListener('click', closeCloud);
@@ -825,6 +833,10 @@ async function initCloud() {
   cloudState = await api.cloud.status();
   renderSync();
   renderPlanBar();
+  if (settings.cloud.codeLeft) {
+    clShowCode(await api.cloud.codeLeft());
+    if (!locked) clResumeCode(); // 잠겨 있으면 풀었을 때 (tryUnlock)
+  }
   // 켜 둔 채로 날이 바뀌는 경우
   setInterval(() => {
     const u = cloudState.user;

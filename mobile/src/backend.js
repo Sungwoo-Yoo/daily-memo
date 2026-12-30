@@ -51,7 +51,7 @@ const DEFAULT_SETTINGS = {
   backup: { enabled: false, dir: '', keep: 30, last: 0 },
   lock: { enabled: false, idleMin: 10, salt: '', hash: '' },
   autoUpdate: false,
-  cloud: { enabled: false, server: '', email: '', token: '', vault: '' },
+  cloud: { enabled: false, server: '', email: '', token: '', vault: '', code: '' },
 };
 const NESTED = ['template', 'backup', 'lock', 'cloud'];
 // 보안 저장소에 따로 두는 값 (settings.json 에는 쓰지 않는다)
@@ -60,6 +60,7 @@ const SECRET_KEYS = {
   'sync.encryption.passphrase': (s) => s.sync.encryption,
   'cloud.token': (s) => s.cloud,
   'cloud.vault': (s) => s.cloud,
+  'cloud.code': (s) => s.cloud, // 가입하고 아직 보관했다고 하지 않은 복구 코드 (main.js)
 };
 const secretField = (k) => k.slice(k.lastIndexOf('.') + 1);
 
@@ -120,7 +121,7 @@ function publicSettings(s) {
     ...s,
     sync: { ...s.sync, type: 'webdav' },
     lock: { ...lock, hasPin: !!hash },
-    cloud: { enabled: s.cloud.enabled, server: s.cloud.server, email: s.cloud.email },
+    cloud: { enabled: s.cloud.enabled, server: s.cloud.server, email: s.cloud.email, codeLeft: !!(s.cloud.enabled && s.cloud.code) },
     canAutoInstall: false,
     version: VERSION,
     mobile: true,
@@ -371,7 +372,7 @@ const forgetSavedCloud = () => {
 };
 function useCloudAccount(r) {
   forgetSavedCloud();
-  settings.cloud = { enabled: true, server: r.server, email: r.email, token: r.token, vault: r.vaultKey.toString('base64') };
+  settings.cloud = { enabled: true, server: r.server, email: r.email, token: r.token, vault: r.vaultKey.toString('base64'), code: r.recoveryCode || '' };
   if (settings.sync.enabled) settings.sync.enabled = false;
   saveSettings(settings);
   restartSyncTimer();
@@ -803,6 +804,12 @@ export const api = {
       if (settings.cloud.token) await cloudAuth.logout(cloudAccount());
       return { settings: cloudSignedOut() };
     })),
+    codeLeft: call(() => settings.cloud.code),
+    codeSeen: call(() => {
+      settings.cloud.code = '';
+      saveSettings(settings);
+      return true;
+    }),
     me: call(cloudCall(async () => {
       const r = await cloudAuth.me(cloudAccount());
       if (cloud) cloud.setUser(r.user);

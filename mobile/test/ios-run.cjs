@@ -212,7 +212,7 @@ function pickDevice() {
         try { simctl('terminate', d.udid, BUNDLE); } catch {}
         await new Promise((r) => setTimeout(r, 700));
         if (fs.readdirSync(root).some((f) => f.startsWith('.fslog'))) midway++;
-        const raw = fs.readdirSync(path.join(root, 'pinned')).filter((f) => f.startsWith('kill')).map((f) => fs.readFileSync(path.join(root, 'pinned', f), 'utf8'));
+        const raw = fs.readdirSync(path.join(root, 'notes', 'pinned')).filter((f) => f.startsWith('kill')).map((f) => fs.readFileSync(path.join(root, 'notes', 'pinned', f), 'utf8'));
         if (raw.some((t) => { const m = /V(\d+)_[^_]*_E(\d+)/.exec(t); return !m || m[1] !== m[2]; })) broken++;
       }
       phase = '5';

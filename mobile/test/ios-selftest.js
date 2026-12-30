@@ -143,12 +143,13 @@
       else {
         await window.api.settings.set({ sync: { enabled: false } });
         let v = Date.now() % 1e9;
-        const go = () => {
-          v++;
+        const go = (v) => {
           for (let i = 0; i < N; i++) window.api.pinned.write({ id: 'kill' + i, title: '꺼짐 ' + i, format: 'md', content: `V${v}_` + '가나다라 마바사 '.repeat(4000 + i * 300) + `_E${v}` });
         };
-        go();
-        setInterval(go, 80);
+        go(v); // 첫 판은 저장이 끝난 것을 확인하고 시작한다
+        await sleep(100);
+        if (!(await window.__dm.vfs.flush())) await step('꺼진 뒤 저장 실패');
+        setInterval(() => go(++v), 80);
         await step('쓰는 중');
       }
     } else {

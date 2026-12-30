@@ -261,6 +261,12 @@ const ok = (c, m) => {
     await sleep(500);
     return pg.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
   };
+  // 바라는 밝기가 될 때까지 (느린 에뮬레이터에서는 몇 초 걸린다)
+  const untilDark = async (want) => {
+    let d = !want;
+    for (let i = 0; i < 20 && d !== want; i++) d = await mqDark();
+    return d;
+  };
   for (const [phone, theme] of [['yes', 'light'], ['no', 'dark']]) {
     const label = `휴대폰 ${phone === 'yes' ? '어둡게' : '밝게'} · 앱 ${theme === 'light' ? '밝게' : '어둡게'}`;
     // 사람처럼 해/달 단추로 고른다
@@ -309,14 +315,12 @@ const ok = (c, m) => {
     await pg.waitForSelector('#note-title', { timeout: 60000 });
   }
   // '시스템 따라' 로 되돌리면 다시 휴대폰 설정을 따른다
-  const seen = [`앱 어둡게 ${await mqDark()}`];
+  const seen = [`앱 어둡게 ${await untilDark(true)}`];
   await pg.evaluate(() => window.api.settings.set({ theme: 'system' }));
-  await sleep(2500);
-  const back = await mqDark();
+  const back = await untilDark(false);
   seen.push(`시스템 따라 · 밝은 휴대폰 ${back}`);
   await device.shell('cmd uimode night yes');
-  await sleep(2500);
-  const sysDark = await mqDark();
+  const sysDark = await untilDark(true);
   seen.push(`어두운 휴대폰 ${sysDark}`);
   await device.shell('am force-stop org.dailymemo.app');
   await sleep(2000);
@@ -325,8 +329,7 @@ const ok = (c, m) => {
   await pg.waitForSelector('#note-title', { timeout: 60000 });
   seen.push(`다시 켬 ${await mqDark()}`);
   await device.shell('cmd uimode night no');
-  await sleep(2500);
-  const light = !(await mqDark());
+  const light = !(await untilDark(false));
   seen.push(`밝은 휴대폰 ${!light}`);
   ok(!back && sysDark && light, "'시스템 따라' 는 휴대폰 밝기를 따름 (어두운지): " + seen.join(' → '));
 
@@ -338,27 +341,28 @@ const ok = (c, m) => {
     const N = 12, rounds = [];
     let midway = 0, broken = 0, whole = true;
     for (let k = 1; k <= 6; k++) {
-      await pg.evaluate(({ N, from }) => {
-        let v = from;
-        const go = () => {
-          v++;
+      await pg.evaluate(async ({ N, from }) => {
+        const go = (v) => {
           for (let i = 0; i < N; i++) window.api.pinned.write({ id: 'kill' + i, title: '꺼짐 ' + i, format: 'md', content: `V${v}_` + '가나다라 마바사 '.repeat(4000 + i * 300) + `_E${v}` });
         };
-        go();
-        setInterval(go, 80);
+        go(from);
+        await new Promise((r) => setTimeout(r, 100));
+        if (!(await window.__dm.vfs.flush())) throw new Error('첫 판을 저장하지 못함');
+        let v = from;
+        setInterval(() => go(++v), 80);
       }, { N, from: k * 1000 });
       await sleep(2500 + Math.floor(Math.random() * 1500));
       await device.shell('am force-stop org.dailymemo.app');
       await sleep(1500);
       if ((await device.shell('run-as org.dailymemo.app ls -a files')).toString().includes('.fslog')) midway++; // 묶음을 쓰는 도중에 꺼졌다
       // 기기에 실제로 남은 파일의 앞과 뒤: 판 번호가 다르거나 뒤가 없으면 반쪽이다
-      const raw = (await device.shell(`run-as org.dailymemo.app sh -c 'for f in files/pinned/kill*.json; do echo "$(head -c 300 $f | base64 -w 0) $(tail -c 200 $f | base64 -w 0)"; done'`)).toString().trim().split('\n');
+      const raw = (await device.shell(`run-as org.dailymemo.app sh -c 'for f in files/notes/pinned/kill*.json; do echo "$(head -c 300 $f | base64 -w 0) $(tail -c 200 $f | base64 -w 0)"; done'`)).toString().trim().split('\n');
       const vs = raw.map((l) => {
         const [h = '', t = ''] = l.trim().split(' ').map((x) => Buffer.from(x, 'base64').toString('utf8'));
         const a = /V(\d+)_/.exec(h), b = /_E(\d+)"/.exec(t);
-        return a && b && a[1] === b[1] ? a[1] : 'x';
+        return a && b && a[1] === b[1] ? a[1] : '반쪽';
       });
-      if (vs.includes('x')) broken++;
+      if (vs.includes('반쪽')) broken++;
       await device.shell('am start -n org.dailymemo.app/.MainActivity');
       pg = await connect('꺼진 뒤 연결');
       await pg.waitForSelector('#note-title', { timeout: 60000 });
@@ -371,9 +375,9 @@ const ok = (c, m) => {
         }
         return out;
       }, N);
-      const same = new Set(got).size === 1 && got[0] > k * 1000;
+      const same = new Set(got).size === 1 && got[0] >= k * 1000;
       if (!same) whole = false;
-      rounds.push(`${same ? got[0] - k * 1000 + '번째' : got.join(',')}${vs.includes('x') || new Set(vs).size > 1 ? ' (기기: ' + [...new Set(vs)].join('/') + ')' : ''}`);
+      rounds.push(`${same ? got[0] - k * 1000 + '번째' : got.join(',')}${new Set(vs).size > 1 || !/^\d+$/.test(vs[0]) ? ' (끈 직후 기기에는: ' + [...new Set(vs)].join('/') + ')' : ''}`);
     }
     ok(whole, `쓰는 도중에 꺼져도 메모가 온전함: 6번 중 쓰는 도중 ${midway}번, 반쪽 파일이 남은 것 ${broken}번 → ` + rounds.join(' · '));
   }

@@ -175,6 +175,18 @@ function applyMdView() {
   for (const b of $$('#md-view button')) b.classList.toggle('on', b.dataset.v === v);
 }
 
+async function setMdView(v) {
+  settings = await api.settings.set({ mdView: v });
+  applyMdView();
+  if (v !== 'edit') renderPreview();
+}
+
+// 마크다운 편집 화면에는 사진이 글자로만 있다 → 어디서 보이는지 알려 준다
+function hintPhoto() {
+  if (mdPreview.getClientRects().length) return; // 나란히 보는 중
+  toast('사진은 "보기"에서 보여요', { action: '보기', onAction: () => setMdView('preview') });
+}
+
 // =====================================================================
 // 달력
 // =====================================================================
@@ -677,11 +689,7 @@ function buildToolbar() {
     b.addEventListener('click', () => runCmd(b.dataset.cmd));
   }
   for (const b of $$('#md-view button')) {
-    b.addEventListener('click', async () => {
-      settings = await api.settings.set({ mdView: b.dataset.v });
-      applyMdView();
-      if (b.dataset.v !== 'edit') renderPreview();
-    });
+    b.addEventListener('click', () => setMdView(b.dataset.v));
   }
   $('#img-file').addEventListener('change', async (e) => {
     const f = e.target.files[0];
@@ -1014,6 +1022,7 @@ async function insertImageFile(file) {
     const { selectionStart: s, selectionEnd: e } = mdSrc;
     const ins = `![](${url})\n`;
     mdReplace(s, e, ins, s + ins.length);
+    hintPhoto();
   } else {
     restoreSelection();
     document.execCommand('insertImage', false, toView(url));

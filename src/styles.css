@@ -413,6 +413,7 @@ input[type=color] { width: 36px; height: 26px; border: 1px solid var(--line); bo
 [data-only="md"] { display: none !important; }
 body.mode-md [data-only="md"] { display: inline-flex !important; align-items: center; justify-content: center; }
 body.mode-md #toolbar button[data-cmd].on { background: transparent; }
+body.mode-md:has(#md-wrap[data-view="preview"]) #toolbar { display: none; } /* 읽기만 하는 화면에서는 눌러도 되는 것이 없다 */
 
 .seg.small button { padding: 2px 9px; font-size: 12px; }
 #md-view button { padding: 5px 10px; font-size: 13px; }

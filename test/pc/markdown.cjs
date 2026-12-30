@@ -1,5 +1,5 @@
 // PC: 마크다운 편집 · 나란히 · 보기, 사진 넣었을 때 안내
-const { start, ok, Z, T, Y, run, fs, path, END, WORD } = require('./h.cjs');
+const { start, ok, soon, Z, T, Y, run, fs, path, END, WORD } = require('./h.cjs');
 run(async () => {
   const { w, notes } = await start();
   const png = await w.evaluate(async () => {
@@ -12,9 +12,6 @@ run(async () => {
   const pf = T('i') + '/사진.png';
   fs.writeFileSync(pf, Buffer.from(png));
   await w.click('#btn-format');
-  await Z(500);
-  if (await w.evaluate(() => !!document.querySelector('dialog[open]'))) await w.locator('dialog[open] button').last().click();
-  await Z(400);
   const st = () =>
     w.evaluate(() => {
       const r = (s) => document.querySelector(s).getBoundingClientRect();
@@ -33,37 +30,29 @@ run(async () => {
     });
   const tab = async (v) => {
     await w.click(`#md-view [data-v="${v}"]`);
-    await Z(400);
   };
-  let s = await st();
-  ok(s.view === 'split' && s.src && s.pre && s.over <= 1 && s.bar, '처음은 나란히: 두 칸이 겹치지 않음', s);
+  // 화면이 그렇게 될 때까지 기다렸다가 적는다
+  const see = (f, m) => soon(async () => f(await st()), m, st);
+  await see((s) => s.view === 'split' && s.src && s.pre && s.over <= 1 && s.bar, '처음은 나란히: 두 칸이 겹치지 않음');
   await w.click('#md-src');
   await w.keyboard.type('첫 줄\n');
   await w.setInputFiles('#img-file', pf);
-  await Z(1500);
-  s = await st();
-  ok(s.pic === 500 && !s.toast, '나란히에서 사진: 바로 보이고 안내는 없음', s);
+  await see((s) => s.pic === 500, '나란히에서 사진: 바로 보임');
+  await Z(500);
+  await see((s) => !s.toast, '나란히에서는 안내가 없음');
   await tab('edit');
-  s = await st();
-  ok(s.src && !s.pre && s.bar, '편집: 글만', s);
+  await see((s) => s.src && !s.pre && s.bar, '편집: 글만');
   await w.click('#md-src');
   await w.keyboard.press(END);
   await w.setInputFiles('#img-file', pf);
-  await Z(1500);
-  s = await st();
-  ok(/사진은 "보기"에서/.test(s.toast), '편집에서 사진을 넣으면 안내', s);
+  await see((s) => /사진은 "보기"에서/.test(s.toast), '편집에서 사진을 넣으면 안내');
   await w.click('#toast button');
-  await Z(600);
-  s = await st();
-  ok(s.view === 'preview' && !s.src && s.pre && s.pic === 500 && !s.bar && !s.toast, '안내의 보기: 사진이 보이고 꾸미기 줄은 숨음', s);
+  await see((s) => s.view === 'preview' && !s.src && s.pre && s.pic === 500 && !s.bar && !s.toast, '안내의 보기: 사진이 보이고 꾸미기 줄은 숨음');
   ok((await w.evaluate(() => document.querySelector('#md-view .on').dataset.v)) === 'preview', '보기 단추가 켜짐');
   await w.reload();
-  await Z(1200);
-  s = await st();
-  ok(s.view === 'preview' && !s.bar && s.pic === 500, '다시 열어도 보기 그대로', s);
+  await see((s) => s.view === 'preview' && !s.bar && s.pic === 500, '다시 열어도 보기 그대로');
   await tab('edit');
-  s = await st();
-  ok(s.bar && s.src, '편집으로 돌아오면 꾸미기 줄이 다시', s);
+  await see((s) => s.bar && s.src, '편집으로 돌아오면 꾸미기 줄이 다시');
   await w.click('#md-src');
   await w.keyboard.press(END);
   await w.keyboard.type('굵게');
@@ -77,16 +66,8 @@ run(async () => {
   );
   await tab('preview');
   await w.click('#btn-format');
-  await Z(500);
   await w.locator('dialog[open] button').last().click();
-  await Z(700);
-  s = await st();
-  ok(
-    s.bar &&
-      (await w.evaluate(
-        () => [...document.querySelectorAll('#editor img')].every((i) => i.naturalWidth === 500) && document.querySelectorAll('#editor img').length === 2,
-      )),
-    '보기에서 서식으로 바꾸면 꾸미기 줄이 다시 보이고 사진도 글 사이에',
-    s,
-  );
+  await see((s) => s.bar && !s.src && !s.pre, '보기에서 서식으로 바꾸면 꾸미기 줄이 다시 보임');
+  const pics = () => w.evaluate(() => [...document.querySelectorAll('#editor img')].map((i) => i.naturalWidth));
+  await soon(async () => String(await pics()) === '500,500', '사진도 글 사이에', pics);
 });

@@ -1,4 +1,4 @@
-const { start, ok, Z, until, T, Y, run, fs, path } = require('./h.cjs');
+const { start, ok, soon, Z, until, T, Y, run, fs, path } = require('./h.cjs');
 run(async () => {
   let { app, w, home, notes } = await start();
   const todos = () => JSON.parse(fs.readFileSync(notes + '/todos.json')).filter((t) => !t.deleted);
@@ -7,28 +7,18 @@ run(async () => {
     await w.fill('#todo-input', t);
     await w.press('#todo-input', 'Enter');
   }
-  await Z(500);
-  ok(
-    todos().length === 4 && todos()[0].time === '15:00' && todos()[0].text === '회의',
+  await soon(
+    () => todos().length === 4 && todos()[0].time === '15:00' && todos()[0].text === '회의',
     '할 일 추가 · 시간 읽기',
-    todos().map((t) => [t.time, t.text]),
+    () => todos().map((t) => [t.time, t.text]),
   );
   ok((await vis()).includes('<b>태그</b>'), '특수 글자 그대로');
   await w.locator('#todo-list .box').first().click();
-  await Z(400);
-  ok(todos().filter((t) => t.done).length === 1, '끝냄');
+  await soon(() => todos().filter((t) => t.done).length === 1, '끝냄', todos);
   await w.click('#todo-clear');
-  await Z(400);
-  const c = await w.locator('dialog[open] button').count();
-  if (c) await w.locator('dialog[open] button').last().click();
-  await Z(300);
-  ok(todos().length === 3, '끝낸 일 지우기', todos());
-  const undo = w.locator('#toast button');
-  if (await undo.count()) {
-    await undo.click();
-    await Z(400);
-    ok(todos().length === 4, '지우기 되돌리기');
-  }
+  await soon(() => todos().length === 3, '끝낸 일 지우기', todos);
+  await w.click('#toast button');
+  await soon(() => todos().length === 4, '지우기 되돌리기', todos);
   // 넘기기: 어제 것
   await w.evaluate(async (y) => {
     const t = await api.todos.get();
@@ -42,16 +32,12 @@ run(async () => {
   await Z(300);
   await w.fill('#recur-text', '09:00 매일 운동');
   await w.click('#recur-add');
-  await Z(600);
+  const rule = () => todos().filter((t) => t.ruleId);
+  await until(() => rule().length);
   await w.evaluate(() => document.querySelector('#recur-dlg').close());
-  ok(
-    (await vis()).includes('매일 운동') && todos().some((t) => t.ruleId && t.time === '09:00'),
-    '반복 할 일',
-    todos().filter((t) => t.ruleId),
-  );
+  await soon(async () => (await vis()).includes('매일 운동') && rule().some((t) => t.time === '09:00'), '반복 할 일', rule);
   await w.evaluate((d) => openDaily(d), Y(1));
-  await Z(500);
-  ok((await vis()).includes('매일 운동'), '내일에도 생김');
+  await soon(async () => (await vis()).includes('매일 운동'), '내일에도 생김', vis);
   await w.evaluate(() => openDaily(todayStr()));
   // 설정 하나씩
   const open = async (tab) => {
@@ -89,18 +75,19 @@ run(async () => {
   await w.check('#set-tpl-on');
   await w.fill('#set-tpl-text', '## 양식 제목\n- 하나');
   await w.click('#settings-save');
-  await Z(600);
-  let s = await w.evaluate(() => api.settings.get());
-  ok(s.theme === 'dark' && s.defaultFormat === 'md' && s.template.enabled && /양식 제목/.test(s.template.default), '설정 저장', [s.theme, s.defaultFormat, s.template]);
-  ok(
-    await w.evaluate(
-      () => document.documentElement.dataset.theme === 'dark' || document.body.classList.contains('dark') || getComputedStyle(document.body).backgroundColor,
-    ),
-    '어두운 화면 ' + (await w.evaluate(() => getComputedStyle(document.body).backgroundColor)),
+  const set = () => w.evaluate(() => api.settings.get());
+  await soon(
+    async () => {
+      const s = await set();
+      return s.theme === 'dark' && s.defaultFormat === 'md' && s.template.enabled && /양식 제목/.test(s.template.default);
+    },
+    '설정 저장',
+    async () => (({ theme, defaultFormat, template }) => [theme, defaultFormat, template])(await set()),
   );
+  const bg = () => w.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await soon(async () => (await bg()).match(/\d+/g).every((c) => c < 80), '어두운 화면', bg);
   await w.evaluate((d) => openDaily(d), Y(2));
-  await Z(400);
-  ok(/양식 제목/.test(await w.inputValue('#md-src')), '빈 날에 양식');
+  await soon(async () => /양식 제목/.test(await w.inputValue('#md-src')), '빈 날에 양식');
   await w.evaluate(() => flush({ force: true }));
   ok(!fs.existsSync(`${notes}/daily/${Y(2)}.md`), '손대지 않으면 저장 안 함');
   await w.evaluate(() => openDaily(todayStr()));
@@ -126,9 +113,8 @@ run(async () => {
     await Z(400);
     await q.locator('textarea, input').first().fill('빠른 글 하나');
     await q.keyboard.press('Enter');
-    await Z(1500);
-    const r = await w.evaluate(() => api.daily.read(todayStr()));
-    ok(/빠른 글 하나/.test(r.content), '빠른 메모가 오늘에', r.content);
+    const today = async () => (await w.evaluate(() => api.daily.read(todayStr()))).content;
+    await soon(async () => /빠른 글 하나/.test(await today()), '빠른 메모가 오늘에', today);
   }
   // 화면이 죽었을 때
   await app.evaluate(({ BrowserWindow }) =>
@@ -168,8 +154,11 @@ run(async () => {
   // 저장 폴더 바꾸기
   const nd = T('nd') + '/새 폴더';
   r = await w.evaluate((d) => api.settings.set({ dataDir: d, copyData: true }), nd);
-  await Z(600);
-  ok(fs.existsSync(nd + '/todos.json') && (await w.evaluate(() => api.todos.get())).length >= 4, '저장 폴더 옮기기', fs.existsSync(nd) && fs.readdirSync(nd));
+  await soon(
+    async () => fs.existsSync(nd + '/todos.json') && (await w.evaluate(() => api.todos.get())).length >= 4,
+    '저장 폴더 옮기기',
+    () => fs.existsSync(nd) && fs.readdirSync(nd),
+  );
   await w.evaluate(() => api.daily.write('2024-01-01', '새 폴더 글', 'md'));
   ok(fs.existsSync(nd + '/daily/2024-01-01.md'), '새 폴더에 저장');
   // 잠금
@@ -185,7 +174,7 @@ run(async () => {
   const lp = async (p) => {
     await w.fill('#lock-pin', p);
     await w.click('#lock-go');
-    await Z(400);
+    await until(async () => (await w.inputValue('#lock-pin')) === ''); // 확인하면 칸을 비운다
   };
   await lp('0000');
   ok((await w.isVisible('#lock-screen')) && (await w.textContent('#lock-msg')).length > 0, '틀린 PIN: ' + (await w.textContent('#lock-msg')));

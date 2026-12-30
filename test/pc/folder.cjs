@@ -1,5 +1,5 @@
 // 저장 폴더 옮기기 실패 · 성공, 복구 코드 저장 실패, 백업 실패 문구
-const { start, ok, Z, T, Y, run, fs, path } = require('./h.cjs');
+const { start, ok, soon, T, Y, run, fs, path } = require('./h.cjs');
 run(async () => {
   const { w, app, home, notes } = await start();
   await w.click('#editor');
@@ -44,14 +44,13 @@ run(async () => {
     clShow('code');
   });
   await w.click('#cl-code-save');
-  await Z(300);
-  ok(/저장하지 못했어요/.test(await w.textContent('#cl-msg')), '복구 코드를 저장하지 못하면 알려 줌', await w.textContent('#cl-msg'));
+  const msg = () => w.textContent('#cl-msg');
+  await soon(async () => /저장하지 못했어요/.test(await msg()), '복구 코드를 저장하지 못하면 알려 줌', msg);
   await app.evaluate(({ dialog }, f) => {
     dialog.showSaveDialog = async () => ({ filePath: f });
   }, good + '/code.txt');
   await w.click('#cl-code-save');
-  await Z(300);
-  ok(/파일로 저장했어요/.test(await w.textContent('#cl-msg')) && /AAAA-BBBB/.test(fs.readFileSync(good + '/code.txt', 'utf8')), '저장하면 저장했다고');
+  await soon(async () => /파일로 저장했어요/.test(await msg()) && /AAAA-BBBB/.test(fs.readFileSync(good + '/code.txt', 'utf8')), '저장하면 저장했다고', msg);
   ok(!w.errs.length, '화면 오류 없음', w.errs);
   await app.close();
 });

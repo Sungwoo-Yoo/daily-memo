@@ -39,8 +39,7 @@ const until = async (f, ms, step = 500) => {
 // 화면 전체 찍기 (설치 창 · 물음 창은 앱 화면이 아니라서)
 const desk = (name) => {
   const f = path.join(OUT, name + '.jpg');
-  if (MAC)
-    sh('screencapture', ['-x', '-t', 'jpg', f], { timeout: 15000 }); // 암호를 묻는 창이 떠 있으면 찍히지 않고 멈춘다
+  if (MAC) sh('screencapture', ['-x', '-t', 'jpg', f], { timeout: 15000, killSignal: 'SIGKILL' });
   else
     ps(
       `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; ` +
@@ -319,18 +318,8 @@ async function mac(prev, cur, dir, feed) {
   await app.close();
   // 서명이 없는 앱은 버전마다 다른 앱으로 보여서, 키체인을 열면 맥이 "키체인 암호" 를 묻고 답할 때까지 앱이 멈춘다
   console.log('     예전 버전이 만든 키체인 항목:', key('find') ? '있음' : '없음');
+  if (!nowOn) return console.log('     1.2.13 까지는 여기서 암호를 물으며 멈춘다 → 1.2.14 에서 고침');
   const exe = path.join(now, 'Contents/MacOS/Daily Memo');
-  if (!nowOn) {
-    const opened = await open(exe).catch(() => null);
-    console.log(
-      '     1.2.13 까지는 여기서 암호를 묻는다:',
-      opened ? '묻지 않고 열림' : '답할 때까지 멈춤',
-      '| 묻는 창:',
-      sh('pgrep', ['-l', 'SecurityAgent']).stdout.trim() || '없음',
-    );
-    sh('pkill', ['-9', '-f', 'Daily Memo.app/Contents']);
-    return;
-  }
   ({ app, w, ver: v } = await open(exe));
   ok(v === cur && /업데이트 전에 쓴 메모/.test(await text(w)), `${cur} 로 바꿔도 메모가 그대로`, [v, await text(w)]);
   await add(w, ' 바꾼 뒤에 쓴 글');
@@ -341,13 +330,11 @@ async function mac(prev, cur, dir, feed) {
   await shot(w, 'mac-3-new');
   ok(!w.errs.length, '화면 오류 없음', w.errs);
   await app.close();
-  if (nowOn) {
-    key('delete');
-    ({ app, w } = await open(exe));
-    await w.evaluate(() => api.settings.set({ fontSize: 17 }));
-    await app.close();
-    ok(!key('find'), '로그인하지 않으면 키체인을 건드리지 않음 (암호를 묻지 않는다)');
-  }
+  key('delete');
+  ({ app, w } = await open(exe));
+  await w.evaluate(() => api.settings.set({ fontSize: 17 }));
+  await app.close();
+  ok(!key('find'), '로그인하지 않으면 키체인을 건드리지 않음 (암호를 묻지 않는다)');
 }
 
 // dist/ 의 새 버전을 이 컴퓨터에서 내준다 (릴리스 페이지 대신)

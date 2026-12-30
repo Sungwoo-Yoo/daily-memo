@@ -23,10 +23,16 @@ const ok = (c, m, x) => {
   console.log(c ? '  ✓' : '  ✗', m, c || x === undefined ? '' : JSON.stringify(x).slice(0, 700));
 };
 const Z = (ms) => new Promise((r) => setTimeout(r, ms));
-// 느린 컴퓨터도 있으니 될 때까지 기다린다 (끝내 안 되면 마지막 값)
+// 느린 컴퓨터도 있으니 정해 둔 시간이 아니라 될 때까지 기다린다
 const until = async (f, ms = 15000) => {
-  for (const t = Date.now(); Date.now() - t < ms; await Z(150)) if (await Promise.resolve(f()).catch(() => false)) return true;
+  const go = async () => f();
+  for (const t = Date.now(); Date.now() - t < ms; await Z(150)) if (await go().catch(() => false)) return true;
   return false;
+};
+// 될 때까지 기다렸다가 적는다. 끝내 안 되면 show() 로 그때 모습을 남긴다
+const soon = async (f, m, show, ms) => {
+  const c = await until(f, ms);
+  ok(c, m, c || !show ? undefined : await (async () => show())().catch((e) => e.message));
 };
 const T = (p) => fs.mkdtempSync(path.join(TMP, 'dm-' + p));
 
@@ -81,4 +87,4 @@ const run = (f, limit = 3) => {
       end();
     });
 };
-module.exports = { start, ok, Z, until, T, Y, run, fs, path, APP, MAC, END, CMD, WORD, NO_IME_CHECK };
+module.exports = { start, ok, soon, Z, until, T, Y, run, fs, path, APP, MAC, END, CMD, WORD, NO_IME_CHECK };

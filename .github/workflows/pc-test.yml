@@ -1,20 +1,24 @@
 # 진짜 Windows · Mac 에서 PC 프로그램을 시험한다.
-#  - 기능: 소스에서 바로 띄워 사람이 하듯 누르고 쓴다 (test/pc/run.cjs)
-#  - 발행한 프로그램: 릴리스 페이지에서 받아 설치하고, 바로 전 버전이 새 버전으로 업데이트되는지 본다 (test/pc/release.cjs)
-# 시험이나 이 파일을 고쳤을 때, 그리고 Actions 화면에서 손으로 돌린다
+#  - functions: 소스에서 바로 띄워 사람이 하듯 누르고 쓴다 (test/pc/run.cjs)
+#  - release: 릴리스 페이지에서 받아 설치하고, 바로 전 버전이 새 버전으로 업데이트되는지 본다 (test/pc/release.cjs)
+# 시험이나 이 파일을 고쳤을 때, 새 버전(v*)의 파일이 다 올라간 뒤, 그리고 Actions 화면에서 손으로 돌린다
 name: pc-test
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths: ['test/pc/**', '.github/workflows/pc-test.yml']
+  workflow_run:
+    workflows: [build]
+    types: [completed]
 permissions:
   contents: read
 concurrency:
-  group: pc-test-${{ github.ref }}
+  group: pc-test-${{ github.event_name }}
   cancel-in-progress: true
 jobs:
   functions:
+    if: github.event_name != 'workflow_run'
     strategy:
       fail-fast: false
       matrix:
@@ -29,8 +33,41 @@ jobs:
       - run: npm ci
       # 저장소의 package.json 에는 넣지 않는다 (시험에만 쓴다). 브라우저는 필요 없다
       - run: npm i --no-save --no-audit --no-fund playwright@1
-        env:
+        env: &pw
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
       - run: node test/pc/run.cjs
         env:
           TZ: Asia/Seoul
+
+  release:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v'))
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm i --no-save --no-audit --no-fund --no-package-lock --prefix test/pc playwright@1
+        env: *pw
+      - run: node test/pc/release.cjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHOTS: ${{ runner.temp }}/shots
+      # 화면을 기록에도 남긴다 (눈으로 확인하려고)
+      - name: Screenshots
+        if: always()
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/shots" || exit 0
+          for f in *.jpg; do
+            [ -f "$f" ] || continue
+            echo "=== IMG $f $(wc -c < "$f" | tr -d ' ') ==="
+            base64 < "$f" | tr -d '\r\n' | fold -w 120 | sed 's/^/IMG64 /'
+            echo
+            echo "=== END ==="
+          done

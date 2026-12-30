@@ -29,6 +29,7 @@ const one = (name) =>
     });
   });
 (async () => {
+  require('../../node_modules/electron'); // 처음 쓸 때 프로그램을 내려받는다 → 여럿이 함께 받다가 엉키지 않게 먼저
   const left = [...names];
   const res = [];
   // 한꺼번에 셋씩

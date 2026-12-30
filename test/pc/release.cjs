@@ -99,12 +99,18 @@ const add = async (w, t, ms = 20000) => {
 };
 // 새 버전을 찾아 다 받을 때까지
 async function ready(w, want) {
-  let st = await w.evaluate(() => api.update.state());
-  if (st.state !== want) await w.evaluate(() => void api.update.check());
-  await until(async () => {
+  let st;
+  for (let i = 1; i <= 5; i++) {
     st = await w.evaluate(() => api.update.state());
-    return st.state === want || st.state === 'error';
-  }, 180000);
+    if (st.state !== want) await w.evaluate(() => void api.update.check());
+    await until(async () => {
+      st = await w.evaluate(() => api.update.state());
+      return st.state === want || st.state === 'error';
+    }, 180000);
+    if (st.state !== 'error') break;
+    console.log('     업데이트를 확인하지 못함 (GitHub 이 잠깐 502 를 낼 때가 있다) → 다시:', st.error);
+    await Z(i * 5000);
+  }
   return st;
 }
 

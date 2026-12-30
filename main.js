@@ -727,6 +727,8 @@ function updateErrorKo(e) {
   const all = `${(e && e.code) || ''} ${msg}`;
   if (/CHANNEL_FILE_NOT_FOUND|LATEST_VERSION_NOT_FOUND|NO_PUBLISHED|Cannot find .*\.yml/.test(all)) return '새 버전을 올리는 중일 수 있어요. 잠시 뒤 다시 확인해 주세요.';
   if (/CHECKSUM/.test(all)) return '받은 파일이 온전하지 않아요. 잠시 뒤 다시 확인해 주세요.';
+  if (/ENOSPC/.test(all)) return '컴퓨터에 저장 공간이 모자라요. 자리를 비운 뒤 다시 확인해 주세요.';
+  if (/HTTP_ERROR_/.test(all)) return '새 버전을 받는 곳(GitHub)에 잠깐 문제가 있어요. 잠시 뒤 다시 확인해 주세요.';
   if (/net::ERR_|ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT|EPIPE|timed out/i.test(all)) return '인터넷 연결을 확인해 주세요.';
   return msg;
 }

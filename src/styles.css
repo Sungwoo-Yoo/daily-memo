@@ -407,7 +407,7 @@ input[type=color] { width: 36px; height: 26px; border: 1px solid var(--line); bo
 #md-wrap[data-view="preview"] #md-preview { padding: 0; max-width: 900px; }
 #md-preview:empty::before { content: "미리보기"; color: var(--ink-3); }
 #editor-wrap:has(#md-wrap:not([hidden])) { display: flex; flex-direction: column; }
-#editor-wrap:has(#md-wrap:not([hidden])) #md-wrap { flex: 1; }
+#editor-wrap:has(#md-wrap:not([hidden])) #md-wrap { flex: 1 0 auto; } /* 글보다 작아지면 아래의 "언급한 메모" 와 겹친다 */
 
 /* 형식에 따라 툴바 버튼 보이기 */
 [data-only="md"] { display: none !important; }

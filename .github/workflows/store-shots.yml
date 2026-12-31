@@ -1,0 +1,65 @@
+# App Store 스크린샷: 실제 앱을 시뮬레이터(iPhone 6.9", iPad 13")에서 열어 찍는다. 꾸미는 일은 따로 한다.
+name: store-shots
+on:
+  workflow_dispatch:
+  push:
+    branches: [mobile]
+    paths: ['.github/store/**', '.github/workflows/store-shots.yml']
+concurrency:
+  group: store-shots
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [iphone, ipad]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - working-directory: mobile
+        run: |
+          npm ci
+          node build.mjs
+          cp ../.github/store/shots.js www/shots.js
+          node -e "const fs=require('fs');const f='www/index.html';const s=fs.readFileSync(f,'utf8');if(!s.includes('</body>'))throw 1;fs.writeFileSync(f,s.replace('</body>','<script src=\"shots.js\"></script></body>'))"
+          npx cap sync ios
+      - name: Build
+        shell: bash
+        working-directory: mobile/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            build > "$RUNNER_TEMP/x.log" 2>&1 || { tail -60 "$RUNNER_TEMP/x.log"; exit 1; }
+      - name: Shots
+        run: |
+          mkdir -p shots
+          node .github/store/run.cjs "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app" ${{ matrix.kind }} shots
+      - name: Print
+        if: always()
+        shell: bash
+        run: |
+          for f in shots/*.png; do
+            [ -f "$f" ] || continue
+            sips -g pixelWidth -g pixelHeight "$f" | tail -2
+            n=$(basename "${f%.png}")
+            sips -s format jpeg -s formatOptions 95 "$f" --out "shots/$n.jpg" >/dev/null
+            echo "=== IMG $n.jpg $(wc -c < "shots/$n.jpg") ==="
+            base64 -i "shots/$n.jpg" | fold -w 3000 | sed 's/^/IMG64 /'
+            echo "=== END ==="
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: store-${{ matrix.kind }}
+          path: shots/*.png

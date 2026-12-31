@@ -382,7 +382,9 @@ async function macUpdate() {
     await Z(wait);
     await app.close();
     const t = Date.now();
-    ok(await until(() => ver() === '99.0.0', 180000), `받고 ${wait / 1000}초 뒤에 끄기만 해도 새 버전으로 바뀜 (${Math.round((Date.now() - t) / 1000)}초)`, why());
+    const done = await until(() => ver() === '99.0.0', 180000);
+    if (!done) console.log(why());
+    ok(done, `받고 ${wait / 1000}초 뒤에 끄기만 해도 새 버전으로 바뀜 (${Math.round((Date.now() - t) / 1000)}초)`);
   };
   await onQuit(20000);
   await put();

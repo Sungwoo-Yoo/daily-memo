@@ -55,7 +55,7 @@ Partner Center 의 앱 → **제출 시작**:
 | `MS_STORE_TENANT_ID` | 파트너 센터에 연결한 Entra ID 의 테넌트 ID |
 | `MS_STORE_SELLER_ID` | 파트너 센터 → 계정 설정 → Legal info → Developer 의 Seller ID (숫자) |
 | `MS_STORE_CLIENT_ID` | 계정 설정 → 사용자 관리 → Microsoft Entra 애플리케이션에서 만든 앱의 클라이언트 ID (역할: 관리자) |
-| `MS_STORE_CLIENT_SECRET` | 그 앱에서 만든 키. 만들 때 한 번만 보이고, 기한이 지나면 새로 만들어 바꿉니다 |
+| `MS_STORE_CLIENT_SECRET` | 그 앱에서 만든 키. 만들 때 한 번만 보입니다. 지금 키는 **2029-01-01 만료** — 그 전에 새로 만들어 이 값만 바꿉니다 |
 
 넣은 다음 Actions → **ms-store** → Run workflow 로 열쇠가 맞는지 확인합니다 (제출은 하지 않음).
 

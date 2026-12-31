@@ -20,8 +20,9 @@ const CL_STATE = {
 
 // 웹은 구독이 끝나면 보기만 한다. 앱은 기기에 파일로 저장하므로 계속 쓸 수 있다
 const isWeb = () => api.platform === 'web';
-// 애플 규칙: 아이폰 앱에는 구독 단추 · 요금 · 결제 페이지로 가는 길을 둘 수 없다 (구독은 컴퓨터 · 웹 · 안드로이드에서)
-const canPay = () => !!(clBilling && clBilling.enabled) && api.platform !== 'ios';
+// 애플 · 구글 플레이 규칙: 스토어에서 받은 휴대폰 앱에는 구독 단추 · 요금 · 결제 페이지로 가는 길을 둘 수 없다 (구독은 컴퓨터 · 웹에서)
+const noPay = api.platform === 'ios' || !!api.storeApp;
+const canPay = () => !!(clBilling && clBilling.enabled) && !noPay;
 const webExpired = () => isWeb() && cloudActive()
   && (cloudState.state === 'readonly' || (cloudState.state !== 'online' && !!cloudState.user && !cloudState.user.active)); // 만료된 채 연결이 끊긴 때도
 
@@ -462,7 +463,7 @@ function clRenderAccount() {
     const sub = b.subscription;
     const st = { active: '자동 결제 중', past_due: '결제 실패 · 다시 시도 중', canceled: '자동 결제 멈춤' }[sub.status] || sub.status;
     const per = sub.period === 'year' ? '1년' : '1개월';
-    let v = `${st} · ${per}` + (api.platform === 'ios' ? '' : ` ${sub.amount.toLocaleString('ko-KR')}원`);
+    let v = `${st} · ${per}` + (noPay ? '' : ` ${sub.amount.toLocaleString('ko-KR')}원`);
     if (sub.status !== 'canceled' && sub.nextCharge) v += ` · 다음 결제 ${clFmtDate(sub.nextCharge)}`;
     dl.append(el('dt', { text: '결제' }), el('dd', { text: v }));
   }
@@ -673,7 +674,7 @@ function clDeletePlan() {
   const won = (n) => n.toLocaleString('ko-KR') + '원';
   let text = '환불받을 금액이 있을 수 있어요. 삭제하기 전에 결제 관리에서 확인해 주세요.';
   if (now) text = `${now.refundUntil ? `${clFmtDate(now.refundUntil)}까지는 결제 관리에서 바로 전액` : `지금 결제 관리에서 바로 ${won(now.refund.amount)}을`} 환불받을 수 있어요. 환불받은 뒤에 삭제해 주세요.`;
-  if (api.platform === 'ios' && (now || !(last.refund && !last.refund.amount))) text = '환불받을 금액이 있을 수 있어요. 삭제하기 전에 웹 버전이나 컴퓨터 앱의 결제 관리에서 확인해 주세요.';
+  if (noPay && (now || !(last.refund && !last.refund.amount))) text = '환불받을 금액이 있을 수 있어요. 삭제하기 전에 웹 버전이나 컴퓨터 앱의 결제 관리에서 확인해 주세요.';
   else if (!now && last.refund && !last.refund.amount) text = last.period === 'year' ? '1년 구독은 쓴 개월 수만큼 빼고 환불하는데, 지금은 환불받을 금액이 없어요.' : last.refund.why;
   out.push(el('p', { text }));
   if ((now || !(last.refund && !last.refund.amount)) && canPay()) out.push(el('button', { type: 'button', class: 'ghost-btn', text: '결제 관리 열기', onclick: clSubscribe }));

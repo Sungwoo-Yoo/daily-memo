@@ -1,5 +1,6 @@
 // 진짜 프로그램 시험: 사람이 하듯 설치하고, 쓰던 버전이 새 버전으로 업데이트되는지 본다. 두 가지로 돌린다
 //   node test/pc/release.cjs           발행한 것끼리: 바로 전 버전 → 지금 버전 (릴리스 페이지의 파일 그대로)
+//   node test/pc/release.cjs mac-update <98> <99>   서명한 맥 앱끼리: 저절로 받아 설치하는지 (build.yml 을 직접 돌릴 때)
 //   node test/pc/release.cjs dist      발행하기 전에: 발행한 지금 버전 → 소스로 만든 설치 파일 (dist/ 를 이 컴퓨터에서 내준다)
 // Windows: 설치 → 업데이트(단추) → 잠긴 파일 → 빠진 드라이브 → 업데이트(끌 때) → 모든 사용자용 설치 → 휴대용 → 지우기
 // Mac: 받은 앱이 열리는지, 새 버전을 알려 주는지 (서명이 없어 스스로 설치하지는 않는다)
@@ -11,7 +12,8 @@ const http = require('http');
 if (!process.env.CI) throw new Error('버리는 컴퓨터(CI)에서만 돌리세요');
 const WIN = process.platform === 'win32';
 const REPO = 'Sungwoo-Yoo/daily-memo';
-const DIST = process.argv[2] ? path.resolve(process.argv[2]) : '';
+const PAIR = process.argv[2] === 'mac-update' ? process.argv.slice(3).map((d) => path.resolve(d)) : null;
+const DIST = PAIR ? PAIR[1] : process.argv[2] ? path.resolve(process.argv[2]) : '';
 const OUT = process.env.SHOTS || T('shots');
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -346,8 +348,56 @@ async function mac(prev, cur, dir, feed) {
   ok(!key('find'), '로그인하지 않으면 키체인을 건드리지 않음 (암호를 묻지 않는다)');
 }
 
+// 서명한 앱끼리: 단추로, 그리고 끄기만 해도 새 버전이 되는지
+async function macUpdate() {
+  const { port } = new URL(require('./mac-update.config.cjs').publish.url);
+  await serve(Number(port));
+  const at = '/Applications/Daily Memo.app';
+  const exe = path.join(at, 'Contents/MacOS/Daily Memo');
+  const ver = () => sh('defaults', ['read', path.join(at, 'Contents/Info'), 'CFBundleShortVersionString']).stdout.trim();
+  const pid = () => sh('pgrep', ['-f', exe]).stdout.trim();
+  const log = path.join(process.env.HOME, 'Library/Application Support/Daily Memo/logs/update.log');
+  const why = () => [ver(), fs.existsSync(log) ? fs.readFileSync(log, 'utf8').slice(-1500) : '기록 없음'];
+  const put = async () => {
+    sh('pkill', ['-f', exe]);
+    await until(() => !pid(), 10000);
+    fs.rmSync(at, { recursive: true, force: true });
+    const z = fs.readdirSync(PAIR[0]).find((f) => /-x64\.zip$/.test(f));
+    ok(sh('ditto', ['-x', '-k', path.join(PAIR[0], z), '/Applications']).status === 0 && ver() === '98.0.0', '98 을 응용 프로그램 폴더에 둠', ver());
+  };
+  await put();
+  let { w } = await open(exe);
+  await add(w, '업데이트 전에 쓴 메모');
+  let st = await ready(w, 'ready');
+  ok(st.state === 'ready' && st.version === '99.0.0', '새 버전을 저절로 받아 둠', st);
+  console.log('    ', await w.textContent('#update-text'), '/', await w.textContent('#update-go'));
+  await add(w, ' 누르기 직전에 쓴 글');
+  await w.click('#update-go');
+  ok(await until(() => ver() === '99.0.0', 90000), '단추를 누르면 새 버전으로 바뀜', why());
+  ok(await until(() => !!pid(), 30000), '앱이 저절로 다시 켜짐');
+  await Z(4000);
+  desk('mac-update');
+  sh('pkill', ['-f', exe]);
+  await until(() => !pid(), 10000);
+  ok(sh('codesign', ['--verify', '--deep', '--strict', at]).status === 0, '바뀐 앱의 서명이 온전함');
+  let app;
+  ({ app, w } = await open(exe));
+  ok(/업데이트 전에 쓴 메모 누르기 직전에 쓴 글/.test((await text(w)).replace(/\s/g, ' ')), '메모가 그대로', await text(w));
+  st = await ready(w, 'latest');
+  ok(st.state === 'latest', '새 버전에서는 최신이라고 함', st);
+  await app.close();
+
+  await put();
+  ({ app, w } = await open(exe));
+  st = await ready(w, 'ready');
+  ok(st.state === 'ready', '다시 98 에서도 받아 둠', st);
+  await Z(15000); // 시스템이 받아 둔 파일을 풀 때까지
+  await app.close();
+  ok(await until(() => ver() === '99.0.0', 90000), '끄기만 해도 새 버전으로 바뀜', why());
+}
+
 // dist/ 의 새 버전을 이 컴퓨터에서 내준다 (릴리스 페이지 대신)
-async function serve() {
+async function serve(port = 0) {
   const srv = http.createServer((q, r) => {
     const f = path.join(DIST, path.basename(decodeURIComponent(q.url.split('?')[0])));
     if (!fs.existsSync(f)) return r.writeHead(404).end();
@@ -357,11 +407,12 @@ async function serve() {
     const [a, b] = [+m[1], m[2] ? +m[2] : size - 1];
     fs.createReadStream(f, { start: a, end: b }).pipe(r.writeHead(206, { 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 }));
   });
-  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  await new Promise((r) => srv.listen(port, '127.0.0.1', r));
   return `http://127.0.0.1:${srv.address().port}/`;
 }
 
 run(async () => {
+  if (PAIR) return macUpdate();
   const rel = (await get(`https://api.github.com/repos/${REPO}/releases?per_page=60`)).filter((r) => /^v\d/.test(r.tag_name) && !r.draft && r.assets.length > 5);
   const dir = T('dl');
   const arch = process.arch === 'arm64' ? 'arm64' : 'x64';

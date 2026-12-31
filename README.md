@@ -53,8 +53,9 @@
 **테마**: 화이트 / 다크 / 시스템 (사이드바 하단 ☾/☀ 버튼으로 바로 전환)
 
 **자동 업데이트** (v1.1.0부터): 새 버전이 나오면 알려줍니다.
-- Windows 설치형, Linux AppImage: 백그라운드로 받아두고 `다시 시작해서 업데이트` 버튼 한 번으로 설치
-- Mac, Windows 포터블, Linux .deb: 알림만 — 버튼을 누르면 다운로드 페이지가 열림 (Mac은 서명되지 않은 앱이라 자동 설치 불가)
+- Windows 설치형, Linux AppImage, Mac(1.2.15 부터, 응용 프로그램 폴더에 넣은 앱): 백그라운드로 받아두고 `다시 시작해서 업데이트` 버튼 한 번으로 설치
+- Linux .deb: 받아 두고, 버튼을 누르면 관리자 비밀번호를 묻고 설치
+- Windows 포터블: 알림만 — 버튼을 누르면 다운로드 페이지가 열림
 - 설정 → 업데이트에서 끄거나 `지금 확인` 가능
 
 단축키: `Ctrl/⌘+D` 오늘 · `Alt+←/→` 이전/다음 날 (맥은 `⌘+[` `⌘+]`) · `Ctrl/⌘+S` 즉시 저장 · `Ctrl/⌘+,` 설정 · `Ctrl+Shift+M` 빠른 메모
@@ -129,7 +130,7 @@ npm run dist:linux     # Linux .AppImage / .deb
 GitHub에 올리면 `.github/workflows/build.yml`이 세 OS 빌드를 한 번에 만들어 줍니다
 (Actions 탭 → build → Run workflow → Artifacts에서 다운로드).
 
-> macOS: 서명되지 않은 앱이라 처음 실행할 때 우클릭 → 열기.
+> macOS: 릴리스는 애플 인증서로 서명하고 공증을 받습니다 (`.github/mac-sign.sh`). 직접 만든 앱은 서명이 없어 처음 실행할 때 우클릭 → 열기.
 > 빠른 메모 단축키가 안 먹으면 다른 프로그램이 같은 키를 쓰는 경우이니 설정에서 바꾸세요.
 >
 > `package.json`의 `homepage`, `build.linux.maintainer`는 .deb 빌드용 예시 값입니다. 필요하면 바꾸세요.

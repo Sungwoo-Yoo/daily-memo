@@ -1,0 +1,33 @@
+# 서명한 맥 앱끼리 저절로 업데이트되는지 진짜 맥에서 시험한다 (직접 돌릴 때만). 공증은 하지 않아 몇 분이면 끝난다
+name: mac-update
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: bash .github/mac-sign.sh
+        env:
+          MAC_CERT_KEY: ${{ secrets.MAC_CERT_KEY }}
+          MAC_CERT_CER: ${{ secrets.MAC_CERT_CER }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      - name: Build two signed versions
+        run: |
+          for v in 98.0.0 99.0.0; do
+            OUT="dist-$v" npx electron-builder --config test/pc/mac-update.config.cjs --mac zip --x64 --publish never \
+              -c.extraMetadata.version=$v -c.extraMetadata.macSigned=true -c.mac.identity="$MAC_SIGN_NAME" -c.mac.hardenedRuntime=true -c.mac.notarize=false -c.forceCodeSigning=true
+          done
+      - name: Update
+        run: |
+          npm i --no-save --no-audit --no-fund playwright@1
+          node test/pc/release.cjs mac-update dist-98.0.0 dist-99.0.0
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1

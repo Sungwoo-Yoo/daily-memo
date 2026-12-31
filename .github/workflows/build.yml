@@ -80,17 +80,12 @@ jobs:
             dist/*.deb
             dist/*.blockmap
             dist/latest*.yml
-      # 서명한 앱이 켜지는지, 서명한 앱끼리 저절로 업데이트되는지 (직접 돌릴 때만. 릴리스를 늦추지 않게)
-      - name: Try signed Mac app and update
+      # 서명한 앱이 켜지는지 (직접 돌릴 때만. 릴리스를 늦추지 않게). 저절로 업데이트되는지는 mac-update.yml
+      - name: Try signed Mac app
         if: env.MAC_SIGN_NAME != '' && github.event_name == 'workflow_dispatch'
         run: |
           npm i --no-save --no-audit --no-fund playwright@1
-          for v in 98.0.0 99.0.0; do
-            OUT="dist-$v" npx electron-builder --config test/pc/mac-update.config.cjs --mac zip --x64 --publish never \
-              -c.extraMetadata.version=$v -c.extraMetadata.macSigned=true -c.mac.identity="$MAC_SIGN_NAME" -c.mac.hardenedRuntime=true -c.mac.notarize=false -c.forceCodeSigning=true
-          done
           node test/pc/release.cjs dist
-          node test/pc/release.cjs mac-update dist-98.0.0 dist-99.0.0
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
           GH_TOKEN: ${{ github.token }}

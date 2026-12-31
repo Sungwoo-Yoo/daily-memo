@@ -13,11 +13,11 @@ permissions:
 jobs:
   shots:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        kind: [iphone, ipad]
+        kind: [ipad, iphone]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

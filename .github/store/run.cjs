@@ -6,7 +6,7 @@ const [APP, KIND, OUT] = process.argv.slice(2);
 const BUNDLE = 'org.dailymemo.app';
 // 애플이 받는 가장 큰 화면: iPhone 6.9" 1320×2868, iPad 13" 2064×2752
 const WANT = KIND === 'ipad' ? [/^iPad Pro 13/, /^iPad Air 13/] : [/^iPhone \d+ Pro Max$/];
-const sim = (...a) => execFileSync('xcrun', ['simctl', ...a], { encoding: 'utf8', timeout: 240000 });
+const sim = (...a) => execFileSync('xcrun', ['simctl', ...a], { encoding: 'utf8', timeout: 720000 });
 const Z = (ms) => new Promise((r) => setTimeout(r, ms));
 let phase = 'seed';
 let udid = '';

@@ -36,9 +36,25 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npm run dist
+      # 릴리스(태그)와 직접 돌릴 때만 애플 인증서로 서명한다. 비밀 값이 없으면 예전처럼 서명 없이 (mac-sign.sh)
+      - name: Mac signing
+        if: runner.os == 'macOS' && github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+        run: bash .github/mac-sign.sh
+        env:
+          MAC_CERT_KEY: ${{ secrets.MAC_CERT_KEY }}
+          MAC_CERT_CER: ${{ secrets.MAC_CERT_CER }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      - name: Build
+        if: env.MAC_SIGN_NAME == ''
+        run: npm run dist
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
+      # 서명한 뒤 애플에 보내 확인(공증)을 받고, 받은 확인표를 앱에 붙인다
+      - name: Build (signed + notarized)
+        if: env.MAC_SIGN_NAME != ''
+        run: npm run dist -- -c.mac.identity="$MAC_SIGN_NAME" -c.mac.hardenedRuntime=true -c.mac.notarize=true -c.forceCodeSigning=true
       # Mac: 서명(ad-hoc)이 깨지지 않았는지 확인 — 깨져 있으면 받은 사람의 Mac 에서 "손상되었기 때문에 열 수 없습니다"
       - name: Verify macOS signature
         if: runner.os == 'macOS'
@@ -47,6 +63,11 @@ jobs:
             echo "== $a"
             codesign --verify --deep --strict --verbose=2 "$a"
             codesign -dv "$a" 2>&1 | grep -E 'Signature|Identifier|flags'
+            if [ -n "${MAC_SIGN_NAME:-}" ]; then
+              xcrun stapler validate "$a"
+              spctl --assess --type execute --verbose=2 "$a" 2>&1 | grep -E 'accepted|rejected|source='
+              spctl --assess --type execute "$a"
+            fi
           done
       - uses: actions/upload-artifact@v4
         with:

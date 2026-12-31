@@ -10,18 +10,18 @@ jobs:
     timeout-minutes: 30
     env:
       APP_ID: 9P0K5VWH8WD0
-      TENANT: ${{ secrets.MS_STORE_TENANT_ID }}
-      SELLER: ${{ secrets.MS_STORE_SELLER_ID }}
-      CLIENT: ${{ secrets.MS_STORE_CLIENT_ID }}
-      SECRET: ${{ secrets.MS_STORE_CLIENT_SECRET }}
+      MS_STORE_TENANT_ID: ${{ secrets.MS_STORE_TENANT_ID }}
+      MS_STORE_SELLER_ID: ${{ secrets.MS_STORE_SELLER_ID }}
+      MS_STORE_CLIENT_ID: ${{ secrets.MS_STORE_CLIENT_ID }}
+      MS_STORE_CLIENT_SECRET: ${{ secrets.MS_STORE_CLIENT_SECRET }}
     steps:
       # 비밀 값이 없으면 (아직 안 넣었거나 포크) 조용히 건너뛴다. 스토어에는 예전처럼 직접 올린다
       - name: Check secrets
         id: key
         shell: bash
         run: |
-          for k in TENANT SELLER CLIENT SECRET; do
-            [ -n "${!k}" ] || miss="$miss MS_STORE_${k}"
+          for k in MS_STORE_TENANT_ID MS_STORE_SELLER_ID MS_STORE_CLIENT_ID MS_STORE_CLIENT_SECRET; do
+            [ -n "${!k}" ] || miss="$miss $k"
           done
           if [ -z "$miss" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"
           elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then echo "::error::비밀 값이 비어 있어요:$miss"; exit 1
@@ -35,7 +35,7 @@ jobs:
         shell: bash
         run: |
           msstore settings --enableTelemetry false || true
-          msstore reconfigure --tenantId "$TENANT" --sellerId "$SELLER" --clientId "$CLIENT" --clientSecret "$SECRET"
+          msstore reconfigure --tenantId "$MS_STORE_TENANT_ID" --sellerId "$MS_STORE_SELLER_ID" --clientId "$MS_STORE_CLIENT_ID" --clientSecret "$MS_STORE_CLIENT_SECRET"
           msstore apps get "$APP_ID" > app.json
           node -e "const a=JSON.parse(require('fs').readFileSync('app.json','utf8').replace(/^\uFEFF/,''));const g=(k)=>a[k]??a[k[0].toUpperCase()+k.slice(1)];console.log('앱:',g('primaryName'),'· 심사 중인 제출:',g('pendingApplicationSubmission')?'있음':'없음')"
       - if: steps.key.outputs.ok && github.event_name == 'push'

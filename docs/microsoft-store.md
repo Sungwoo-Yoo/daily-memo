@@ -53,7 +53,7 @@ Partner Center 의 앱 → **제출 시작**:
 | 이름 | 값 |
 |---|---|
 | `MS_STORE_TENANT_ID` | 파트너 센터에 연결한 Entra ID 의 테넌트 ID |
-| `MS_STORE_SELLER_ID` | 파트너 센터 → 계정 설정 → Identifiers(또는 Legal info) 의 판매자 ID (숫자) |
+| `MS_STORE_SELLER_ID` | 파트너 센터 → 계정 설정 → Legal info → Developer 의 Seller ID (숫자) |
 | `MS_STORE_CLIENT_ID` | 계정 설정 → 사용자 관리 → Microsoft Entra 애플리케이션에서 만든 앱의 클라이언트 ID (역할: 관리자) |
 | `MS_STORE_CLIENT_SECRET` | 그 앱에서 만든 키. 만들 때 한 번만 보이고, 기한이 지나면 새로 만들어 바꿉니다 |
 

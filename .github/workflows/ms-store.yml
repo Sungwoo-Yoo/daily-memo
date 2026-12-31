@@ -1,0 +1,67 @@
+# 릴리스하면 (build.yml 이 부름) 스토어용 패키지를 Microsoft Store 에 제출한다. 심사는 버전마다 Microsoft 가 한다.
+# 직접 돌리면 (Run workflow) 열쇠가 맞는지만 확인한다. 빌드 번호를 넣으면 그 빌드의 패키지를 제출한다 (다시 시도할 때). 열쇠 만들기: docs/microsoft-store.md
+name: ms-store
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: '제출할 build 실행 번호 (비우면 열쇠 확인만)'
+        default: ''
+  workflow_call:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  submit:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      APP_ID: 9P0K5VWH8WD0
+      MS_STORE_TENANT_ID: ${{ secrets.MS_STORE_TENANT_ID }}
+      MS_STORE_SELLER_ID: ${{ secrets.MS_STORE_SELLER_ID }}
+      MS_STORE_CLIENT_ID: ${{ secrets.MS_STORE_CLIENT_ID }}
+      MS_STORE_CLIENT_SECRET: ${{ secrets.MS_STORE_CLIENT_SECRET }}
+    steps:
+      # 비밀 값이 없으면 (아직 안 넣었거나 포크) 조용히 건너뛴다. 스토어에는 예전처럼 직접 올린다
+      - name: Check secrets
+        id: key
+        shell: bash
+        run: |
+          for k in MS_STORE_TENANT_ID MS_STORE_SELLER_ID MS_STORE_CLIENT_ID MS_STORE_CLIENT_SECRET; do
+            [ -n "${!k}" ] || miss="$miss $k"
+          done
+          if [ -z "$miss" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then echo "::error::비밀 값이 비어 있어요:$miss"; exit 1
+          else echo "::notice::스토어 제출을 건너뜀. 비밀 값이 비어 있어요:$miss"; fi
+      - if: steps.key.outputs.ok
+        uses: microsoft/microsoft-store-apppublisher@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
+        with:
+          version: v0.4.5
+      - name: Sign in to Partner Center
+        if: steps.key.outputs.ok
+        shell: bash
+        run: |
+          msstore reconfigure --tenantId "$MS_STORE_TENANT_ID" --sellerId "$MS_STORE_SELLER_ID" --clientId "$MS_STORE_CLIENT_ID" --clientSecret "$MS_STORE_CLIENT_SECRET"
+          msstore settings --enableTelemetry false
+          msstore apps get "$APP_ID" > app.json
+          node -e "const a=JSON.parse(require('fs').readFileSync('app.json','utf8').replace(/^\uFEFF/,''));const g=(k)=>a[k]??a[k[0].toUpperCase()+k.slice(1)];console.log('앱:',g('primaryName'),'· 심사 중인 제출:',g('pendingApplicationSubmission')?'있음':'없음')"
+      - if: steps.key.outputs.ok && (github.event_name == 'push' || inputs.run)
+        uses: actions/checkout@v4
+      - if: steps.key.outputs.ok && (github.event_name == 'push' || inputs.run)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - if: steps.key.outputs.ok && (github.event_name == 'push' || inputs.run)
+        uses: actions/download-artifact@v4
+        with:
+          name: store-appx
+          path: dist
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+      # 예전 패키지는 빼고 새 패키지만. 소개 글과 그림은 스토어에 있던 그대로 간다
+      - name: Submit
+        if: steps.key.outputs.ok && (github.event_name == 'push' || inputs.run)
+        shell: bash
+        run: |
+          ls -la dist/*.appx
+          msstore publish . --inputDirectory dist --appId "$APP_ID" --replacePackages --uploadTimeout 1200

@@ -45,6 +45,20 @@ Partner Center 의 앱 → **제출 시작**:
 `package.json` 의 `version` 을 올리고 → Actions 의 새 `.appx` 를 **새 제출**로 올리면 됩니다.
 스토어는 같은 버전 번호를 다시 받지 않습니다.
 
+### 저절로 제출하기
+
+아래 비밀 값 네 개를 GitHub 저장소 → Settings → Secrets and variables → Actions 에 넣어 두면,
+릴리스할 때 `ms-store` 작업이 새 `.appx` 를 스토어에 제출합니다 (심사는 그대로). 비워 두면 건너뜁니다.
+
+| 이름 | 값 |
+|---|---|
+| `MS_STORE_TENANT_ID` | 파트너 센터에 연결한 Entra ID 의 테넌트 ID |
+| `MS_STORE_SELLER_ID` | 파트너 센터 → 계정 설정 → Legal info → Developer 의 Seller ID (숫자) |
+| `MS_STORE_CLIENT_ID` | 계정 설정 → 사용자 관리 → Microsoft Entra 애플리케이션에서 만든 앱의 클라이언트 ID (역할: 관리자) |
+| `MS_STORE_CLIENT_SECRET` | 그 앱에서 만든 키. 만들 때 한 번만 보입니다. 지금 키는 **2029-01-01 만료** — 그 전에 새로 만들어 이 값만 바꿉니다 |
+
+넣은 다음 Actions → **ms-store** → Run workflow 로 열쇠가 맞는지 확인합니다 (제출은 하지 않음).
+
 ## 참고
 
 - 스토어 버전 설정 폴더는 Windows 가 앱별로 따로 둡니다. 기존 `.exe` 버전에서 옮겨 올 때는

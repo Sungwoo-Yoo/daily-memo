@@ -223,8 +223,13 @@ run(async () => {
   await w.click('#range-mode [data-v=year]');
   await soon(has('#range-body', /자를 썼어요/), '한 해 기록');
   console.log('     ', await w.textContent('.year-sum'));
-  await w.click('#range-prev');
-  await soon(has('#range-body', /아직 메모가 없어요/), '지난해');
+  // 1월 1일에는 앞에서 적은 "어제" 메모가 지난해에 있다 → 두 해 전으로 간다
+  const y = Number((await w.textContent('#range-title')).match(/\d+/)[0]);
+  for (const n of [1, 2]) {
+    await w.click('#range-prev');
+    await until(async () => (await w.textContent('#range-title')).includes(`${y - n}년`));
+  }
+  await soon(has('#range-body', /아직 메모가 없어요/), '메모가 없는 해');
   await w.evaluate(() => document.querySelector('#range-dlg').close());
   // 내보내기
   const out = T('out');

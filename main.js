@@ -697,7 +697,8 @@ async function verifyPin(pin) {
 //  - Windows 설치형, Linux AppImage: 내려받아 두었다가 다시 시작할 때 설치
 //  - Linux .deb: 내려받아 두었다가 "다시 시작해서 업데이트" 를 누르면 관리자 비밀번호를 한 번 묻고 설치
 //    (종료할 때마다 비밀번호 창이 뜨면 안 되니, 종료 시 자동 설치는 하지 않는다)
-//  - Mac (서명 안 된 앱은 자동 설치 불가), Windows 휴대용: 새 버전 알림 + 다운로드 페이지
+//  - Mac: 애플 인증서로 서명한 것만 내려받아 설치 (macAuto). 서명이 없거나 앱을 바꿀 수 없는 곳이면 알림만
+//  - Windows 휴대용: 새 버전 알림 + 다운로드 페이지
 const RELEASES_URL = 'https://github.com/Sungwoo-Yoo/daily-memo/releases/latest';
 let updater = null;
 let updateState = { state: process.windowsStore ? 'store' : 'idle' };
@@ -713,7 +714,25 @@ function linuxPackageType() {
 function isDebInstall() {
   return process.platform === 'linux' && !process.env.APPIMAGE && linuxPackageType() === 'deb';
 }
+// 서명해서 만들 때만 package.json 에 macSigned 가 들어간다 (.github/workflows/build.yml).
+// 받은 .dmg 안에서 바로 열었거나, 응용 프로그램 폴더를 바꿀 권한이 없으면 앱을 갈아 끼울 수 없다
+const macAuto = once(() => {
+  try {
+    const at = path.resolve(app.getPath('exe'), '../../..'); // …/Daily Memo.app
+    if (!require('./package.json').macSigned || /\/AppTranslocation\//.test(at)) return false;
+    fs.accessSync(at, fs.constants.W_OK);
+    fs.accessSync(path.dirname(at), fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+});
+function once(f) {
+  let r;
+  return () => (r === undefined ? (r = f()) : r);
+}
 function canAutoInstall() {
+  if (process.platform === 'darwin') return macAuto();
   if (process.platform === 'win32') return !process.env.PORTABLE_EXECUTABLE_DIR;
   if (process.platform === 'linux') return !!process.env.APPIMAGE || isDebInstall();
   return false;
@@ -757,7 +776,14 @@ function setupUpdater() {
     updateGot = { state: 'ready', version: i.version, admin: isDebInstall() };
     sendUpdate({ ...updateGot, installError: null });
   });
-  updater.on('error', updateFailed);
+  updater.on('error', (e) => {
+    // 맥: 단추를 누른 뒤에 설치를 준비하다 실패했다 → 앱은 그대로 두고 다시 누를 수 있게
+    if (macInstalling) {
+      macInstalling = finalDone = quitting = false;
+      return sendUpdate({ ...updateGot, installing: false, installError: updateErrorKo(e) });
+    }
+    updateFailed(e);
+  });
   // 6시간마다. 인터넷이 끊겨 있었으면 (노트북을 막 열었을 때 등) 30분 뒤 다시
   let timer = null;
   const next = (ms) => {
@@ -811,6 +837,7 @@ const DEB_MSG = {
 };
 
 let finalDone = false;
+let macInstalling = false;
 // password: pkexec 를 못 쓸 때(i3 처럼 비밀번호 창 프로그램이 없는 환경) 앱 안에서 받은 sudo 비밀번호. 저장하지 않는다.
 async function installUpdate(password) {
   if (!updater || !updateGot) return false;
@@ -850,6 +877,14 @@ async function installUpdate(password) {
   }
   finalDone = true; // before-quit 에서 다시 기다리지 않게
   quitting = true;
+  if (process.platform === 'darwin') {
+    // 맥은 받아 둔 파일을 시스템이 확인하고 푼 다음에 앱이 꺼진다 (몇 초). 실패하면 위의 'error' 로 온다
+    if (macInstalling) return true;
+    macInstalling = true;
+    sendUpdate({ ...ready, installing: true, installError: null });
+    updater.quitAndInstall();
+    return true;
+  }
   updater.quitAndInstall(false, true);
   if (!updater.quitAndInstallCalled) {
     // 설치를 못 함 (예: .deb 관리자 비밀번호 창 취소) — 앱은 그대로 두고 다시 시도할 수 있게

@@ -54,7 +54,7 @@ jobs:
       # 서명한 뒤 애플에 보내 확인(공증)을 받고, 받은 확인표를 앱에 붙인다
       - name: Build (signed + notarized)
         if: env.MAC_SIGN_NAME != ''
-        run: npm run dist -- -c.mac.identity="$MAC_SIGN_NAME" -c.mac.hardenedRuntime=true -c.mac.notarize=true -c.forceCodeSigning=true
+        run: npm run dist -- -c.mac.identity="$MAC_SIGN_NAME" -c.mac.hardenedRuntime=true -c.mac.notarize=true -c.forceCodeSigning=true -c.extraMetadata.macSigned=true
       # Mac: 서명(ad-hoc)이 깨지지 않았는지 확인 — 깨져 있으면 받은 사람의 Mac 에서 "손상되었기 때문에 열 수 없습니다"
       - name: Verify macOS signature
         if: runner.os == 'macOS'
@@ -80,6 +80,15 @@ jobs:
             dist/*.deb
             dist/*.blockmap
             dist/latest*.yml
+      # 서명한 앱이 켜지는지 (직접 돌릴 때만. 릴리스를 늦추지 않게). 저절로 업데이트되는지는 mac-update.yml
+      - name: Try signed Mac app
+        if: env.MAC_SIGN_NAME != '' && github.event_name == 'workflow_dispatch'
+        run: |
+          npm i --no-save --no-audit --no-fund playwright@1
+          node test/pc/release.cjs dist
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
+          GH_TOKEN: ${{ github.token }}
 
   # Microsoft Store 제출용 패키지 (.appx). 서명은 스토어가 하므로 여기선 서명하지 않는다.
   # 릴리스에는 올리지 않는다 (서명 없는 .appx 는 직접 설치할 수 없음) → Actions 의 Artifacts 에서 받아 Partner Center 에 올린다

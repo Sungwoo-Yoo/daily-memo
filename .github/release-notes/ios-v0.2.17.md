@@ -52,7 +52,7 @@
 
 **준비물**: Windows 또는 Mac 컴퓨터, 아이폰/아이패드 + USB 케이블, 애플 ID (테스트용으로 새로 만든 애플 ID 추천)
 
-1. `DailyMemo-0.2.16-ios-unsigned.ipa` 를 받아요.
+1. `DailyMemo-0.2.17-ios-unsigned.ipa` 를 받아요.
 2. 컴퓨터에 **Sideloadly** (sideloadly.io) 를 설치해요.
    - Windows 는 **iTunes · iCloud** 도 필요해요 (마이크로소프트 스토어판 말고 애플 홈페이지 버전).
 3. 아이폰을 USB 로 연결 → 아이폰에 "이 컴퓨터를 신뢰하겠습니까?" → **신뢰**

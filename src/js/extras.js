@@ -505,6 +505,13 @@ function renderExtraSettings(draft) {
   $('#set-update-auto').checked = draft.autoUpdate;
   $('#set-version').textContent = `현재 버전 ${settings.version}`;
   $('#set-update-note').hidden = settings.canAutoInstall;
+  // 맥에서 저절로 못 바꾸는 까닭을 알면, 그것과 고치는 방법을 알려 준다
+  const why = {
+    outside: '받은 설치 파일 안에서 바로 연 앱은 저절로 업데이트할 수 없어요. 앱을 끄고 Daily Memo 를 응용 프로그램 폴더로 옮긴 뒤 거기서 열어 주세요.',
+    permission:
+      '지금 쓰는 Mac 계정에는 이 앱을 새 버전으로 바꿀 권한이 없어서, 새 버전이 나오면 다운로드 페이지를 열어 드려요. Finder 의 이동 → 홈 안에 Applications 폴더를 만들고 앱을 거기로 옮기면 저절로 업데이트돼요.',
+  }[settings.updateBlock];
+  if (why) $('#set-update-note').textContent = why;
 }
 
 function readExtraSettings(draft) {

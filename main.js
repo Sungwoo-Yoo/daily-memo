@@ -88,6 +88,7 @@ function publicSettings(s) {
     lock: { ...lock, hasPin: !!hash },
     cloud: { enabled: s.cloud.enabled, server: s.cloud.server, email: s.cloud.email, codeLeft: !!(s.cloud.enabled && s.cloud.code), canSave: canSaveSecrets(s) },
     canAutoInstall: canAutoInstall(),
+    updateBlock: process.platform === 'darwin' ? macBlock() : '',
     titleOverlay: OVERLAY,
     version: app.getVersion(),
   };
@@ -716,16 +717,18 @@ function isDebInstall() {
   return process.platform === 'linux' && !process.env.APPIMAGE && linuxPackageType() === 'deb';
 }
 // 서명해서 만들 때만 package.json 에 macSigned 가 들어간다 (.github/workflows/build.yml).
-// 받은 .dmg 안에서 바로 열었거나, 응용 프로그램 폴더를 바꿀 권한이 없으면 앱을 갈아 끼울 수 없다
-const macAuto = once(() => {
+// 받은 .dmg 안에서 바로 열었거나, 응용 프로그램 폴더를 바꿀 권한이 없으면(관리자가 아닌 계정) 앱을 갈아 끼울 수 없다
+// → 까닭을 돌려준다 ('' 이면 갈아 끼울 수 있다). 설정 화면이 까닭에 맞는 방법을 알려 준다
+const macBlock = once(() => {
+  const at = path.resolve(app.getPath('exe'), '../../..'); // …/Daily Memo.app
   try {
-    const at = path.resolve(app.getPath('exe'), '../../..'); // …/Daily Memo.app
-    if (!require('./package.json').macSigned || /\/AppTranslocation\//.test(at)) return false;
+    if (!require('./package.json').macSigned) return 'other';
+    if (/\/AppTranslocation\//.test(at)) return 'outside';
     fs.accessSync(at, fs.constants.W_OK);
     fs.accessSync(path.dirname(at), fs.constants.W_OK);
-    return true;
+    return '';
   } catch {
-    return false;
+    return at.startsWith('/Volumes/') ? 'outside' : 'permission';
   }
 });
 function once(f) {
@@ -733,7 +736,7 @@ function once(f) {
   return () => (r === undefined ? (r = f()) : r);
 }
 function canAutoInstall() {
-  if (process.platform === 'darwin') return macAuto();
+  if (process.platform === 'darwin') return !macBlock();
   if (process.platform === 'win32') return !process.env.PORTABLE_EXECUTABLE_DIR;
   if (process.platform === 'linux') return !!process.env.APPIMAGE || isDebInstall();
   return false;
@@ -1231,7 +1234,7 @@ function registerIpc() {
   });
   ipcMain.handle('settings:set', (_e, patchIn) => {
     // 화면에서만 쓰는 값과 잠금 PIN 은 여기서 바꾸지 않는다 (lock:set 으로만)
-    const { copyData, canAutoInstall: _a, version: _v, cloud: _c, ...patch } = patchIn; // 클라우드는 cloud:* 로만
+    const { copyData, canAutoInstall: _a, updateBlock: _b, version: _v, cloud: _c, ...patch } = patchIn; // 클라우드는 cloud:* 로만
     if (patch.lock) patch.lock = { ...settings.lock, idleMin: Number(patch.lock.idleMin) || 0 };
     if (patch.backup) patch.backup = { ...settings.backup, ...patch.backup, last: settings.backup.last };
     const prevDir = settings.dataDir;

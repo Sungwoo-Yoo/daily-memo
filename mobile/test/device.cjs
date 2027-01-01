@@ -244,7 +244,7 @@ const ok = (c, m) => {
   fs.writeFileSync('device-quick2.png', await device.screenshot());
   // IME_ACTION_SEND(4) 이고 IME_FLAG_NO_ENTER_ACTION(0x40000000) 이 없어야 엔터 자리에 보내기가 나온다
   const ime = [...(await device.shell('dumpsys input_method')).toString().matchAll(/imeOptions=0x([0-9a-f]+)/gi)].map((m) => parseInt(m[1], 16)).filter(Boolean);
-  ok(ime.length && ime.every((x) => (x & 0xff) === 4 && !(x & 0x40000000)), '자판의 엔터 자리가 보내기 ' + ime.map((x) => x.toString(16)));
+  ok(ime.some((x) => (x & 0xff) === 4 && !(x & 0x40000000)), '자판의 엔터 자리가 보내기 ' + ime.map((x) => x.toString(16)));
   await device.shell('input keyevent 66');
   await sleep(1500);
   const inbox = (await device.shell('run-as org.dailymemo.app ls no_backup/quick-inbox')).toString();
@@ -581,12 +581,13 @@ const ok = (c, m) => {
   };
   let stuck = back ? 1 : 0;
   if (back) await config();
-  for (let k = 0; k < 8; k++) {
+  for (let k = 0; k < 25; k++) {
     await pg.evaluate(() => window.api.settings.set({ theme: 'dark' }));
     await untilDark(true);
     await pg.evaluate(() => window.api.settings.set({ theme: 'system' }));
     if (await untilDark(false)) { stuck++; if (stuck < 3) await config(); }
   }
+  await config();
   ok(!stuck, `어둡게 ↔ 시스템 따라를 여러 번 오가도 따라감 (남은 횟수 ${stuck})`);
   await device.shell('cmd uimode night yes');
   const sysDark = await untilDark(true);

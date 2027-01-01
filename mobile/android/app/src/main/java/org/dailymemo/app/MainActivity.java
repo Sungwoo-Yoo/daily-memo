@@ -18,6 +18,7 @@ import android.widget.ImageView;
 import android.window.SplashScreenView;
 import androidx.activity.EdgeToEdge;
 import androidx.annotation.RequiresApi;
+import androidx.appcompat.app.AppCompatDelegate;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
 import java.util.Locale;
@@ -34,13 +35,18 @@ public class MainActivity extends BridgeActivity {
         keepSplash();
     }
 
-    // 밝기가 바뀔 때 화면 · 앱이 저마다 무엇으로 아는지 기록해 시험(test/device.cjs)이 읽는다 (0x10 밝음, 0x20 어두움)
+    // 밝기를 "시스템 따라" 로 되돌릴 때: AppCompat 은 앱 전체의 설정을 보고 화면의 밝기를 다시 정하는데, 그 설정이 화면보다 늦게 바뀌면
+    // 예전 밝기로 덮어써서 다시 켤 때까지 어두운 채로 남는다 → 시스템이 이 화면에 알려 준 밝기를 그대로 쓴다
     @Override
     public void onConfigurationChanged(Configuration to) {
+        final int want = to.uiMode & Configuration.UI_MODE_NIGHT_MASK; // super 가 바꾸기 전에
         super.onConfigurationChanged(to);
-        final int night = Configuration.UI_MODE_NIGHT_MASK;
-        Log.i("DMNight", String.format("받음 %x 화면 %x 앱 %x", to.uiMode & night,
-            getResources().getConfiguration().uiMode & night, getApplicationContext().getResources().getConfiguration().uiMode & night));
+        final int got = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        if (got == want || want == Configuration.UI_MODE_NIGHT_UNDEFINED) return;
+        final boolean dark = want == Configuration.UI_MODE_NIGHT_YES;
+        getDelegate().setLocalNightMode(dark ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
+        // 시험(test/device.cjs)이 읽는다 (10 밝음, 20 어두움)
+        Log.i("DMNight", String.format("받음 %x 화면 %x → %x", want, got, getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK));
     }
 
     // 웹 화면이 그려질 때까지 시스템의 시작 화면을 그대로 둔다 (그 사이 로고가 사라졌다 다시 나타나지 않게).

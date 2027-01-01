@@ -110,6 +110,7 @@ jobs:
   # 켤 때 로고가 커지거나 튀지 않는지: 시스템이 로고를 처음 그리기 시작한 안드로이드 12 에서 (test/launch.sh)
   android12:
     needs: android
+    if: ${{ !cancelled() }} # 위의 긴 시험이 하나 틀려도 이 시험은 한다
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

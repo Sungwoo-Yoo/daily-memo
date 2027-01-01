@@ -6,6 +6,7 @@ import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -34,6 +35,7 @@ public class MainActivity extends BridgeActivity {
     // 웹 화면이 그려질 때까지 시스템의 시작 화면을 그대로 둔다 (그 사이 로고가 사라졌다 다시 나타나지 않게).
     // 시스템의 시작 화면이 없으면 (알림에서 켤 때 등) 같은 그림을 덮어 둔다.
     // 웹 화면의 첫 장면(#launch)이 같은 그림을 같은 크기 · 자리에 이어 그리면 치운다. 무슨 일이 있어도 5초 뒤에는 치운다
+    private static final String TAG = "DMLaunch"; // 켜는 과정을 기록해 시험(test/launch.cjs)이 읽는다
     private FrameLayout cover;
     private SplashScreenView splash; // 안드로이드 12 이상: 시스템이 넘겨준 시작 화면
     private float[] mark; // 지금 보이는 로고: 가운데 x, y (화면 기준 px), 288dp 그림에 견준 크기
@@ -96,6 +98,7 @@ public class MainActivity extends BridgeActivity {
             }
             splash = view;
             final View icon = view.getIconView();
+            Log.i(TAG, "시스템 시작 화면 " + view.getWidth() + "x" + view.getHeight() + " 아이콘 " + (icon == null ? "없음" : icon.getWidth() + "x" + icon.getHeight()));
             if (icon == null || icon.getWidth() == 0 || icon.getHeight() == 0) return;
             try {
                 final int size = markSize();
@@ -112,6 +115,7 @@ public class MainActivity extends BridgeActivity {
                     at[1] + b.centerY() - (a.centerY() - size / 2f) * scale,
                     scale,
                 };
+                Log.i(TAG, "로고 " + mark[0] + "," + mark[1] + " 크기 " + scale + " (아이콘 자리 " + at[0] + "," + at[1] + ")");
             } catch (RuntimeException e) {
                 mark = null; // 못 재면 정해진 크기로 이어 그린다
             }
@@ -165,6 +169,7 @@ public class MainActivity extends BridgeActivity {
     private void handOver(WebView web, String placed) {
         if (handedOver) return;
         final String now = place(web);
+        Log.i(TAG, (now.equals(placed) ? "넘김 " : "자리 ") + now.replaceAll("\\(e=>.*?'--launch-x'", "x"));
         if (now.equals(placed)) {
             finishSplash(web);
             return;

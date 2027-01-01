@@ -528,6 +528,7 @@ const ok = (c, m) => {
     await sleep(2000);
     await device.shell('am start -n org.dailymemo.app/.MainActivity');
     await rec;
+    console.log((await device.shell('logcat -d -s DMLaunch')).toString().split('\n').slice(-8).join('\n'));
     const mp4 = `launch-${theme}.mp4`;
     execFileSync('adb', ['pull', '/sdcard/launch.mp4', mp4], { stdio: 'ignore' });
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', mp4, '-vf', 'fps=8,scale=120:-2,tile=16x6', '-frames:v', '1', `device-launch-${theme}.png`]);

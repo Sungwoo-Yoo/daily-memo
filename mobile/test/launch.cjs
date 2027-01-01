@@ -17,12 +17,14 @@ const FPS = 30, W = 360;
   await sleep(1500);
   adb('shell', `am force-stop ${PKG}`);
   await sleep(2000);
+  adb('logcat', '-c');
   const rec = spawn('adb', ['shell', 'screenrecord --time-limit 12 --bit-rate 12000000 /sdcard/l.mp4'], { stdio: 'inherit' });
   await sleep(2000);
   // 첫 화면의 아이콘을 누른 것처럼 (그래야 안드로이드 12 도 로고를 보여 준다)
   adb('shell', `am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${PKG}/.MainActivity`);
   await new Promise((r) => rec.on('exit', r));
   adb('pull', '/sdcard/l.mp4', `${name}.mp4`);
+  console.log(adb('logcat', '-d', '-s', 'DMLaunch'));
   const [w, h] = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', `${name}.mp4`], { encoding: 'utf8' }).split(',').map(Number);
   const H = Math.round((h * W) / w / 2) * 2;
   const px = execFileSync('ffmpeg', ['-v', 'error', '-i', `${name}.mp4`, '-vf', `fps=${FPS},scale=${W}:${H}:flags=area,format=rgb24`, '-f', 'rawvideo', '-'], { maxBuffer: 1 << 30 });

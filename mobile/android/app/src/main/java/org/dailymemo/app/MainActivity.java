@@ -1,15 +1,23 @@
 package org.dailymemo.app;
 
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.window.SplashScreenView;
 import androidx.activity.EdgeToEdge;
+import androidx.annotation.RequiresApi;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
+import java.util.Locale;
 
 public class MainActivity extends BridgeActivity {
 
@@ -23,45 +31,161 @@ public class MainActivity extends BridgeActivity {
         keepSplash();
     }
 
-    // 웹 화면이 그려질 때까지 시스템의 시작 화면과 같은 그림을 덮어 둔다 (그 사이 로고가 사라졌다 다시 나타나지 않게).
-    // 웹 화면의 첫 장면(#launch)이 같은 그림을 이어 그리므로, 준비되면 그냥 치운다. 무슨 일이 있어도 5초 뒤에는 치운다
+    // 웹 화면이 그려질 때까지 시스템의 시작 화면을 그대로 둔다 (그 사이 로고가 사라졌다 다시 나타나지 않게).
+    // 시스템의 시작 화면이 없으면 (알림에서 켤 때 등) 같은 그림을 덮어 둔다.
+    // 웹 화면의 첫 장면(#launch)이 같은 그림을 같은 크기 · 자리에 이어 그리면 치운다. 무슨 일이 있어도 5초 뒤에는 치운다
+    private FrameLayout cover;
+    private SplashScreenView splash; // 안드로이드 12 이상: 시스템이 넘겨준 시작 화면
+    private float[] mark; // 지금 보이는 로고: 가운데 x, y (화면 기준 px), 288dp 그림에 견준 크기
+    private boolean handedOver;
+
     private void keepSplash() {
         final ViewGroup root = findViewById(android.R.id.content);
-        final FrameLayout cover = new FrameLayout(this);
+        cover = new FrameLayout(this);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             cover.setBackgroundColor(getColor(R.color.launch_bg));
-            ImageView mark = new ImageView(this);
-            mark.setImageResource(R.drawable.launch_mark);
-            int size = Math.round(288 * getResources().getDisplayMetrics().density); // 시스템이 보여 주는 크기
-            cover.addView(mark, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+            ImageView image = new ImageView(this);
+            image.setImageResource(R.drawable.launch_mark);
+            cover.addView(image, new FrameLayout.LayoutParams(markSize(), markSize(), Gravity.CENTER));
+            takeSplash();
         } else {
             cover.setBackgroundResource(R.drawable.splash);
         }
         root.addView(cover, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         final WebView web = getBridge().getWebView();
-        // 치우는 순간부터 글줄이 써지게 알린다 (덮인 동안 다 써져 버리지 않게, mobile/src/launch.js)
-        final Runnable remove = () -> {
-            if (cover.getParent() == null) return;
-            root.removeView(cover);
-            web.evaluateJavascript("document.documentElement.classList.remove('launch-hold')", null);
-        };
         final WebView.VisualStateCallback drawn = new WebView.VisualStateCallback() {
             @Override
             public void onComplete(long requestId) {
-                remove.run();
+                if (requestId == 1) handOver(web, null);
             }
         };
         getBridge().addWebViewListener(new WebViewListener() {
-            @Override
-            public void onPageCommitVisible(WebView webView, String url) {
+            private boolean asked;
+
+            private void ask(WebView webView) {
+                if (asked) return;
+                asked = true;
                 webView.postVisualStateCallback(1, drawn);
             }
 
             @Override
+            public void onPageCommitVisible(WebView webView, String url) {
+                ask(webView);
+            }
+
+            @Override
             public void onPageLoaded(WebView webView) {
-                webView.postVisualStateCallback(2, drawn);
+                ask(webView);
             }
         });
-        cover.postDelayed(remove, 5000);
+        cover.postDelayed(() -> finishSplash(web), 5000);
+    }
+
+    // 안드로이드 12 이상이 권하는 로고 그림의 크기
+    private int markSize() {
+        return Math.round(288 * getResources().getDisplayMetrics().density);
+    }
+
+    // 시스템의 시작 화면을 넘겨받아, 로고가 실제로 어떤 크기로 어디에 있는지 잰다 (삼성 One UI 4 는 절반 크기로 그린다)
+    @RequiresApi(Build.VERSION_CODES.S)
+    private void takeSplash() {
+        getSplashScreen().setOnExitAnimationListener((view) -> {
+            if (handedOver) {
+                view.remove();
+                return;
+            }
+            splash = view;
+            final View icon = view.getIconView();
+            if (icon == null || icon.getWidth() == 0 || icon.getHeight() == 0) return;
+            try {
+                final int size = markSize();
+                final Drawable ours = getDrawable(R.drawable.launch_mark);
+                ours.setBounds(0, 0, size, size);
+                final RectF a = inked(size, size, ours::draw);
+                final RectF b = inked(icon.getWidth(), icon.getHeight(), icon::draw);
+                if (a == null || b == null) return;
+                final float scale = b.height() / a.height();
+                final int[] at = new int[2];
+                icon.getLocationOnScreen(at);
+                mark = new float[] {
+                    at[0] + b.centerX() - (a.centerX() - size / 2f) * scale,
+                    at[1] + b.centerY() - (a.centerY() - size / 2f) * scale,
+                    scale,
+                };
+            } catch (RuntimeException e) {
+                mark = null; // 못 재면 정해진 크기로 이어 그린다
+            }
+        });
+    }
+
+    private interface Painter {
+        void draw(Canvas canvas);
+    }
+
+    // 그림에서 칠해진 부분의 네모
+    private static RectF inked(int w, int h, Painter painter) {
+        final Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        painter.draw(new Canvas(bitmap));
+        final int[] px = new int[w * h];
+        bitmap.getPixels(px, 0, w, 0, 0, w, h);
+        bitmap.recycle();
+        int l = w, t = h, r = -1, b = -1;
+        for (int i = 0; i < px.length; i++) {
+            if ((px[i] >>> 24) < 128) continue;
+            final int x = i % w, y = i / w;
+            if (x < l) l = x;
+            if (x > r) r = x;
+            if (y < t) t = y;
+            b = y;
+        }
+        return r < 0 ? null : new RectF(l, t, r + 1, b + 1);
+    }
+
+    // 지금 보이는 로고와 같은 크기 · 자리에 그리게 하는 코드 (mobile.css 의 .launch-at)
+    private String place(WebView web) {
+        final int[] at = new int[2];
+        web.getLocationOnScreen(at);
+        final String view = "/*" + at[0] + "," + at[1] + "," + web.getWidth() + "," + web.getHeight() + "*/";
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return view;
+        float[] m = mark;
+        if (m == null) {
+            final int[] c = new int[2];
+            cover.getLocationOnScreen(c);
+            m = new float[] { c[0] + cover.getWidth() / 2f, c[1] + cover.getHeight() / 2f, 1 };
+        }
+        final float d = getResources().getDisplayMetrics().density;
+        return view + String.format(
+            Locale.US,
+            "(e=>{const s=e.style;s.setProperty('--launch-x','%.2fpx');s.setProperty('--launch-y','%.2fpx');s.setProperty('--launch-size','%.2fpx');e.classList.add('launch-at')})(document.documentElement)",
+            (m[0] - at[0]) / d, (m[1] - at[1]) / d, 130 * m[2]
+        );
+    }
+
+    // 웹 화면이 같은 자리에 다 그렸고, 그동안 화면의 크기 · 자리도 바뀌지 않았으면 (막 켤 때는 여백이 늦게 정해진다) 넘긴다
+    private void handOver(WebView web, String placed) {
+        if (handedOver) return;
+        final String now = place(web);
+        if (now.equals(placed)) {
+            finishSplash(web);
+            return;
+        }
+        web.evaluateJavascript(now, (r) ->
+            web.postVisualStateCallback(2, new WebView.VisualStateCallback() {
+                @Override
+                public void onComplete(long requestId) {
+                    web.postDelayed(() -> handOver(web, now), 100);
+                }
+            })
+        );
+    }
+
+    // 치우는 순간부터 글줄이 써지게 알린다 (덮인 동안 다 써져 버리지 않게, mobile/src/launch.js)
+    private void finishSplash(WebView web) {
+        if (handedOver) return;
+        handedOver = true;
+        if (cover.getParent() != null) ((ViewGroup) cover.getParent()).removeView(cover);
+        if (splash != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splash.remove();
+        splash = null;
+        web.evaluateJavascript("document.documentElement.classList.remove('launch-hold')", null);
     }
 }

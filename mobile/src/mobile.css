@@ -257,6 +257,8 @@ body.is-mobile .todo .x { opacity: 1; }
 #launch svg { width: 15vmax; height: 15vmax; transition: transform .32s ease-out; }
 /* 288dp 그림 안의 64칸: 288 × 64 × 0.7617 / 108 (res/drawable/launch_mark.xml) */
 .android12 #launch svg { width: 130px; height: 130px; }
+/* 폰이 실제로 보여 준 로고의 크기 · 자리 (MainActivity 가 재서 알려 준다) */
+.launch-at #launch svg { position: absolute; left: calc(var(--launch-x) - var(--launch-size) / 2); top: calc(var(--launch-y) - var(--launch-size) / 2); width: var(--launch-size); height: var(--launch-size); }
 #launch .ln { stroke-dasharray: 1 2; stroke-dashoffset: 1.2; animation: launch-write .26s cubic-bezier(.4, 0, .2, 1) forwards; }
 .launch-hold #launch .ln { animation-play-state: paused; }
 #launch .ln:nth-of-type(4) { animation-delay: .12s; }

@@ -3,8 +3,10 @@ package org.dailymemo.app;
 import android.content.Intent;
 import android.os.Bundle;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -55,6 +57,12 @@ public class QuickMemoActivity extends AppCompatActivity {
             public void afterTextChanged(Editable e) {
                 save.setEnabled(!text().isEmpty());
             }
+        });
+        // 자판의 엔터(보내기)로 바로 저장한다. 글은 여러 줄로 접혀 보이되, 자판에는 한 줄 칸이라고 알려야 줄바꿈 대신 보내기가 나온다
+        input.setRawInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setOnEditorActionListener((v, action, event) -> {
+            if (event == null || event.getAction() == KeyEvent.ACTION_DOWN) save();
+            return true;
         });
         save.setOnClickListener(v -> save());
         findViewById(R.id.quick_cancel).setOnClickListener(v -> cancel());

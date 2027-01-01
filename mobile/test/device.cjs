@@ -241,7 +241,10 @@ const ok = (c, m) => {
   await quick('-a org.dailymemo.app.QUICK -n org.dailymemo.app/.QuickMemoActivity');
   await device.shell('input text ColdQuick');
   await sleep(1000);
-  ok(await tap('quick_save'), '꺼진 앱에서 적기');
+  fs.writeFileSync('device-quick2.png', await device.screenshot());
+  const ime = /imeOptions=0x([0-9a-f]+)/i.exec((await device.shell('dumpsys input_method')).toString().split('mCurAttribute').pop() || '');
+  ok(ime && (parseInt(ime[1], 16) & 0xff) === 4 && !(parseInt(ime[1], 16) & 0x40000000), '자판의 엔터 자리가 보내기 ' + (ime && ime[1]));
+  await device.shell('input keyevent 66');
   await sleep(1500);
   const inbox = (await device.shell('run-as org.dailymemo.app ls no_backup/quick-inbox')).toString();
   ok(/\.json/.test(inbox), '앱을 켜기 전에는 기기에 보관 ' + inbox.trim());

@@ -18,7 +18,7 @@
     <string name="quick_discard_yes">버리기</string>
     <string name="quick_discard_no">계속 쓰기</string>
     <string name="quick_label">빠른 메모</string>
-    <string name="quick_widget_text">메모 적기</string>
+    <string name="quick_widget_text">메모 적기…</string>
     <string name="quick_widget_desc">누르면 앱을 열지 않고 오늘 메모에 적어요</string>
 
     <!-- 홈 화면 위에 뜨는 작은 창 -->

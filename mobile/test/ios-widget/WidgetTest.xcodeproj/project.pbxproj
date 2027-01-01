@@ -1,0 +1,100 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+		D1A0C0DE0000000000000201 /* WidgetTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A0C0DE0000000000000202 /* WidgetTest.swift */; };
+		D1A0C0DE0000000000000202 /* WidgetTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetTest.swift; sourceTree = "<group>"; };
+		D1A0C0DE0000000000000203 /* WidgetTest.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WidgetTest.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		D1A0C0DE0000000000000204 = {
+			isa = PBXGroup;
+			children = (
+				D1A0C0DE0000000000000202 /* WidgetTest.swift */,
+				D1A0C0DE0000000000000203 /* WidgetTest.xctest */,
+			);
+			sourceTree = "<group>";
+		};
+		D1A0C0DE0000000000000205 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D1A0C0DE0000000000000201 /* WidgetTest.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D1A0C0DE0000000000000206 /* WidgetTest */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D1A0C0DE0000000000000207;
+			buildPhases = (
+				D1A0C0DE0000000000000205 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = WidgetTest;
+			productName = WidgetTest;
+			productReference = D1A0C0DE0000000000000203 /* WidgetTest.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		D1A0C0DE0000000000000208 /* Project object */ = {
+			isa = PBXProject;
+			buildConfigurationList = D1A0C0DE0000000000000209;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = ko;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				ko,
+				Base,
+			);
+			mainGroup = D1A0C0DE0000000000000204;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D1A0C0DE0000000000000206 /* WidgetTest */,
+			);
+		};
+		D1A0C0DE0000000000000210 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		D1A0C0DE0000000000000211 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = org.dailymemo.widgettest;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		D1A0C0DE0000000000000209 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D1A0C0DE0000000000000210 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D1A0C0DE0000000000000207 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D1A0C0DE0000000000000211 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+	};
+	rootObject = D1A0C0DE0000000000000208 /* Project object */;
+}

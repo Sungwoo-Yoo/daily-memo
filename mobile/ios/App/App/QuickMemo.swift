@@ -1,4 +1,4 @@
-// 빠른 메모: 앱 아이콘을 길게 누르면 나오는 "빠른 메모" → 입력창 → 오늘 메모에 추가
+// 빠른 메모: 위젯(QuickWidget) 또는 앱 아이콘을 길게 누르면 나오는 "빠른 메모" → 입력창 → 오늘 메모에 추가
 //  - 적은 글은 먼저 파일로 넣어 두고(QuickInbox), 앱(JS: mobile/src/backend.js 의 takeQuick)이 메모에 합친 뒤 지운다
 //  - 앱 화면 위에 따로 띄우므로 잠금(PIN)을 쓰는 사람도 바로 적을 수 있다. 쓰기만 하고 기존 메모는 보여 주지 않는다
 import UIKit
@@ -90,6 +90,8 @@ final class QuickMemoController: UIViewController, UITextViewDelegate, UIAdaptiv
         textView.font = .preferredFont(forTextStyle: .body)
         textView.adjustsFontForContentSizeCategory = true
         textView.delegate = self
+        textView.returnKeyType = .send // 엔터로 바로 저장
+        textView.enablesReturnKeyAutomatically = true
         textView.accessibilityLabel = "빠른 메모"
         textView.textContainerInset = UIEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
         hint.text = "떠오른 걸 적어 보세요"
@@ -131,6 +133,12 @@ final class QuickMemoController: UIViewController, UITextViewDelegate, UIAdaptiv
         addButton.isEnabled = !trimmed.isEmpty
         isModalInPresentation = !trimmed.isEmpty // 적은 게 있으면 쓸어내려도 그냥 닫히지 않게
         navigationController?.isModalInPresentation = isModalInPresentation
+    }
+
+    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        guard text == "\n" else { return true }
+        save()
+        return false
     }
 
     @objc private func save() {

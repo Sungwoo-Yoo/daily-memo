@@ -204,6 +204,12 @@ jobs:
           ls "$A"
           test -f "$A/public/index.html" && grep -q 'src="mobile.js"' "$A/public/index.html"
           grep -rlaq DailyMemoNative "$A" && echo 'plugin OK'
+          # 위젯이 들어 있고 버전이 앱과 같은지 (다르면 애플이 받지 않는다)
+          W="$A/PlugIns/QuickWidget.appex"
+          for k in CFBundleShortVersionString CFBundleVersion; do
+            [ "$(/usr/libexec/PlistBuddy -c "Print :$k" "$A/Info.plist")" = "$(/usr/libexec/PlistBuddy -c "Print :$k" "$W/Info.plist")" ]
+          done
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$W/Info.plist")" = org.dailymemo.app.quick ]
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleShortVersionString' "$A/Info.plist"
           codesign -d --entitlements - "$A" 2>&1 | head -20 || true
       - name: iPhone test
@@ -234,3 +240,60 @@ jobs:
           name: ios-test
           path: ios-*.png
           if-no-files-found: ignore
+
+  # 빠른 메모 위젯: 시뮬레이터 홈 화면에 진짜로 놓고 눌러서 적는다 (test/ios-widget)
+  ios-widget:
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iphone, ipad]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - name: Boot simulator
+        run: |
+          mkdir -p /tmp/dt && cd /tmp/dt && npm init -y >/dev/null && npm i --no-audit --no-fund webdav-server@2
+          cd "$GITHUB_WORKSPACE" && NODE_PATH=/tmp/dt/node_modules node mobile/test/ios-run.cjs --boot ${{ matrix.device }}
+      - working-directory: mobile
+        run: |
+          npm ci
+          node build.mjs
+          npx cap sync ios
+      - name: Build
+        working-directory: mobile
+        run: |
+          b() { xcodebuild "$@" -configuration Debug -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E 'error:' "$RUNNER_TEMP/build.log" | head -40; tail -40 "$RUNNER_TEMP/build.log"; exit 1; }; }
+          U=$(xcrun simctl list devices booted | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}' | head -1)
+          echo "UDID=$U" >> "$GITHUB_ENV"
+          b build -project ios/App/App.xcodeproj -scheme App -destination "id=$U"
+          b build-for-testing -project test/ios-widget/WidgetTest.xcodeproj -scheme WidgetTest -destination "id=$U"
+      - name: Widget test
+        timeout-minutes: 20
+        working-directory: mobile
+        run: |
+          xcrun simctl bootstatus "$UDID" -b >/dev/null
+          xcrun simctl install "$UDID" "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
+          # 한 번 켜 둔다: 깐 뒤 한 번도 켜지 않은 앱의 위젯은 목록에 늦게 나온다
+          xcrun simctl launch "$UDID" org.dailymemo.app || true
+          sleep 20
+          set -o pipefail
+          xcodebuild test-without-building -project test/ios-widget/WidgetTest.xcodeproj -scheme WidgetTest -destination "id=$UDID" \
+            -derivedDataPath "$RUNNER_TEMP/dd" 2>&1 | tee "$RUNNER_TEMP/test.log" | grep -vE '^ +t =' | tail -400
+      - name: Screenshots
+        if: always()
+        run: |
+          for f in /tmp/ios-widget/*.png; do
+            [ -f "$f" ] || continue
+            j="widget-${{ matrix.device }}-$(basename "${f%.png}").jpg"
+            sips -Z 1400 -s format jpeg -s formatOptions 70 "$f" --out "$j" >/dev/null
+            echo "=== IMG $j $(wc -c < "$j") ==="
+            base64 -i "$j" | fold -w 120 | sed 's/^/IMG64 /'
+            echo "=== END ==="
+          done

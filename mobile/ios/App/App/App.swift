@@ -15,6 +15,12 @@ struct CapacitorApp: App {
                 CapacitorView().ignoresSafeArea(.container)
             }
             .onOpenURL { url in
+                // 빠른 메모 위젯을 눌렀을 때 (QuickWidget/QuickWidget.swift)
+                if url.scheme == "dailymemo", url.host == "quick" {
+                    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    if let scene = scenes.first(where: { $0.activationState != .background }) ?? scenes.first { QuickMemoController.show(in: scene) }
+                    return
+                }
                 SceneDelegateProxy.shared.handle(openURL: url)
             }
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in

@@ -437,6 +437,7 @@ function stopCloud({ wipe = false } = {}) {
     cloud = null;
   }
 }
+const leaveCloud = (run) => (cloud ? cloud.leave(run) : run());
 const cloudAccount = () => ({ ...settings.cloud, vaultKey: settings.cloud.vault ? Buffer.from(settings.cloud.vault, 'base64') : null });
 // 로그인/가입/복구 성공 → 저장하고 연결 (파일 동기화는 끈다: 둘을 같이 쓰면 서로 덮어씀)
 const forgetLockedCloud = () => {
@@ -521,7 +522,7 @@ function registerCloudIpc() {
     useCloudAccount(await cloudAuth.recover({ server, email, code, password, ...deviceInfo() }))));
   ipcMain.handle('cloud:logout', cloudCall(async () => {
     if (cloud) await cloud.flush(2000);
-    if (settings.cloud.token) await cloudAuth.logout(cloudAccount());
+    if (settings.cloud.token) await leaveCloud(() => cloudAuth.logout(cloudAccount()));
     return { settings: cloudSignedOut() };
   }));
   // 복구 코드를 보관했다고 하기 전에 앱이 꺼졌으면 다시 보여 준다
@@ -572,7 +573,7 @@ function registerCloudIpc() {
   ipcMain.handle('cloud:unshare', cloudCall(async (id) => (await needCloud().unshare(id), {})));
   ipcMain.handle('cloud:revoke', cloudCall(async (id) => (await cloudAuth.revoke(cloudAccount(), id), {})));
   ipcMain.handle('cloud:delete', cloudCall(async ({ password }) => {
-    await cloudAuth.deleteAccount({ ...cloudAccount(), password });
+    await leaveCloud(() => cloudAuth.deleteAccount({ ...cloudAccount(), password }));
     return { settings: cloudSignedOut() };
   }));
   ipcMain.handle('cloud:reconnect', () => (cloud && cloud.reconnectNow(), true));

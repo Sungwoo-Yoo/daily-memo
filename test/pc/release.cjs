@@ -314,18 +314,40 @@ async function mac(prev, cur, dir, feed) {
     sh('ditto', ['-x', '-k', path.join(dir, `DailyMemo-${v}-mac-${arch}.zip`), d]);
     return path.join(d, 'Daily Memo.app');
   };
-  const old = app1(prev);
+  const auto = !feed && Number(prev.split('.')[2]) >= 15; // 서명한 1.2.15 부터 맥도 스스로 바뀐다
+  const at = '/Applications/Daily Memo.app';
+  let old = app1(prev);
+  if (auto) {
+    sh('ditto', [old, at]);
+    old = at;
+  }
   const now = app1(cur);
   for (const a of [old, now]) ok(sh('codesign', ['--verify', '--deep', '--strict', a]).status === 0, '앱 서명이 깨지지 않음');
   let { app, w, ver: v } = await open(path.join(old, 'Contents/MacOS/Daily Memo'));
   ok(v === prev, `${prev} 이 켜짐`, v);
   await add(w, '업데이트 전에 쓴 메모');
-  if (!feed) {
+  if (auto) {
+    const exe = path.join(at, 'Contents/MacOS/Daily Memo');
+    const ver = () => sh('defaults', ['read', path.join(at, 'Contents/Info'), 'CFBundleShortVersionString']).stdout.trim();
+    const pid = () => sh('pgrep', ['-f', exe]).stdout.trim();
+    const st = await ready(w, 'ready');
+    ok(st.state === 'ready' && st.version === cur, `${cur} 을 저절로 받아 둠`, st);
+    await shot(w, 'mac-1-prev');
+    await w.click('#update-go');
+    ok(await until(() => ver() === cur, 90000), `단추를 누르면 ${cur} 으로 바뀜`, ver());
+    ok(await until(() => !!pid(), 30000), '앱이 저절로 다시 켜짐');
+    await Z(4000);
+    sh('pkill', ['-f', exe]);
+    await until(() => !pid(), 10000);
+    ok(sh('codesign', ['--verify', '--deep', '--strict', at]).status === 0, '바뀐 앱의 서명이 온전함');
+    ({ app, w, ver: v } = await open(exe));
+    ok(v === cur && (await has(w, /업데이트 전에 쓴 메모/)), '바뀐 뒤에도 메모가 그대로', v);
+  } else if (!feed) {
     const st = await ready(w, 'available');
     ok(st.state === 'available' && st.version === cur, `${cur} 이 나왔다고 알려 줌`, st);
     console.log('    ', await w.textContent('#update-text'), '/', await w.textContent('#update-go'));
   }
-  await shot(w, 'mac-1-prev');
+  if (!auto) await shot(w, 'mac-1-prev');
   await app.close();
   // 서명이 없는 앱은 버전마다 다른 앱으로 보여서, 키체인을 열면 맥이 "키체인 암호" 를 묻고 답할 때까지 앱이 멈춘다
   console.log('     예전 버전이 만든 키체인 항목:', key('find') ? '있음' : '없음');

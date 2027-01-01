@@ -14,7 +14,8 @@
       "launchShowDuration": 0
     },
     "SystemBars": {
-      "insetsHandling": "css"
+      "insetsHandling": "css",
+      "initialViewportFitValueHint": "cover"
     }
   }
 }

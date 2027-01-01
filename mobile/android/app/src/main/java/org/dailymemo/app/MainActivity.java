@@ -10,6 +10,7 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -38,7 +39,8 @@ public class MainActivity extends BridgeActivity {
     private static final String TAG = "DMLaunch"; // 켜는 과정을 기록해 시험(test/launch.cjs)이 읽는다
     private FrameLayout cover;
     private SplashScreenView splash; // 안드로이드 12 이상: 시스템이 넘겨준 시작 화면
-    private float[] mark; // 지금 보이는 로고: 가운데 x, y (화면 기준 px), 288dp 그림에 견준 크기
+    private ImageView image; // 덮어 둔 그림의 로고
+    private float[] mark; // 시스템이 그린 로고: 아이콘 안에서의 가운데 x, y (px), 288dp 그림에 견준 크기
     private boolean handedOver;
 
     private void keepSplash() {
@@ -46,9 +48,10 @@ public class MainActivity extends BridgeActivity {
         cover = new FrameLayout(this);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             cover.setBackgroundColor(getColor(R.color.launch_bg));
-            ImageView image = new ImageView(this);
+            image = new ImageView(this);
             image.setImageResource(R.drawable.launch_mark);
             cover.addView(image, new FrameLayout.LayoutParams(markSize(), markSize(), Gravity.CENTER));
+            keepCentered();
             takeSplash();
         } else {
             cover.setBackgroundResource(R.drawable.splash);
@@ -83,6 +86,36 @@ public class MainActivity extends BridgeActivity {
         cover.postDelayed(() -> finishSplash(web), 5000);
     }
 
+    // 시스템은 로고를 화면 전체의 가운데에 그리는데, 앱 안으로 넘어오면 상태 표시줄 · 하단 막대의 여백(Capacitor SystemBars)만큼
+    // 가운데가 밀려 로고가 튄다 → 그리기 직전마다 화면 전체의 가운데로 맞춘다
+    @RequiresApi(Build.VERSION_CODES.S)
+    private void keepCentered() {
+        final ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+        decor.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                if (handedOver) {
+                    decor.getViewTreeObserver().removeOnPreDrawListener(this);
+                    return true;
+                }
+                for (int i = 0; i < decor.getChildCount(); i++) {
+                    if (decor.getChildAt(i) instanceof SplashScreenView) center(decor, ((SplashScreenView) decor.getChildAt(i)).getIconView());
+                }
+                center(decor, image);
+                return true;
+            }
+        });
+    }
+
+    private static void center(View decor, View v) {
+        if (v == null || v.getWidth() == 0) return;
+        final int[] at = new int[2];
+        v.getLocationInWindow(at);
+        final float x = (decor.getWidth() - v.getWidth()) / 2f - at[0], y = (decor.getHeight() - v.getHeight()) / 2f - at[1];
+        if (Math.abs(x) >= 1) v.setTranslationX(v.getTranslationX() + x);
+        if (Math.abs(y) >= 1) v.setTranslationY(v.getTranslationY() + y);
+    }
+
     // 안드로이드 12 이상이 권하는 로고 그림의 크기
     private int markSize() {
         return Math.round(288 * getResources().getDisplayMetrics().density);
@@ -107,15 +140,14 @@ public class MainActivity extends BridgeActivity {
                 final RectF a = inked(size, size, ours::draw);
                 final RectF b = inked(icon.getWidth(), icon.getHeight(), icon::draw);
                 if (a == null || b == null) return;
-                final float scale = b.height() / a.height();
-                final int[] at = new int[2];
-                icon.getLocationOnScreen(at);
+                float scale = b.height() / a.height();
+                if (Math.abs(scale - 1) < 0.03f) scale = 1; // 그림을 옮기며 생긴 오차
                 mark = new float[] {
-                    at[0] + b.centerX() - (a.centerX() - size / 2f) * scale,
-                    at[1] + b.centerY() - (a.centerY() - size / 2f) * scale,
+                    b.centerX() - (a.centerX() - size / 2f) * scale,
+                    b.centerY() - (a.centerY() - size / 2f) * scale,
                     scale,
                 };
-                Log.i(TAG, "로고 " + mark[0] + "," + mark[1] + " 크기 " + scale + " (아이콘 자리 " + at[0] + "," + at[1] + ")");
+                Log.i(TAG, "로고 " + mark[0] + "," + mark[1] + " 크기 " + scale);
             } catch (RuntimeException e) {
                 mark = null; // 못 재면 정해진 크기로 이어 그린다
             }
@@ -151,17 +183,15 @@ public class MainActivity extends BridgeActivity {
         web.getLocationOnScreen(at);
         final String view = "/*" + at[0] + "," + at[1] + "," + web.getWidth() + "," + web.getHeight() + "*/";
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return view;
-        float[] m = mark;
-        if (m == null) {
-            final int[] c = new int[2];
-            cover.getLocationOnScreen(c);
-            m = new float[] { c[0] + cover.getWidth() / 2f, c[1] + cover.getHeight() / 2f, 1 };
-        }
+        final boolean measured = splash != null && mark != null && splash.getIconView() != null;
+        final float[] m = measured ? mark : new float[] { image.getWidth() / 2f, image.getHeight() / 2f, 1 };
+        final int[] c = new int[2];
+        (measured ? splash.getIconView() : image).getLocationOnScreen(c);
         final float d = getResources().getDisplayMetrics().density;
         return view + String.format(
             Locale.US,
             "(e=>{const s=e.style;s.setProperty('--launch-x','%.2fpx');s.setProperty('--launch-y','%.2fpx');s.setProperty('--launch-size','%.2fpx');e.classList.add('launch-at')})(document.documentElement)",
-            (m[0] - at[0]) / d, (m[1] - at[1]) / d, 130 * m[2]
+            (c[0] + m[0] - at[0]) / d, (c[1] + m[1] - at[1]) / d, 130 * m[2]
         );
     }
 

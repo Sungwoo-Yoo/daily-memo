@@ -62,5 +62,5 @@ const FPS = 30, W = 360;
   const msg = `${name}: 로고 ${seen.length}장면, 크기 차이 ${range((o) => o.h)}, 자리 차이 ${range((o) => o.x)},${range((o) => o.y)}`;
   console.log(`${ok ? '✓' : '✗'} ${msg}`);
   console.log(`::${ok || flag ? 'notice' : 'error'} title=launch::${ok ? '✓' : '✗'} ${msg}`);
-  if (!ok && !flag) process.exitCode = 1;
+  if ((!ok && !flag) || seen.length <= 10) process.exitCode = 1; // 로고가 아예 안 보이면 켜지지 않은 것
 })();

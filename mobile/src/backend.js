@@ -364,6 +364,7 @@ function stopCloud({ wipe = false } = {}) {
     cloud = null;
   }
 }
+const leaveCloud = (run) => (cloud ? cloud.leave(run) : run());
 const cloudAccount = () => ({ ...settings.cloud, vaultKey: settings.cloud.vault ? Buffer.from(settings.cloud.vault, 'base64') : null });
 const forgetSavedCloud = () => {
   // 새로 로그인했거나 로그아웃했다 → 남아 있던 값은 바뀐 것으로 보고 꼭 다시 쓰거나 지운다
@@ -804,7 +805,7 @@ export const api = {
     }),
     logout: call(cloudCall(async () => {
       if (cloud) await cloud.flush(2000);
-      if (settings.cloud.token) await cloudAuth.logout(cloudAccount());
+      if (settings.cloud.token) await leaveCloud(() => cloudAuth.logout(cloudAccount()));
       return { settings: cloudSignedOut() };
     })),
     codeLeft: call(() => settings.cloud.code),
@@ -913,7 +914,7 @@ export const api = {
     unshare: call(cloudCall(async (id) => (await needCloud().unshare(id), {}))),
     revoke: call(cloudCall(async (id) => (await cloudAuth.revoke(cloudAccount(), id), {}))),
     remove: call(cloudCall(async ({ password }) => {
-      await cloudAuth.deleteAccount({ ...cloudAccount(), password });
+      await leaveCloud(() => cloudAuth.deleteAccount({ ...cloudAccount(), password }));
       return { settings: cloudSignedOut() };
     })),
     reconnect: call(() => (cloud && cloud.reconnectNow(), true)),

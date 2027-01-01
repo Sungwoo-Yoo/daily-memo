@@ -34,6 +34,21 @@ run(async () => {
   // 화면이 그렇게 될 때까지 기다렸다가 적는다
   const see = (f, m) => soon(async () => f(await st()), m, st);
   await see((s) => s.view === 'split' && s.src && s.pre && s.over <= 1 && s.bar, '처음은 나란히: 두 칸이 겹치지 않음');
+  // 코드 · 표처럼 줄을 바꾸지 못하는 긴 것이 있어도 편집 칸이 밀려나지 않고, 미리보기 안에서 옆으로 민다
+  const wide = '글\n\n```\n' + 'long code '.repeat(60) + '\n```\n\n|' + '칸이름이름|'.repeat(25) + '\n|' + '---|'.repeat(25) + '\n|' + '값이들어가는칸|'.repeat(25) + '\n\n- 목록\n\n  ```\n  ' + 'x'.repeat(400) + '\n  ```\n';
+  await w.fill('#md-src', wide);
+  const cols = () =>
+    w.evaluate(() => {
+      const q = (x) => document.querySelector(x);
+      const [a, b, m] = ['#md-src', '#md-preview', '#md-wrap'].map((x) => q(x).getBoundingClientRect());
+      const out = [...document.querySelectorAll('#md-preview pre, #md-preview table')].filter((e) => e.getBoundingClientRect().right > b.right + 1).length;
+      return { src: Math.round(a.width), pre: Math.round(b.width), all: Math.round(m.width), n: document.querySelectorAll('#md-preview pre, #md-preview table').length, out, over: q('#editor-wrap').scrollWidth - q('#editor-wrap').clientWidth };
+    });
+  await soon(async () => ((c) => c.n === 3 && Math.abs(c.src - c.pre) <= 2 && !c.out && c.over <= 0)(await cols()), '긴 코드 · 표: 두 칸이 반반', cols);
+  await tab('preview');
+  await soon(async () => ((c) => !c.out && c.pre <= c.all && c.over <= 0)(await cols()), '긴 코드 · 표: 보기에서도 넘치지 않음', cols);
+  await tab('split');
+  await w.fill('#md-src', '');
   await w.click('#md-src');
   await w.keyboard.type('첫 줄\n');
   await w.setInputFiles('#img-file', pf);

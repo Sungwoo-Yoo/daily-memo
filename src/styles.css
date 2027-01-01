@@ -393,10 +393,11 @@ input[type=color] { width: 36px; height: 26px; border: 1px solid var(--line); bo
 .doc [style*="nowrap"] { white-space: normal !important; }
 
 /* 마크다운 편집기 */
-#md-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 0; min-height: 100%; }
-#md-wrap[data-view="edit"] { grid-template-columns: 1fr; }
+/* minmax(0, …): 그냥 1fr 이면 줄을 바꾸지 못하는 긴 코드 · 표가 편집 칸을 밀어낸다 */
+#md-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0; min-height: 100%; }
+#md-wrap[data-view="edit"] { grid-template-columns: minmax(0, 1fr); }
 #md-wrap[data-view="edit"] #md-preview { display: none; }
-#md-wrap[data-view="preview"] { grid-template-columns: 1fr; }
+#md-wrap[data-view="preview"] { grid-template-columns: minmax(0, 1fr); }
 #md-wrap[data-view="preview"] #md-src { display: none; }
 #md-src {
   resize: none; border: 0; outline: none; background: transparent; line-height: 1.7; padding: 0 16px 0 0; min-height: 60vh;
@@ -405,6 +406,7 @@ input[type=color] { width: 36px; height: 26px; border: 1px solid var(--line); bo
 #md-wrap[data-view="split"] #md-src { border-right: 1px solid var(--line); }
 #md-preview { padding: 0 0 0 20px; line-height: 1.7; overflow-wrap: anywhere; }
 #md-wrap[data-view="preview"] #md-preview { padding: 0; max-width: 900px; }
+#md-preview table { display: block; width: fit-content; max-width: 100%; overflow-x: auto; }
 #md-preview:empty::before { content: "미리보기"; color: var(--ink-3); }
 #editor-wrap:has(#md-wrap:not([hidden])) { display: flex; flex-direction: column; }
 #editor-wrap:has(#md-wrap:not([hidden])) #md-wrap { flex: 1 0 auto; } /* 글보다 작아지면 아래의 "언급한 메모" 와 겹친다 */

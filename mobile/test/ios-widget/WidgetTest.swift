@@ -46,8 +46,17 @@ final class WidgetTest: XCTestCase {
     private func tapWidget() throws {
         XCUIDevice.shared.press(.home)
         sleep(2)
-        let w = home.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "메모 적기")).firstMatch
-        try need(w.waitForExistence(timeout: 20) ? w : nil, "홈 화면의 위젯").tap()
+        // 위젯은 다른 쪽(두 번째 홈 화면)에 있을 수 있다: 홈 단추를 누르면 첫 쪽으로 간다
+        let all = home.icons.matching(NSPredicate(format: "label == %@ AND value BEGINSWITH %@", "Daily Memo", "Widget"))
+        for _ in 0..<4 {
+            if let w = all.allElementsBoundByIndex.first(where: { $0.exists && $0.isHittable }) {
+                // 위젯 아래의 이름이 아니라 그림 가운데쯤
+                return w.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)).tap()
+            }
+            home.swipeLeft()
+            sleep(2)
+        }
+        _ = try need(nil, "홈 화면의 위젯")
     }
 
     func testWidget() throws {

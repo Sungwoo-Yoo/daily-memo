@@ -242,8 +242,9 @@ const ok = (c, m) => {
   await device.shell('input text ColdQuick');
   await sleep(1000);
   fs.writeFileSync('device-quick2.png', await device.screenshot());
-  const ime = /imeOptions=0x([0-9a-f]+)/i.exec((await device.shell('dumpsys input_method')).toString().split('mCurAttribute').pop() || '');
-  ok(ime && (parseInt(ime[1], 16) & 0xff) === 4 && !(parseInt(ime[1], 16) & 0x40000000), '자판의 엔터 자리가 보내기 ' + (ime && ime[1]));
+  // IME_ACTION_SEND(4) 이고 IME_FLAG_NO_ENTER_ACTION(0x40000000) 이 없어야 엔터 자리에 보내기가 나온다
+  const ime = [...(await device.shell('dumpsys input_method')).toString().matchAll(/imeOptions=0x([0-9a-f]+)/gi)].map((m) => parseInt(m[1], 16)).filter(Boolean);
+  ok(ime.length && ime.every((x) => (x & 0xff) === 4 && !(x & 0x40000000)), '자판의 엔터 자리가 보내기 ' + ime.map((x) => x.toString(16)));
   await device.shell('input keyevent 66');
   await sleep(1500);
   const inbox = (await device.shell('run-as org.dailymemo.app ls no_backup/quick-inbox')).toString();
@@ -571,6 +572,22 @@ const ok = (c, m) => {
   await pg.evaluate(() => window.api.settings.set({ theme: 'system' }));
   const back = await untilDark(false);
   seen.push(`시스템 따라 · 밝은 휴대폰 ${back}`);
+  // 가끔 어두운 채로 남는 일이 있었다 → 여러 번 오가 본다. 남으면 시스템과 앱이 저마다 무엇으로 아는지 남긴다
+  const config = async () => {
+    const all = (await device.shell('dumpsys activity activities')).toString().split('\n');
+    const mine = all.findIndex((l) => /\* Hist.*org\.dailymemo\.app\/\.MainActivity/.test(l));
+    console.log('  설정:', [...all.slice(mine, mine + 60), ...all.filter((l) => /mGlobalConfig/.test(l))].filter((l) => /onfig/i.test(l)).map((l) => l.trim().slice(0, 330)).join('\n    '));
+    console.log('  앱:', (await device.shell('logcat -d -s DMNight')).toString().split('\n').slice(-12).join('\n    '));
+  };
+  let stuck = back ? 1 : 0;
+  if (back) await config();
+  for (let k = 0; k < 8; k++) {
+    await pg.evaluate(() => window.api.settings.set({ theme: 'dark' }));
+    await untilDark(true);
+    await pg.evaluate(() => window.api.settings.set({ theme: 'system' }));
+    if (await untilDark(false)) { stuck++; if (stuck < 3) await config(); }
+  }
+  ok(!stuck, `어둡게 ↔ 시스템 따라를 여러 번 오가도 따라감 (남은 횟수 ${stuck})`);
   await device.shell('cmd uimode night yes');
   const sysDark = await untilDark(true);
   seen.push(`어두운 휴대폰 ${sysDark}`);

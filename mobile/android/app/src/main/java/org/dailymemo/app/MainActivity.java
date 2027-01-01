@@ -1,5 +1,6 @@
 package org.dailymemo.app;
 
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.RectF;
@@ -31,6 +32,15 @@ public class MainActivity extends BridgeActivity {
         getBridge().getWebView().setBackgroundColor(getColor(R.color.launch_bg));
         EdgeToEdge.enable(this);
         keepSplash();
+    }
+
+    // 밝기가 바뀔 때 화면 · 앱이 저마다 무엇으로 아는지 기록해 시험(test/device.cjs)이 읽는다 (0x10 밝음, 0x20 어두움)
+    @Override
+    public void onConfigurationChanged(Configuration to) {
+        super.onConfigurationChanged(to);
+        final int night = Configuration.UI_MODE_NIGHT_MASK;
+        Log.i("DMNight", String.format("받음 %x 화면 %x 앱 %x", to.uiMode & night,
+            getResources().getConfiguration().uiMode & night, getApplicationContext().getResources().getConfiguration().uiMode & night));
     }
 
     // 웹 화면이 그려질 때까지 시스템의 시작 화면을 그대로 둔다 (그 사이 로고가 사라졌다 다시 나타나지 않게).

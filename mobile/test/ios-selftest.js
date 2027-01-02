@@ -213,7 +213,8 @@
       s.removeAllRanges();
       s.addRange(r);
       for (let i = 1; i <= 25; i++) document.execCommand(i % 2 ? 'insertText' : 'insertParagraph', false, i % 2 ? `자판 위에서 쓰는 줄 ${i}` : null);
-      ok((await up()) && above('#btn-kb-hide') && above('#toolbar'), '쓸 때: ' + where('#toolbar', '#btn-kb-hide'));
+      // 아이폰이 밀어 놓은 창이 제자리로 오는 데 잠깐 걸릴 수 있다
+      ok((await up()) && (await waitFor(() => above('#btn-kb-hide') && above('#toolbar'), 2000)), '쓸 때: ' + where('#toolbar', '#btn-kb-hide'));
       const c = s.getRangeAt(0).getClientRects()[0] || s.anchorNode.parentElement.getBoundingClientRect();
       const w = box('#editor-wrap');
       ok(c.top >= w.top - 1 && c.bottom <= Math.min(w.bottom, kt()) + 1, `쓰는 줄이 보임 ${Math.round(c.top)}~${Math.round(c.bottom)} (칸 ${Math.round(w.top)}~${Math.round(w.bottom)})`);

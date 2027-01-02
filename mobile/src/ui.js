@@ -170,6 +170,8 @@ function watchKeyboard() {
     vv.addEventListener('scroll', update);
   }
   window.addEventListener('resize', update);
+  // 아이폰은 쓰는 줄을 보이려고 창 전체를 밀기도 한다 (눕혀서 쓸 때) → 바로 제자리로
+  window.addEventListener('scroll', () => document.body.classList.contains('kb') && update(), { passive: true });
   // 누르는 도중(커서가 옮겨 간 뒤 click 이 오기 전)에 화면이 접히면 엉뚱한 곳이 눌린다 → 조금 뒤에
   const later = () => setTimeout(update, 60);
   document.addEventListener('focusin', later);

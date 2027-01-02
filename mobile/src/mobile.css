@@ -419,6 +419,12 @@ body.is-mobile .todo .x { opacity: 1; }
   body #day-head .dh-side { position: static; order: 1; width: 48px; height: 44px; padding: 0; font-size: 22px; text-align: center; }
   #day-head #dh-prev { margin-left: 14px; }
   #day-head #dh-menu { position: static; order: 2; margin-left: auto; }
+  #todo-bar:not(.open) .todo:nth-child(n+3) { display: none; }
+  #todo-bar { padding: 0 var(--pad) 2px; }
+  #todo-bar::after { margin-top: 2px; }
+  body.is-mobile .todo { min-height: 40px; padding: 8px 0; }
+  .todo-row { min-height: 40px; }
+  #note-tabs .nt-row button { min-height: 38px; }
   #main > #editor-wrap { min-height: 60%; padding-top: 8px; }
   #main > #editor-wrap:has(#md-wrap:not([hidden]):not([data-view="preview"])) { flex-basis: 62%; }
   .cg-d { height: 40px; }

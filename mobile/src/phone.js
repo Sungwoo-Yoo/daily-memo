@@ -202,12 +202,12 @@ function openMenu(e) {
   ]);
 }
 
-// 할 일은 3개까지만. 나머지는 "n개 더" 를 누르면 그 자리에 펼친다
-const TODO_MAX = 3;
+// 할 일은 3개까지만 (눕히면 2개, mobile.css 와 같게). 나머지는 "n개 더" 를 누르면 그 자리에 펼친다
+const FLAT = matchMedia('(min-width: 501px) and (max-device-width: 500px), (min-width: 501px) and (max-device-height: 500px)');
 function drawTodoMore() {
   const bar = $('#todo-bar');
   const list = [...$('#todo-list').children];
-  const rest = list.slice(TODO_MAX);
+  const rest = list.slice(FLAT.matches ? 2 : 3);
   const open = bar.classList.contains('open');
   const more = $('#todo-more');
   more.hidden = !rest.length;
@@ -243,6 +243,7 @@ function buildToday() {
   } }));
   const list = $('#todo-list');
   new MutationObserver(drawTodoMore).observe(list, { childList: true });
+  FLAT.addEventListener('change', drawTodoMore);
   // 고치는 중에만 보이는 ✕: 누르는 순간 커서가 빠지면 줄이 새로 그려져 눌리지 않는다
   list.addEventListener('mousedown', (e) => e.target.closest('.x') && e.preventDefault());
   list.addEventListener('click', (e) => {

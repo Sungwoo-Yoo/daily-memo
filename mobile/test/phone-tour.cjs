@@ -43,7 +43,8 @@ async function phoneTour() {
     $('#todo-more').click();
     const all = seen();
     $('#todo-more').click();
-    ok(few === 3 && /^\d+개 더$/.test(label) && all >= 12 && seen() === 3, `할 일: ${few}개와 "${label}", 펼치면 ${all}개, 접으면 ${seen()}개`);
+    const max = innerWidth > innerHeight ? 2 : 3; // 눕히면 2개
+    ok(few === max && /^\d+개 더$/.test(label) && all >= 12 && seen() === max, `할 일: ${few}개와 "${label}", 펼치면 ${all}개, 접으면 ${seen()}개`);
     const names = [...document.querySelectorAll('.nt-row button')];
     const sub = names.find((b) => b.textContent === '둘러보기 회의록');
     sub.click();

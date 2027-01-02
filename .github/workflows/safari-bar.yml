@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [mobile]
-    paths: ['.github/workflows/safari-bar.yml', 'mobile/test/safari-bar.cjs']
+    paths: ['.github/workflows/safari-bar.yml', '.github/safari/**']
 concurrency:
   group: safari-bar
   cancel-in-progress: true
@@ -26,7 +26,7 @@ jobs:
         run: |
           npm ci
           node build.mjs
-      - run: node mobile/test/safari-bar.cjs
+      - run: node .github/safari/bar.cjs
       - name: Screenshots
         if: always()
         shell: bash

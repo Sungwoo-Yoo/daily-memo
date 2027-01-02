@@ -1,0 +1,40 @@
+# 웹 버전: 아이폰 사파리에서 창을 닫은 뒤 시계 줄의 색이 남지 않는지 (이 시험을 고쳤을 때와 손으로 돌릴 때만)
+name: safari-bar
+on:
+  workflow_dispatch:
+  push:
+    branches: [mobile]
+    paths: ['.github/workflows/safari-bar.yml', 'mobile/test/safari-bar.cjs']
+concurrency:
+  group: safari-bar
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  bar:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - working-directory: mobile
+        run: |
+          npm ci
+          node build.mjs
+      - run: node mobile/test/safari-bar.cjs
+      - name: Screenshots
+        if: always()
+        shell: bash
+        run: |
+          for f in bar-*.png; do
+            [ -f "$f" ] || continue
+            sips -Z 900 -s format jpeg -s formatOptions 60 "$f" --out "${f%.png}.jpg" >/dev/null
+            echo "=== IMG ${f%.png}.jpg $(wc -c < "${f%.png}.jpg") ==="
+            base64 -i "${f%.png}.jpg" | fold -w 120 | sed 's/^/IMG64 /'
+            echo "=== END ==="
+          done

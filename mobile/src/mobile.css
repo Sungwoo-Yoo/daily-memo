@@ -109,6 +109,12 @@ body.is-mobile dialog .cl-agree input { margin-top: 0; }
 /* 16px 보다 작은 입력칸을 누르면 아이폰이 화면을 확대한다 */
 body.is-mobile :is(input:not([type=checkbox]):not([type=color]), select, textarea):not(#toolbar *) { font-size: 16px; }
 body.is-mobile .todo { padding: 7px 8px 7px 10px; font-size: 14px; }
+/* 창 뒤: 반투명 막을 깔지 않고 뒤의 내용을 흐린다. 아이폰은 시계가 있는 줄의 색을 화면 맨 위에서 따 가는데,
+   막의 색을 따 가면 창을 닫은 뒤에도 그 줄만 어둡게 남는다 */
+body.is-mobile dialog::backdrop { background: transparent; }
+body.is-mobile #app > * { transition: opacity .15s; }
+body.is-mobile:has(dialog[open]) #app > * { opacity: .3; }
+body.is-mobile:has(dialog.ask[open]) dialog[open]:not(.ask) > * { opacity: .3; }
 body.is-mobile dialog:focus { outline: none; } /* 창을 열 때 커서를 창 자체에 둔다 (ui.js) */
 body.is-mobile .todo .x { opacity: 1; }
 
@@ -361,7 +367,6 @@ body.is-mobile .todo .x { opacity: 1; }
   /* 설정: 고른 줄 하나가 한 화면. 저장 단추 없이 "‹ 설정" 으로 나가면 저장된다 */
   #settings, body.kb dialog#settings, dialog:is(#trash-dlg, #help-dlg, #cloud-dlg:has(#cl-account:not([hidden]))) { top: 0; margin: 0; width: 100vw !important; height: 100dvh; max-height: none; border: 0; border-radius: 0; padding: var(--sa-top) var(--sa-right) 0 var(--sa-left); background: var(--bg); box-shadow: none; transform: none; }
   body.kb dialog#settings { top: var(--vv-top, 0px); height: var(--vv-height, 100dvh); }
-  :is(#settings, #trash-dlg, #help-dlg, #cloud-dlg:has(#cl-account:not([hidden])))::backdrop { background: var(--bg); }
   #settings-form { display: flex; flex-direction: column; height: 100%; }
   #set-back, :is(#trash-dlg, #help-dlg, #cloud-dlg:has(#cl-account:not([hidden]))) .pg-back { display: flex; align-items: center; gap: 2px; align-self: flex-start; min-height: 48px; padding: 0 16px 0 12px; border: 0; background: none; color: var(--accent); font-size: 17px; }
   :is(#set-back, .pg-back) .pi { width: 22px; height: 22px; }

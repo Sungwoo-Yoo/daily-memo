@@ -10,7 +10,7 @@ body.is-web #export-menu { display: none !important; }
 
 /* 로그인 전: 뒤의 앱 화면을 가린다 */
 #cloud-dlg.web-gate #cl-x { display: none; }
-#cloud-dlg.web-gate::backdrop { background: var(--bg); }
+body.is-web #cloud-dlg.web-gate::backdrop { background: var(--bg); }
 body.web-signed-out #app { visibility: hidden; }
 #cl-remember-row { margin-top: 10px; }
 

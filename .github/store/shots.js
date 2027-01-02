@@ -100,23 +100,34 @@
       s.dispatchEvent(new Event('input', { bubbles: true }));
       await Z(600);
     } else {
-      q('#btn-drawer').click();
-      await Z(700);
+      // 휴대폰: 아래 메뉴 (mobile/src/phone.js)
+      const tab = async (v) => {
+        q(`#tabs [data-to="${v}"]`).click();
+        await Z(1200);
+      };
+      await tab('list');
       await shot('2-find');
-      q('#drawer-scrim').click();
-      await Z(600);
+      await tab('cal');
+      await shot('3-month');
+      q('#cal-mode [data-v="year"]').click();
+      await Z(900);
+      await shot('4-year');
+      await tab('today');
     }
-    await openRange('month', t);
-    await shot('3-month');
-    await openRange('year', t);
-    await shot('4-year');
-    q('#range-dlg').close();
+    if (wide) {
+      await openRange('month', t);
+      await shot('3-month');
+      await openRange('year', t);
+      await shot('4-year');
+      q('#range-dlg').close();
+    }
     await openPinned('p3');
     await shot('5-plan');
-    if (!wide) q('#todo-toggle').click();
     await openDaily(t);
+    await Z(400);
+    if (!wide) q('#todo-more').click();
     await shot('6-todo');
-    if (!wide) q('#todo-toggle').click();
+    if (!wide) q('#todo-more').click();
     q('#btn-theme').click();
     await Z(800);
     await shot('7-dark');

@@ -260,11 +260,9 @@ const ok = (c, m) => {
   await page3.waitForTimeout(1000);
 
   step('마무리');
-  // 서랍 메뉴를 연 화면: 위(로고)·아래(동기화 상태·설정 버튼)가 시스템 막대에 가리지 않는지 눈으로 확인용
-  await page3.evaluate(() => document.querySelector('#btn-drawer') && document.querySelector('#btn-drawer').click()).catch(() => {});
-  await page3.waitForTimeout(600);
-  const sb = await page3.evaluate(() => { const r = document.querySelector('#sidebar').getBoundingClientRect(); const f = document.querySelector('#sidebar').lastElementChild.getBoundingClientRect(); return { top: r.top, footBottom: f.bottom, innerH: innerHeight, pad: getComputedStyle(document.querySelector('#sidebar')).paddingBottom }; }).catch(() => null);
-  console.log('  서랍', JSON.stringify(sb));
+  // 위(큰 날짜)·아래(메뉴)가 시스템 막대에 가리지 않는지 눈으로 확인용
+  const sb = await page3.evaluate(() => { const r = document.querySelector('#day-head').getBoundingClientRect(); const f = document.querySelector('#tabs'); return { top: r.top, footBottom: f.getBoundingClientRect().bottom, innerH: innerHeight, pad: getComputedStyle(f).paddingBottom }; }).catch(() => null);
+  console.log('  날짜와 메뉴', JSON.stringify(sb));
   fs.writeFileSync('device-screenshot.png', await device.screenshot());
 
   step('자판');
@@ -313,11 +311,20 @@ const ok = (c, m) => {
       ok(top > 0 && l.every((r) => r.h > 0 && r.t >= -1 && r.b <= top + 1), `${label}: ` + l.map((r) => `${r.s} ${r.t}~${r.b}`).join(', ') + ` · 자판 위 끝 ${top} · 웹 화면 ${await p.evaluate(() => innerHeight)}`);
     };
 
-    await p.evaluate(() => document.querySelector('#drawer-scrim').click());
-    await sleep(600);
     const st = await p.evaluate(() => ({ typing: typing(), coarse: matchMedia('(pointer: coarse)').matches, anyFine: matchMedia('(any-pointer: fine)').matches, at: document.activeElement.id }));
     ok(!(await imeUp()) && !st.typing, '켤 때 자판이 올라오지 않음 ' + JSON.stringify(st));
     console.log('  웹 화면 자리', await locate(), 'dpr', dpr);
+    // 아래 메뉴를 모두 눌러 본다 (test/phone-tour.cjs)
+    for (const [good, text] of await p.evaluate(require('./phone-tour.cjs').phoneTour)) ok(good, text);
+    for (const t of ['cal', 'list', 'more', 'today']) {
+      await p.evaluate((x) => document.querySelector(`#tabs [data-to="${x}"]`).click(), t);
+      await sleep(900);
+      if (t !== 'today') await shot('0' + t);
+    }
+    await p.evaluate(() => document.querySelector('#tabs [data-to="cal"]').click());
+    await device.shell('input keyevent KEYCODE_BACK');
+    await sleep(900);
+    ok(await p.evaluate(() => document.body.dataset.tab === 'today' && !document.hidden), '달력에서 뒤로 가기: 오늘로');
     await p.evaluate(async () => {
       await window.api.todos.set([...Array(12)].map((_, i) => ({ id: 'kb' + i, text: `할 일 ${i + 1}`, done: i % 5 === 4, date: todayStr(), created: Date.now() + i })));
       await pullTodos(window.api.todos.ensure(todayStr()));
@@ -327,8 +334,10 @@ const ok = (c, m) => {
     });
     await sleep(500);
     const H = await p.evaluate(() => innerHeight);
-    const [ed0] = await boxes('#editor-wrap');
-    ok(ed0.h > H * 0.45, `할 일 12개일 때 메모 자리 ${Math.round(ed0.h)}/${H}`);
+    // 메모 칸에서 화면에 보이는 높이
+    const seen = () => p.evaluate(() => (() => { const r = document.querySelector('#editor-wrap').getBoundingClientRect(), m = document.querySelector('#main').getBoundingClientRect(); return Math.min(r.bottom, m.bottom) - r.top; })());
+    const ed0 = await seen();
+    ok(ed0 > H * 0.38, `할 일 12개일 때 보이는 메모 자리 ${Math.round(ed0)}/${H}`);
     await shot('1main');
 
     await p.evaluate(() => openCloud());
@@ -372,7 +381,8 @@ const ok = (c, m) => {
     ok(!(await p.evaluate(() => document.querySelector('#cloud-dlg').open)), '한 번 더 누르면 창이 닫힘');
 
     const write = async () => {
-      await press('#editor-wrap');
+      const [w] = await boxes('#editor-wrap');
+      await press('#editor-wrap', 0, (await seen()) / 2 - w.h / 2); // 보이는 부분의 가운데
       const r = await ime(true);
       return r && /kb-note/.test(await kb());
     };
@@ -395,8 +405,8 @@ const ok = (c, m) => {
     await press('#btn-kb-hide');
     ok((await ime(false)) && (await kb()) === '' && (await p.evaluate(() => innerHeight)) === H, `단추로 자판 내리기 (${await p.evaluate(() => innerHeight)}/${H})`);
     ok(await write(), '다시 누르면 다시 올라옴');
-    await press('#note-title', 0, 0);
-    ok((await ime(false)) && (await kb()) === '', '제목을 누르면 자판이 내려감');
+    await press('#dh-day', 0, 0);
+    ok((await ime(false)) && (await kb()) === '' && (await p.evaluate(() => document.body.dataset.tab)) === 'today', '날짜를 누르면 자판이 내려감');
     ok(await write(), '또 누르면 또 올라옴');
     await device.shell('input keyevent KEYCODE_BACK');
     ok((await ime(false)) && (await kb()) === '' && /dailymemo/.test((await sh('dumpsys activity activities')).split('\n').find((l) => /ResumedActivity/.test(l)) || ''), '뒤로 가기로도 내려가고 앱은 그대로');
@@ -431,8 +441,8 @@ const ok = (c, m) => {
     await p.waitForFunction(() => innerWidth > innerHeight, null, { timeout: 15000 }).catch(() => {});
     await sleep(1500);
     console.log('  눕힌 웹 화면 자리', await locate());
-    const L = await p.evaluate(() => ({ w: innerWidth, h: innerHeight, over: document.documentElement.scrollWidth - innerWidth, ed: document.querySelector('#editor-wrap').getBoundingClientRect().height }));
-    ok(L.w > L.h && L.over <= 0 && L.ed > L.h * 0.35, `눕힌 화면: 메모 자리 ${Math.round(L.ed)}/${L.h} (폭 ${L.w})`);
+    const L = await p.evaluate(() => ({ w: innerWidth, h: innerHeight, over: document.documentElement.scrollWidth - innerWidth, ed: (() => { const r = document.querySelector('#editor-wrap').getBoundingClientRect(), m = document.querySelector('#main').getBoundingClientRect(); return Math.min(r.bottom, m.bottom) - r.top; })() }));
+    ok(L.w > L.h && L.over <= 0 && L.ed > L.h * 0.25, `눕힌 화면: 메모 자리 ${Math.round(L.ed)}/${L.h} (폭 ${L.w})`);
     await shot('6land');
     await mdCheck('눕힘');
     ok(await write(), '눕힌 화면에서 쓰기 ' + (await kb()));

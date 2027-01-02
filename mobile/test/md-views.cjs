@@ -32,7 +32,7 @@ async function mdLook(v) {
     over: a.width && b.width && !side ? Math.max(0, Math.round(Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))) : 0,
     cut: a.width ? Math.max(0, Math.round(a.bottom - w.bottom)) : 0,
     pic: b.width && img ? `${img.naturalWidth}>${Math.round(img.getBoundingClientRect().width)}` : '',
-    bar: $('#toolbar').offsetHeight > 0,
+    bar: $('#toolbar').offsetHeight > 0, // 휴대폰은 쓰는 동안만 나온다
   };
 }
 
@@ -59,6 +59,6 @@ const mdGood = (phone, views, looks) => {
   const [edit, split, view] = looks;
   return views === (phone ? 'edit,preview' : 'edit,split,preview')
     && edit.shown === 'src' && split.shown === (phone ? 'src' : 'src+preview') && view.shown === 'preview'
-    && looks.every((x) => !x.over && !(phone && x.cut)) && /^300>[1-9]\d+$/.test(view.pic) && edit.bar && !view.bar;
+    && looks.every((x) => !x.over && !(phone && x.cut)) && /^300>[1-9]\d+$/.test(view.pic) && (phone || edit.bar) && !view.bar;
 };
 if (typeof module !== 'undefined') module.exports = { mdOpen, mdLook, mdLine, mdClose, mdGood };

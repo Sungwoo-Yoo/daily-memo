@@ -1,52 +1,20 @@
-// 휴대폰 화면에 맞춘 동작: 사이드바 서랍, 뒤로 가기 버튼, 키보드
+// 휴대폰 · 태블릿에 맞춘 동작: 키보드, 뒤로 가기 버튼, 로그인 이어 하기 (휴대폰 화면 자체는 phone.js)
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
+import { initPhone, phoneBack } from './phone.js';
 
 // 휴대폰 (세로, 눕힌 것 모두) 또는 좁은 창. mobile.css 와 같게.
 // 눕힌 휴대폰은 창 높이가 아니라 기기 크기로 알아본다: 창 높이는 자판이 올라오면 줄어, 아이패드에서 배치가 바뀌어 버린다
 const PHONE = window.matchMedia('(max-width: 760px), (max-device-width: 500px), (max-device-height: 500px)');
 const $ = (s) => document.querySelector(s);
 
-function setDrawer(open) {
-  document.body.classList.toggle('drawer-open', !!open);
-  // 서랍을 닫으면 검색하던 자판도 내린다 (안 보이는 칸에 계속 써지지 않게)
-  if (!open && $('#sidebar').contains(document.activeElement)) document.activeElement.blur();
-}
-
 function init() {
   document.body.classList.add('is-mobile');
 
-  // 메모 제목 왼쪽에 ☰ (사이드바 열기)
-  const btn = document.createElement('button');
-  btn.id = 'btn-drawer';
-  btn.className = 'icon-btn';
-  btn.type = 'button';
-  btn.title = '달력 · 메모 목록';
-  btn.setAttribute('aria-label', '달력 · 메모 목록');
-  btn.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-menu"></use></svg>';
-  btn.addEventListener('click', () => setDrawer(!document.body.classList.contains('drawer-open')));
-  $('#note-head').prepend(btn);
-
-  const scrim = document.createElement('div');
-  scrim.id = 'drawer-scrim';
-  scrim.addEventListener('click', () => setDrawer(false));
-  $('#app').append(scrim); // 서랍과 같은 층(#app) 안에 있어야 서랍이 위로 온다
-
-  // 서랍에서 메모를 고르면 닫는다
-  $('#sidebar').addEventListener('click', (e) => {
-    if (!PHONE.matches || e.target.closest('.fold')) return; // 접기 화살표는 목록을 그대로 둔다
-    if (e.target.closest('#cal-days button, #pinned-list .nav-item, #tree .nav-item, #btn-today, #btn-new-pinned')) {
-      setTimeout(() => setDrawer(false), 120);
-    }
-  }, true); // 누른 날짜 단추는 곧바로 새로 그려져 사라지므로, 그 전에 먼저 본다
-  // 메모 안의 #태그를 누르면 결과가 서랍에 나오므로 서랍을 연다 (없는 메모로 가는 [[링크]]는 그대로)
-  document.addEventListener('click', (e) => {
-    if (PHONE.matches && e.target.closest('a.tag')) setTimeout(() => $('#search').value.trim() && setDrawer(true), 0);
-  });
+  initPhone(PHONE);
   bindTapRefs();
   watchKeyboard();
   hideKeyboard();
-  foldTodos();
   plainDialogs();
   resumeLogin();
   const fitTodoHint = () => ($('#todo-input').placeholder = PHONE.matches ? '할 일 추가' : '할 일 추가 (예: 15:00 회의)');
@@ -70,9 +38,7 @@ function init() {
     tips.prepend(dt, dd);
   }
 
-  PHONE.addEventListener('change', () => setDrawer(false));
-
-  // 휴대폰 뒤로 가기: 열린 창 닫기 → 서랍 닫기 → 앱 내리기
+  // 휴대폰 뒤로 가기: 열린 창 닫기 → 열린 차림표 닫기 → 앞 화면으로 (phone.js) → 앱 내리기
   if (Capacitor.isNativePlatform()) {
     App.addListener('backButton', () => {
       const dlg = [...document.querySelectorAll('dialog[open]')].pop();
@@ -83,8 +49,8 @@ function init() {
       }
       const menu = $('#export-menu');
       if (menu && !menu.hidden) return (menu.hidden = true);
-      if (document.body.classList.contains('drawer-open')) return setDrawer(false);
-      App.minimizeApp();
+      if (popMenu.close && document.querySelector('.menu.pop')) return popMenu.close();
+      if (!phoneBack()) App.minimizeApp();
     });
   }
 }
@@ -157,6 +123,11 @@ function watchKeyboard() {
     seen.set(innerWidth, Math.max(seen.get(innerWidth) || 0, h, innerHeight));
     const open = touch && h < seen.get(innerWidth) - 140; // 주소창이 접히는 정도로는 바뀌지 않게
     const now = open ? field() : '';
+    // 휴대폰: 평소에는 화면 전체(#main)가, 쓰는 동안에는 메모 칸만 밀린다 → 보던 자리를 이어 준다
+    const wasNote = document.body.classList.contains('kb-note');
+    const main = $('#main');
+    const wrap = $('#editor-wrap');
+    const from = wasNote ? wrap.scrollTop : Math.max(0, main.scrollTop - wrap.offsetTop + main.offsetTop);
     document.body.classList.toggle('kb', open);
     document.body.classList.toggle('kb-low', open && h < 150); // 눕힌 휴대폰의 큰 자판: 서너 줄 자리뿐이다
     document.body.classList.toggle('kb-note', now === 'note' || now === 'title');
@@ -164,6 +135,11 @@ function watchKeyboard() {
     document.body.classList.toggle('kb-todo', now === 'todo');
     document.body.classList.toggle('kb-item', now === 'todo' && !!document.activeElement.closest('#todo-list')); // 적어 둔 할 일을 고치는 중
     document.body.classList.toggle('kb-find', now === 'find');
+    const isNote = now === 'note' || now === 'title';
+    if (PHONE.matches && wasNote !== isNote) {
+      if (isNote) wrap.scrollTop = from;
+      else if (from) main.scrollTop = from + wrap.offsetTop - main.offsetTop;
+    }
     if (open) {
       if (document.scrollingElement.scrollTop) window.scrollTo(0, 0);
       root.setProperty('--vv-height', `${Math.round(h)}px`);
@@ -228,7 +204,10 @@ function hideKeyboard() {
   // 누르는 순간 자판이 먼저 내려가 단추가 움직이면 눌린 것이 되지 않는다 → 손을 뗄 때 내린다
   btn.addEventListener('pointerdown', (e) => e.preventDefault());
   btn.addEventListener('click', drop);
-  $('#status-bar').append(btn);
+  // 휴대폰에서는 자판 바로 위에 글 도구가 있다
+  const put = () => $(PHONE.matches ? '#toolbar' : '#status-bar').append(btn);
+  PHONE.addEventListener('change', put);
+  put();
 
   // 빈 곳을 짧게 누름 (밀거나 길게 누른 것은 빼고). 아이폰은 빈 곳에 click 을 보내지 않아 손가락을 직접 본다
   const LIVE = 'button, a, input, textarea, select, label, [contenteditable="true"], [role="button"], [tabindex]:not(dialog), .nav-item, #editor-wrap, #toolbar';
@@ -242,34 +221,6 @@ function hideKeyboard() {
     if (at && e.timeStamp - at.when < 500 && Math.hypot(t.clientX - at.x, t.clientY - at.y) < 10) drop();
     at = null;
   }, { passive: true });
-}
-
-// 할 일이 많아도 메모 자리를 뺏지 않게, 휴대폰에서는 한 줄만 보인다 (옆으로 밀어 본다). ⌄ 를 누르면 모두 펼친다
-function foldTodos() {
-  const bar = $('#todo-bar');
-  const list = $('#todo-list');
-  const btn = $('#todo-toggle');
-  const fit = () => {
-    const open = bar.classList.contains('open');
-    if (PHONE.matches) {
-      btn.title = open ? '할 일 한 줄만 보기' : '할 일 모두 보기';
-      btn.setAttribute('aria-label', btn.title);
-      btn.setAttribute('aria-expanded', String(open));
-    }
-    // 한 줄에 다 들어가면 펼칠 것이 없다
-    bar.classList.toggle('fits', PHONE.matches && !open && list.scrollWidth <= list.clientWidth);
-  };
-  bar.addEventListener('click', (e) => {
-    if (!PHONE.matches || !e.target.closest('#todo-toggle, .todo-label')) return;
-    e.stopPropagation(); // 넓은 화면의 "접기" 대신
-    bar.classList.toggle('open');
-    list.scrollTo(0, 0);
-    fit();
-  }, true);
-  new MutationObserver(fit).observe(list, { childList: true });
-  new ResizeObserver(fit).observe(list);
-  PHONE.addEventListener('change', fit);
-  fit();
 }
 
 // 소셜 로그인을 하러 브라우저에 다녀오는 사이 휴대폰이 앱을 꺼 버리기도 한다 (메모리가 적을 때).
@@ -299,7 +250,7 @@ function resumeLogin() {
 
 // 손가락으로는 Ctrl + 클릭을 할 수 없으므로, 편집 중에 [[링크]] · #태그 · 주소를 누르면 "열기" 단추를 띄운다
 function bindTapRefs() {
-  /* global refAt, followRef, toast, hintPhoto */
+  /* global refAt, followRef, toast, hintPhoto, popMenu */
   const offer = (ref) => {
     if (!ref) return;
     toast(ref.link || '#' + ref.tag, {
@@ -307,7 +258,6 @@ function bindTapRefs() {
       onAction: () => {
         document.activeElement?.blur();
         followRef(ref);
-        if (ref.tag && PHONE.matches) setDrawer(true);
       },
     });
   };

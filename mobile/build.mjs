@@ -22,6 +22,7 @@ for (const f of ['app.js', 'styles.css']) fs.copyFileSync(path.join(SRC, f), pat
 for (const d of ['js', 'vendor']) fs.cpSync(path.join(SRC, d), path.join(OUT, d), { recursive: true });
 fs.copyFileSync(path.join(here, 'src', 'mobile.css'), path.join(OUT, 'mobile.css'));
 fs.copyFileSync(path.join(here, 'src', 'first-theme.js'), path.join(OUT, 'first-theme.js'));
+fs.cpSync(path.join(here, 'src', 'fonts'), path.join(OUT, 'fonts'), { recursive: true }); // 큰 날짜 숫자
 if (WEB) {
   fs.copyFileSync(path.join(here, 'src', 'web.css'), path.join(OUT, 'web.css'));
   fs.copyFileSync(path.join(here, 'src', 'sw.js'), path.join(OUT, 'sw.js'));
@@ -77,7 +78,7 @@ if (!WEB) {
 }
 // CI 의 iOS 시뮬레이터 시험용 묶음에만 (test/ios-selftest.js)
 if (process.env.DM_SELFTEST) {
-  fs.writeFileSync(path.join(OUT, 'selftest.js'), ['md-views.cjs', 'ios-selftest.js'].map((f) => fs.readFileSync(path.join(here, 'test', f), 'utf8')).join('\n'));
+  fs.writeFileSync(path.join(OUT, 'selftest.js'), ['md-views.cjs', 'phone-tour.cjs', 'ios-selftest.js'].map((f) => fs.readFileSync(path.join(here, 'test', f), 'utf8')).join('\n'));
   html = html.replace('</body>', '<script src="selftest.js"></script>\n</body>');
   if (!html.includes('selftest.js')) throw new Error('index.html 에 </body> 가 없어요');
 }

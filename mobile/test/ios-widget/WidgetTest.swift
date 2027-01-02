@@ -28,7 +28,9 @@ final class WidgetTest: XCTestCase {
     }
 
     private func write(_ text: String, _ name: String) throws {
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60), "앱이 뜸")
+        let up = app.wait(for: .runningForeground, timeout: 60)
+        if !up { shot("fail"); print("=== 앱 상태 \(app.state.rawValue) ===\n\(home.debugDescription)") }
+        XCTAssertTrue(up, "앱이 뜸")
         let title = app.navigationBars["오늘 메모에 추가"]
         if !title.waitForExistence(timeout: 40) { shot("fail"); print(app.debugDescription) }
         XCTAssertTrue(title.exists, "위젯을 누르면 입력창이 뜸")

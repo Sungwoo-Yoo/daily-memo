@@ -135,6 +135,7 @@ function drawHead() {
   markTab();
   const label = $('#dh-label');
   if (!date) {
+    $('#dh-day').className = '';
     label.textContent = $('#pinned-title').value || '제목 없음';
     $('#note-tabs').hidden = true;
     return;

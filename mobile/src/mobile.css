@@ -64,7 +64,7 @@ body.kb-low #lock-msg { flex-basis: 100%; }
 body.kb-todo .note-actions, body.kb-todo #toolbar { display: none; }
 #toast { bottom: calc(40px + var(--sa-bottom)); }
 /* 휴대폰 화면(phone.js)은 넓은 화면에 보이지 않는다 */
-#day-head, #note-tabs, #tabs, .page, .todo-plus, #todo-more, #tb-more { display: none; }
+#day-head, #note-tabs, #tabs, .page, .todo-plus, #todo-more, #tb-more, #set-back, .pg-back, #set-sample, #set-pin-go { display: none; }
 
 /* 컴퓨터에서만 쓰는 기능은 숨긴다 */
 body.is-mobile .menu-wrap:has(#btn-export),
@@ -357,14 +357,103 @@ body.is-mobile .todo .x { opacity: 1; }
   .menu.pop button { min-height: 46px; padding: 0 14px; font-size: 16px; }
 
   dialog, dialog.wide { width: 100vw; max-width: 100vw; height: fit-content; max-height: calc(100dvh - var(--sa-top)); margin: auto 0 0; border-radius: 14px 14px 0 0; padding-bottom: var(--sa-bottom); box-sizing: border-box; }
-  /* 설정: 구역 단추를 위에 가로로 */
-  #settings-form { grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); height: 88dvh; }
   dialog:not(.ask) { width: 100vw !important; }
-  #settings h2 { padding: 16px 16px 6px; }
-  #set-tabs { grid-area: 2 / 1; flex-direction: row; overflow-x: auto; scrollbar-width: none; padding: 4px 10px 8px; border-bottom: 1px solid var(--line); }
-  #set-tabs button { flex: none; min-height: 38px; }
-  #set-body { grid-area: 3 / 1; padding: 16px; }
-  #settings .dialog-actions { grid-area: 4 / 1; padding: 10px 16px; }
+  /* 설정: 고른 줄 하나가 한 화면. 저장 단추 없이 "‹ 설정" 으로 나가면 저장된다 */
+  #settings, body.kb dialog#settings, dialog:is(#trash-dlg, #help-dlg, #cloud-dlg:has(#cl-account:not([hidden]))) { top: 0; margin: 0; width: 100vw !important; height: 100dvh; max-height: none; border: 0; border-radius: 0; padding: var(--sa-top) var(--sa-right) 0 var(--sa-left); background: var(--bg); box-shadow: none; transform: none; }
+  body.kb dialog#settings { top: var(--vv-top, 0px); height: var(--vv-height, 100dvh); }
+  :is(#settings, #trash-dlg, #help-dlg, #cloud-dlg:has(#cl-account:not([hidden])))::backdrop { background: var(--bg); }
+  #settings-form { display: flex; flex-direction: column; height: 100%; }
+  #set-back, :is(#trash-dlg, #help-dlg, #cloud-dlg:has(#cl-account:not([hidden]))) .pg-back { display: flex; align-items: center; gap: 2px; align-self: flex-start; min-height: 48px; padding: 0 16px 0 12px; border: 0; background: none; color: var(--accent); font-size: 17px; }
+  :is(#set-back, .pg-back) .pi { width: 22px; height: 22px; }
+  #settings h2 { padding: 2px var(--pad) 8px; background: none; font-size: 28px; line-height: 1.3; letter-spacing: -.02em; }
+  #set-tabs, #settings .dialog-actions > button, #settings .field:has(> #set-theme), #cloud-sec, #settings fieldset:has(#set-version) { display: none !important; }
+  #settings .dialog-actions { order: 1; padding: 0; border: 0; }
+  #set-msg:not(:empty) { margin: 0 var(--pad) 6px; padding: 10px 14px; border-radius: 10px; background: var(--bg-side); font-size: 15px; }
+  #set-body { order: 2; flex: 1; min-height: 0; padding: 4px var(--pad) calc(28px + var(--sa-bottom)); }
+  #settings legend { display: none; }
+  #settings fieldset:has(#set-tpl-on) legend { display: block; margin: 0 0 2px; font-size: 20px; }
+  #settings .field { display: flex; align-items: center; gap: 14px; min-height: 60px; margin: 0; padding: 8px 0; border-bottom: 1px solid var(--line); box-sizing: border-box; }
+  #settings .field[hidden] { display: none; }
+  #settings .field > label:first-child { flex: none; color: var(--ink); font-size: 17px; }
+  #settings .field > :last-child { margin-left: auto; }
+  #settings .field > .row { flex-wrap: nowrap; min-width: 0; }
+  /* 켜고 끄기: 말은 왼쪽, 스위치는 오른쪽. 줄 어디를 눌러도 된다 */
+  #settings .field:has(> .check) > label:first-child { display: none; }
+  #settings .field > .check { flex: 1; flex-direction: row-reverse; justify-content: space-between; gap: 16px; min-height: 44px; color: var(--ink); font-size: 17px; line-height: 1.4; word-break: keep-all; }
+  #settings .hint, #settings .check { word-break: keep-all; }
+  #settings :is(.field .check, .switch) input[type=checkbox], #settings .row .check input[type=checkbox] { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 51px; height: 31px; margin: 0; border-radius: 16px; background: var(--ink-3); opacity: .55; transition: background .15s; }
+  #settings :is(.field .check, .switch) input[type=checkbox]:checked { background: var(--accent); opacity: 1; }
+  #settings :is(.field .check, .switch) input[type=checkbox]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .15s; }
+  #settings :is(.field .check, .switch) input[type=checkbox]:checked::after { transform: translateX(20px); }
+  #settings .switch { width: 51px; height: 31px; }
+  #settings .switch span { display: none; }
+  #settings .field select { width: auto; max-width: 62%; min-height: 44px; margin-right: -2px; padding: 0 4px; border: 0; background: transparent; color: var(--ink-2); font-size: 17px; text-align: right; text-align-last: right; }
+  #settings .field input:not([type=checkbox]):not([type=color]) { min-height: 44px; padding: 0 12px; border-radius: 10px; background: var(--bg-side); border-color: transparent; }
+  #settings .field input:focus { border-color: var(--accent); }
+  #settings input[type=color] { width: 48px; height: 32px; }
+  /* 여럿 중 하나: 이름 아래에 꽉 차게 */
+  #settings .field:has(> .seg) { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 0 14px; }
+  #settings .seg { width: 100%; margin: 0; padding: 3px; border: 0; border-radius: 11px; background: var(--bg-side); box-sizing: border-box; }
+  #settings .seg button { flex: 1; min-width: 0; min-height: 40px; padding: 0 4px; border: 0; border-radius: 9px; color: var(--ink-2); font-size: 15px; }
+  #settings .seg button.on { background: var(--bg-elev); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .13); }
+  #settings .hint { font-size: 14px; }
+  #settings .ghost-btn { min-height: 46px; padding: 0 16px; border-radius: 11px; font-size: 16px; }
+  #set-sample, #set-pin-go { display: block; }
+  #set-sample { margin: 16px 0 0; padding: 14px 16px; border-radius: 12px; background: var(--bg-side); line-height: 1.6; overflow-wrap: anywhere; }
+  #settings :is(#tpl-opts, #lock-opts, #sync-opts).disabled { display: none; }
+  #set-tpl-text { min-height: 190px; margin-top: 12px; padding: 12px 14px; border-radius: 12px; line-height: 1.6; }
+  #settings #lock-pin-row { flex-direction: column; align-items: stretch; }
+  #settings #lock-pin-row[hidden] { display: none; }
+  #settings #lock-pin-row .row { width: 100%; margin: 0; }
+  #settings .field:has(#set-lock-idle) { flex-wrap: wrap; }
+  .field:has(#set-lock-idle) .row { display: contents; }
+  #settings #set-lock-idle { margin-left: auto; }
+  #settings #set-lock-change { flex: 1 0 100%; margin: 0 0 6px; }
+  #settings label.check:has(#set-color-auto) { flex-direction: row-reverse; gap: 12px; color: var(--ink-2); font-size: 15px; white-space: nowrap; }
+  #set-color:disabled { display: none; }
+  #sync-opts > .row { margin-top: 14px; }
+  #set-pin-go { width: 100%; min-height: 50px; margin: 12px 0; border-radius: 12px; font-size: 17px; }
+  #lock-pin-row[hidden] + #set-pin-go { display: none; }
+  #img-sec > .hint:first-of-type { margin-top: 0; }
+  #img-sec > .row .ghost-btn, #img-result .ghost-btn { width: 100%; }
+  /* 휴지통 · 도움말 · 클라우드 계정 */
+  dialog:is(#trash-dlg, #help-dlg, #cloud-dlg:has(#cl-account:not([hidden]))) { overflow-y: auto; padding-top: 0; }
+  :is(#trash-dlg, #help-dlg, #cloud-dlg:has(#cl-account:not([hidden]))) .dlg-body { padding: 0 var(--pad) calc(24px + var(--sa-bottom)); }
+  :is(#trash-dlg, #help-dlg, #cloud-dlg:has(#cl-account:not([hidden]))) .pg-back { position: sticky; top: 0; z-index: 2; width: calc(100% + 2 * var(--pad)); min-height: calc(48px + var(--sa-top)); margin: 0 calc(-1 * var(--pad)); padding-top: var(--sa-top); background: var(--bg); }
+  :is(#trash-dlg, #help-dlg, #cloud-dlg:has(#cl-account:not([hidden]))) .dlg-head { min-height: 44px; margin-bottom: 6px; }
+  :is(#trash-dlg, #help-dlg, #cloud-dlg:has(#cl-account:not([hidden]))) .dlg-head h2 { font-size: 28px; line-height: 1.3; letter-spacing: -.02em; }
+  :is(#trash-dlg, #help-dlg, #cloud-dlg:has(#cl-account:not([hidden]))) .dlg-head .icon-btn { display: none; }
+  #trash-list { max-height: none; }
+  #trash-list .empty { padding: 24px 0; font-size: 16px; color: var(--ink-3); }
+  .trash-item { flex-wrap: wrap; gap: 8px 10px; padding: 14px 0; }
+  .trash-item .trash-main { flex: 1 0 100%; }
+  .trash-item .trash-title { font-size: 17px; }
+  .trash-item .snippet { font-size: 15px; }
+  .dlg-body :is(.muted.small, .empty, #history-sub, .check) { font-size: 14px; }
+  .trash-item .ghost-btn { flex: 1; }
+  #trash-dlg .dialog-actions > button { flex: 1; }
+  .help-tips dt { margin-bottom: 4px; font-size: 17px; }
+  .help-tips dd { margin-bottom: 20px; font-size: 16px; word-break: keep-all; }
+  .help-tips code { font-size: 14px; }
+  #cl-info { gap: 0; font-size: 16px; }
+  #cl-info :is(dt, dd) { padding: 13px 0; border-bottom: 1px solid var(--line); }
+  #cl-info dd { padding-left: 16px; text-align: right; }
+  #cl-info .cl-usage { max-width: none; margin-top: 8px; }
+  #cl-account > .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  #cl-account > .row .spacer { display: none; }
+  #cl-account .cl-pay > button, #cl-sub > button { width: 100%; }
+  .cl-dev { min-height: 56px; font-size: 16px; }
+  :is(#trash-dlg, #help-dlg, #cloud-dlg:has(#cl-account:not([hidden]))) .cl-foot { margin: 0 calc(-1 * var(--pad)); padding: 8px var(--pad); background: var(--bg); box-shadow: none; }
+  :is(#trash-dlg, #help-dlg, #cloud-dlg:has(#cl-account:not([hidden]))) .cl-foot::before { display: none; }
+  /* 아래에서 올라오는 창: 글과 단추를 손가락 크기로 */
+  .dlg-body .hint { font-size: 14px; word-break: keep-all; }
+  body.is-mobile .dlg-body :is(.ghost-btn, .primary-btn) { min-height: 46px; padding: 0 16px; border-radius: 11px; font-size: 16px; }
+  #recur-dlg .recur-form :is(input, select) { min-height: 46px; }
+  #recur-dlg .recur-form .spacer { display: none; }
+  #recur-add, #history-restore { flex: 1 0 100%; }
+  #share-dlg select { min-height: 46px; }
+  .set-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; margin: 14px var(--pad) 24px; font-size: 14px; color: var(--ink-3); }
+  .set-foot a { padding: 12px 0; color: var(--ink-3); }
   .detected, #enc-opts .hint { margin-left: 0; }
   dialog.ask { margin: auto; width: min(400px, 90vw); border-radius: 14px; padding-bottom: 0; }
   .ask .dialog-actions > button { flex: 1; min-height: 44px; }
@@ -436,7 +525,7 @@ body.is-mobile .todo .x { opacity: 1; }
   body.kb #day-head, body.kb-title #day-head { display: none; }
   body.kb-low.kb-note:not(.kb-title) #toolbar { position: absolute; right: var(--sa-right); bottom: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px 0 0 0; }
   body.kb .cl-foot { padding-top: 4px; padding-bottom: 6px; }
-  body.kb #settings :is(h2, #set-tabs, .dialog-actions) { display: none; }
+  body.kb #settings h2 { display: none; }
   body.kb #lock-box :is(.brand-mark, h2) { display: none; }
 }
 

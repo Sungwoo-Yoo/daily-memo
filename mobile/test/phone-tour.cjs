@@ -86,9 +86,36 @@ async function phoneTour() {
     await till(() => document.querySelectorAll('.set-row').length > 4);
     const rows = [...document.querySelectorAll('#more-body .set-row')];
     ok(!fits() && rows.length >= 7, `설정: ${rows.map((r) => r.querySelector('b').textContent).join(', ')} ${fits()}`);
-    rows.find((r) => r.textContent.startsWith('화면과 편집')).click();
+    rows.find((r) => r.textContent.startsWith('글꼴과')).click();
     ok(await till(() => $('#settings').open && shown('#settings fieldset[data-tab="look"]')), '설정 줄을 누르면 그 구역이 열림');
-    $('#settings').close();
+    const size = settings.fontSize;
+    $('#set-size').value = '18';
+    $('#set-back').click();
+    ok(await till(() => !$('#settings').open && settings.fontSize === 18), '저장 단추 없이 "설정" 으로 나가면 저장됨');
+    settings = await api.settings.set({ fontSize: size });
+    applyEditorDefaults();
+    const find = (t) => [...document.querySelectorAll('#more-body .set-row')].find((r) => r.textContent.startsWith(t));
+    find('앱 잠금').click();
+    $('#set-lock-on').click();
+    ok(shown('#set-lock-pin') && shown('#set-pin-go'), '앱 잠금: 켜면 PIN 칸이 나옴');
+    $('#set-back').click();
+    ok((await till(() => !$('#settings').open)) && !settings.lock.enabled, 'PIN 을 안 적고 나가면 잠기지 않음');
+    for (const [t, d] of [['휴지통', '#trash-dlg'], ['도움말', '#help-dlg']]) {
+      find(t).click();
+      ok((await till(() => $(d).open)) && $(d).offsetHeight >= innerHeight - 1 && $(d).scrollWidth <= innerWidth, t + ': 한 화면으로 열림');
+      $(d + ' .pg-back').click();
+      ok(await till(() => !$(d).open), t + ': "설정" 으로 돌아옴');
+    }
+    const gone = { id: uid('p'), title: '복원 시험', format: 'html', content: '<p>글</p>' };
+    await api.pinned.write(gone);
+    await api.pinned.remove(gone.id);
+    find('휴지통').click();
+    const back = () => [...document.querySelectorAll('.trash-item')].find((x) => x.textContent.includes('복원 시험'));
+    await till(back);
+    back().querySelector('button').click();
+    ok(await till(() => current.id === gone.id && shown('#editor-wrap') && !$('#trash-dlg').open), '휴지통에서 복원하면 그 메모가 보임');
+    await api.pinned.remove(gone.id);
+    pinned = await api.pinned.list();
   } catch (e) {
     ok(false, '둘러보다 멈춤: ' + ((e && e.stack) || e));
   }

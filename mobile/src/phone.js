@@ -647,8 +647,9 @@ function buildList() {
 }
 
 // ---------------------------------------------------------------- 설정
-const SET_ROWS = [['look', '화면과 편집', '글꼴, 글자 크기, 쓰는 방식, 일일 양식'], ['todo', '할 일과 알림', '못 끝낸 일 넘기기, 시간 알림'],
-  ['sync', '클라우드와 동기화', '다른 기기와 맞추기'], ['store', '저장과 이미지', '안 쓰는 이미지 정리'], ['app', '앱 잠금', 'PIN 으로 잠그기']];
+// 설정 창(#settings)의 구역 하나를 한 화면으로 연다. 저장 단추 없이 나갈 때 저장한다
+const SET_ROWS = [['look', '글꼴과 쓰는 방식', '글꼴, 글자 크기, 새 메모 형식, 일일 양식'], ['todo', '할 일과 알림', '못 끝낸 일 넘기기, 시간 알림'],
+  ['sync', '내 저장소로 동기화', 'NAS(WebDAV)에 맞추기'], ['store', '이미지 정리', '메모에서 뺀 이미지를 지워 공간 비우기'], ['app', '앱 잠금', '앱을 열 때 PIN 묻기']];
 
 function drawMore() {
   const usable = (v) => [...document.querySelectorAll(`#settings fieldset[data-tab="${v}"]`)].some((f) => {
@@ -658,21 +659,123 @@ function drawMore() {
     f.classList.toggle('off', off);
     return shown;
   });
-  const row = (title, sub, run, extra) => btn({ class: 'set-row', onclick: run }, el('span', {}, el('b', { text: title }), sub ? el('small', { text: sub }) : null), extra || null, svg('right'));
+  const row = (title, sub, run) => btn({ class: 'set-row', onclick: run }, el('span', {}, el('b', { text: title }), sub ? el('small', { text: sub }) : null), svg('right'));
   const chip = $('#btn-sync');
+  const nas = !cloudActive() && settings.sync.enabled;
   const theme = (v, t) => btn({ class: settings.theme === v ? 'on' : '', 'aria-pressed': String(settings.theme === v), text: t, onclick: async () => {
     settings = await api.settings.set({ theme: v });
     applyTheme();
     drawMore();
   } });
+  const on = { app: settings.lock.enabled, sync: nas };
   $('#more-body').replaceChildren(
-    btn({ class: 'set-row set-sync', 'data-state': chip.dataset.state, onclick: () => (cloudActive() ? openCloud() : chip.click()) },
+    btn({ class: 'set-row set-sync', 'data-state': chip.dataset.state, onclick: () => (nas ? chip.click() : openCloud()) },
       el('span', {}, el('b', {}, el('i', { class: 'dot' }), $('#sync-text').textContent),
-        el('small', { text: cloudActive() ? settings.cloud.email : '로그인하면 컴퓨터와 다른 휴대폰에서도 같은 메모를 봐요' })), svg('right')),
+        el('small', { text: cloudActive() ? settings.cloud.email : nas ? '누르면 지금 바로 맞춰요' : '로그인하면 컴퓨터와 다른 휴대폰에서도 같은 메모를 봐요' })), svg('right')),
     el('div', { class: 'set-row set-theme' }, el('span', {}, el('b', { text: '밝기' })), el('div', { class: 'pg-seg' }, theme('light', '밝게'), theme('dark', '어둡게'), theme('system', '시스템'))),
-    ...SET_ROWS.filter(([v]) => usable(v)).map(([v, t, s]) => row(t, s, () => openSettings(v))),
+    ...SET_ROWS.filter(([v]) => usable(v)).map(([v, t, s]) => row(t, on[v] ? '켜져 있어요' : s, () => openSettings(v))),
     row('휴지통', '지운 메모를 30일 동안 보관해요', () => $('#btn-trash').click()),
-    row('도움말', '', () => $('#btn-help').click()));
+    row('도움말', '', () => $('#btn-help').click()),
+    el('p', { class: 'set-foot' }, el('span', { text: `Daily Memo ${settings.version || ''}` }),
+      ...[['terms', '이용약관'], ['privacy', '개인정보 처리방침']].map(([p, t]) => el('a', { href: `https://dailymemo.org/${p}/`, target: '_blank', rel: 'noopener', text: t }))));
+}
+
+function buildSettings() {
+  const dlg = $('#settings');
+  const title = $('#set-title');
+  title.before(btn({ id: 'set-back', onclick: () => leaveSettings() }, svg('left'), '설정'));
+  // 고른 글꼴 · 크기 · 색이 어떻게 보이는지
+  const sample = el('p', { id: 'set-sample', text: '오늘 회의에서 정한 것을 적어 둬요. 2027' });
+  $('#set-color-auto').closest('fieldset').append(sample);
+  const show = () => {
+    if (!PHONE.matches) return;
+    sample.style.fontFamily = $('#set-font').value;
+    sample.style.fontSize = `${$('#set-size').value}px`;
+    sample.style.color = $('#set-color-auto').checked ? '' : $('#set-color').value;
+  };
+  $('#settings-form').addEventListener('input', () => {
+    show();
+    if (PHONE.matches) $('#set-msg').textContent = ''; // 고치면 까닭을 지운다
+  });
+  $('#lock-pin-row').after(btn({ id: 'set-pin-go', class: 'primary-btn', text: '이 PIN 으로 잠그기', onclick: () => leaveSettings() }));
+  after('renderSettingsForm', () => {
+    if (!PHONE.matches) return;
+    for (const o of $('#set-size').options) o.textContent = o.value;
+    show();
+  });
+  after('settingsTab', () => {
+    title.textContent = PHONE.matches ? SET_ROWS.find(([v]) => v === window.settingsTab.now)?.[1] || '설정' : '설정';
+  });
+  // 안드로이드 뒤로 가기 · Esc 도 "‹ 설정" 과 같게
+  dlg.addEventListener('cancel', (e) => {
+    if (!PHONE.matches || e.target !== dlg) return;
+    e.preventDefault();
+    leaveSettings();
+  });
+  swipe(dlg, (n) => n < 0 && leaveSettings(), () => true);
+  // 설정을 바꾸다가 앱을 내려도 잃지 않게
+  document.addEventListener('visibilitychange', () => document.hidden && PHONE.matches && dlg.open && leaveSettings(true));
+}
+
+// 설정에서 여는 다른 창(휴지통 · 도움말 · 클라우드 계정)도 같은 모양의 한 화면으로
+function buildPages() {
+  for (const [id, close] of [['#trash-dlg', '[data-close]'], ['#help-dlg', '[data-close]'], ['#cloud-dlg', '#cl-x']]) {
+    const dlg = $(id);
+    const leave = () => dlg.querySelector(close).click();
+    dlg.querySelector('.dlg-head').before(btn({ class: 'pg-back', onclick: leave }, svg('left'), '설정'));
+    swipe(dlg, (n) => n < 0 && dlg.querySelector('.pg-back').offsetHeight && leave(), () => true);
+  }
+  // 복원하면 그 메모가 열리므로 오늘 화면으로 간다
+  const restoreTrash = window.restoreTrash;
+  window.restoreTrash = async (id) => {
+    await restoreTrash(id);
+    if (PHONE.matches && !$('#trash-dlg').open) go('today');
+  };
+  // 도움말: 컴퓨터 화면의 자리 대신 휴대폰의 자리로
+  const tips = [...document.querySelectorAll('#help-dlg .help-tips dd')];
+  const say = (i, pc, html) => {
+    const keep = [...tips[i].childNodes];
+    if (!tips[i].textContent.includes(pc)) throw new Error('도움말이 바뀌었어요: ' + pc);
+    return () => (PHONE.matches ? (tips[i].innerHTML = html) : tips[i].replaceChildren(...keep));
+  };
+  const swap = [
+    say(0, '기록', '저장 단추가 없어요. 이전 내용은 오늘 화면의 <b>⋯ → 이전 버전 보기</b>에서, 지운 메모는 설정의 <b>휴지통</b>에서 30일 동안 되찾을 수 있어요.'),
+    say(1, '날짜 옆', '오늘 화면에서 <b>⋯ → 이 날에 메모 추가</b>를 누르세요. 이름을 붙인 메모가 그 날짜 아래에 나란히 생겨요.'),
+    say(3, '왼쪽 태그', '메모 어디에든 <code>#업무</code>처럼 적으면 <b>메모</b> 메뉴 위에 생기고, 누르면 그 메모만 모아 보여 줘요.'),
+  ];
+  const fit = () => swap.forEach((f) => f());
+  fit();
+  PHONE.addEventListener('change', fit);
+}
+
+// 나가며 저장한다. 켜기만 하고 채우지 않은 것은 켜지 않는다. quiet: 앱을 내리는 중이라 물어볼 수 없다
+async function leaveSettings(quiet) {
+  const dlg = $('#settings');
+  const typed = [$('#set-lock-pin').value, $('#set-lock-pin2').value].some(Boolean);
+  if (quiet && typed) return; // 적다 만 PIN 은 그대로 두고, 돌아오면 이어서
+  if ($('#set-msg').textContent) {
+    // 저장하지 못한 까닭을 보고도 그대로 나가려 한다
+    if (!quiet && (await ask({ title: '저장하지 않고 나갈까요?', text: $('#set-msg').textContent, ok: '나가기', cancel: '더 고치기' }))) dlg.close('cancel');
+    return;
+  }
+  readSettingsInputs();
+  let note = '';
+  const y = draft.sync;
+  if (y.enabled && !settings.sync.enabled && !y.webdav.url) {
+    y.enabled = false;
+    note = '저장소 주소를 적지 않아 동기화는 켜지 않았어요';
+  }
+  if (draft.lock.enabled && !typed) {
+    lockEditing = false; // "PIN 바꾸기" 를 눌렀다가 그만둠
+    if (!settings.lock.hasPin) {
+      draft.lock.enabled = false;
+      note = 'PIN 을 적지 않아 잠금은 켜지 않았어요';
+    }
+  }
+  renderSettingsForm();
+  if (JSON.stringify(draft) === JSON.stringify(settings) && !typed) dlg.close('cancel');
+  else await saveSettingsForm();
+  if (note && !dlg.open) toast(note);
 }
 
 // ---------------------------------------------------------------- 이어 붙이기
@@ -703,6 +806,8 @@ export function initPhone(phone) {
     el('nav', { id: 'tabs', 'aria-label': '메뉴' }, ...TABS.map(([v, t]) => btn({ 'data-to': v, onclick: () => pressTab(v) }, svg(v), el('span', { text: t })))));
   markTab();
   swipe($('#pg-cal'), calShift, () => true);
+  buildSettings();
+  buildPages();
 
   const soon = debounce(draw, 60);
   after('renderTree', () => {

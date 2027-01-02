@@ -11,7 +11,11 @@ const $ = (s) => document.querySelector(s);
 function init() {
   document.body.classList.add('is-mobile');
 
-  initPhone(PHONE);
+  if (softKeys()) {
+    $('.help-click').textContent = '쓰는 중에는 링크를 누르면 아래에 "열기"가 나와요.';
+    $('.help-mouse').remove();
+  }
+  initPhone(PHONE); // 도움말 글을 바꾸므로 위의 것보다 뒤에
   bindTapRefs();
   watchKeyboard();
   hideKeyboard();
@@ -20,10 +24,6 @@ function init() {
   const fitTodoHint = () => ($('#todo-input').placeholder = PHONE.matches ? '할 일 추가' : '할 일 추가 (예: 15:00 회의)');
   fitTodoHint();
   PHONE.addEventListener('change', fitTodoHint);
-  if (softKeys()) {
-    $('.help-click').textContent = '쓰는 중에는 링크를 누르면 아래에 "열기"가 나와요.';
-    $('.help-mouse').remove();
-  }
 
   // 도움말: 휴대폰에서 빠른 메모를 여는 법
   const tips = $('.help-tips');

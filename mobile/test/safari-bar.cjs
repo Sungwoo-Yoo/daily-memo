@@ -7,14 +7,30 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const root = path.join(__dirname, '../www');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
-const sim = (...a) => execFileSync('xcrun', ['simctl', ...a], { encoding: 'utf8', maxBuffer: 1e8 });
+const T0 = Date.now();
+const log = (...a) => console.log(((Date.now() - T0) / 1000).toFixed(0) + 's', ...a);
+const sim = (...a) => {
+  const t = Date.now();
+  try {
+    return execFileSync('xcrun', ['simctl', ...a], { encoding: 'utf8', maxBuffer: 1e8, timeout: a[0] === 'bootstatus' ? 420000 : 90000 });
+  } finally {
+    if (Date.now() - t > 5000) log('느림:', a[0], a[2] || '', Date.now() - t);
+  }
+};
 const Z = (n) => new Promise((f) => setTimeout(f, n));
 const OLD = '<style>body.is-mobile dialog::backdrop{background:rgba(0,0,0,.35)!important}body.is-mobile #app>*{opacity:1!important}</style>';
 async function play() {
   const Z = (n) => new Promise((f) => setTimeout(f, n));
-  const step = async (n) => { await Z(1500); await fetch('/step?' + n); };
+  const step = async (n) => { await Z(1200); await fetch('/step?' + n); };
   while (!document.querySelector('#tabs') || !document.querySelector('#note-title').textContent) await Z(200);
   document.querySelector('[data-to=cal]').click();
+  // 닫힌 창 안에서 숨김을 떼고 바로 재면 무엇이 나오는지 (예전에 설정 줄이 사라진 까닭)
+  const f = document.querySelector('#settings fieldset[data-tab="todo"]');
+  const see = () => getComputedStyle(f).display;
+  const a = [see()];
+  f.classList.add('off'); a.push(see());
+  f.classList.remove('off'); a.push(see());
+  await fetch('/note?' + a.join());
   await step('before');
   for (const n of [1, 2]) {
     document.querySelector('#pg-cal .pg-head h1 button').click();
@@ -46,6 +62,7 @@ function color(png, fx, fy) {
     const u = new URL(q.url, 'http://x');
     if (u.pathname === '/step') {
       const n = u.search.slice(1);
+      log(run, n);
       if (n === 'end') done();
       else {
         const f = path.resolve(`bar-${run}-${n}.png`);
@@ -54,11 +71,14 @@ function color(png, fx, fy) {
       }
       return s.end('ok');
     }
+    if (u.pathname === '/note') return log(run, '닫힌 창 안 숨김 떼기:', u.search.slice(1)), s.end('ok');
+    // 앱의 보안 설정(CSP)이 글 속 코드를 막으므로 파일로 준다
+    if (u.pathname === '/play.js') return s.writeHead(200, { 'Content-Type': TYPES['.js'] }).end(`(${play})()`);
     const f = path.join(root, u.pathname === '/' ? 'index.html' : decodeURIComponent(u.pathname));
     if (!f.startsWith(root) || !fs.existsSync(f)) return s.writeHead(404).end();
     s.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
     if (u.pathname !== '/') return fs.createReadStream(f).pipe(s);
-    s.end(fs.readFileSync(f, 'utf8').replace('</body>', `${run.startsWith('old') ? OLD : ''}<script>(${play})()</script></body>`));
+    s.end(fs.readFileSync(f, 'utf8').replace('</body>', `${run.startsWith('old') ? OLD : ''}<script src="/play.js"></script></body>`));
   }).listen(5188, '127.0.0.1');
   const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
   for (const mode of ['light', 'dark']) {
@@ -67,7 +87,10 @@ function color(png, fx, fy) {
       run = `${kind}-${mode}`;
       const end = new Promise((f) => (done = f));
       sim('openurl', udid, `http://localhost:5188/?${run}`);
-      if (!(await Promise.race([end.then(() => true), Z(120000)]))) console.log(run, '끝나지 않음');
+      if (!(await Promise.race([end.then(() => true), Z(100000)]))) {
+        log(run, '끝나지 않음');
+        sim('io', udid, 'screenshot', path.resolve(`bar-${run}-stuck.png`));
+      }
     }
   }
   srv.close();

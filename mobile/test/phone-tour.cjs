@@ -100,6 +100,11 @@ async function phoneTour() {
     ok(shown('#set-lock-pin') && shown('#set-pin-go'), '앱 잠금: 켜면 PIN 칸이 나옴');
     $('#set-back').click();
     ok((await till(() => !$('#settings').open)) && !settings.lock.enabled, 'PIN 을 안 적고 나가면 잠기지 않음');
+    const titles = () => [...document.querySelectorAll('#more-body .set-row b')].map((b) => b.textContent).join();
+    const was = rows.map((r) => r.querySelector('b').textContent).join();
+    document.querySelector('.set-theme .on').click(); // 다시 그리게
+    await Z(500);
+    ok(titles() === was, '설정을 열었다 닫고 다시 그려도 줄이 그대로: ' + titles());
     for (const [t, d] of [['휴지통', '#trash-dlg'], ['도움말', '#help-dlg']]) {
       find(t).click();
       ok((await till(() => $(d).open)) && $(d).offsetHeight >= innerHeight - 1 && $(d).scrollWidth <= innerWidth, t + ': 한 화면으로 열림');

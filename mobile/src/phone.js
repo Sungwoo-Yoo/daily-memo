@@ -651,14 +651,18 @@ function buildList() {
 const SET_ROWS = [['look', '글꼴과 쓰는 방식', '글꼴, 글자 크기, 새 메모 형식, 일일 양식'], ['todo', '할 일과 알림', '못 끝낸 일 넘기기, 시간 알림'],
   ['sync', '내 저장소로 동기화', 'NAS(WebDAV)에 맞추기'], ['store', '이미지 정리', '메모에서 뺀 이미지를 지워 공간 비우기'], ['app', '앱 잠금', '앱을 열 때 PIN 묻기']];
 
+// 이 기기에서 쓸 것이 있는 구역. 설정 창을 처음 열기 전에 정해 둔다 (웹 표시 is-web 은 initPhone 뒤에 붙는다): 그 뒤로는 고르지 않은 구역이 모두 숨어 있고(off),
+// 닫힌 창 안에서는 off 를 잠깐 떼고 재도 사파리가 예전 값(숨음)을 돌려주어 줄이 사라진다
+const usable = new Set();
+function findUsable() {
+  if (usable.size) return;
+  for (const f of document.querySelectorAll('#settings fieldset[data-tab]:not(#cloud-sec)')) {
+    if (getComputedStyle(f).display !== 'none') usable.add(f.dataset.tab);
+  }
+}
+
 function drawMore() {
-  const usable = (v) => [...document.querySelectorAll(`#settings fieldset[data-tab="${v}"]`)].some((f) => {
-    const off = f.classList.contains('off'); // 지금 고른 구역이 아니라 숨은 것은 빼고 본다
-    f.classList.remove('off');
-    const shown = getComputedStyle(f).display !== 'none';
-    f.classList.toggle('off', off);
-    return shown;
-  });
+  findUsable();
   const row = (title, sub, run) => btn({ class: 'set-row', onclick: run }, el('span', {}, el('b', { text: title }), sub ? el('small', { text: sub }) : null), svg('right'));
   const chip = $('#btn-sync');
   const nas = !cloudActive() && settings.sync.enabled;
@@ -673,7 +677,7 @@ function drawMore() {
       el('span', {}, el('b', {}, el('i', { class: 'dot' }), $('#sync-text').textContent),
         el('small', { text: cloudActive() ? settings.cloud.email : nas ? '누르면 지금 바로 맞춰요' : '로그인하면 컴퓨터와 다른 휴대폰에서도 같은 메모를 봐요' })), svg('right')),
     el('div', { class: 'set-row set-theme' }, el('span', {}, el('b', { text: '밝기' })), el('div', { class: 'pg-seg' }, theme('light', '밝게'), theme('dark', '어둡게'), theme('system', '시스템'))),
-    ...SET_ROWS.filter(([v]) => usable(v)).map(([v, t, s]) => row(t, on[v] ? '켜져 있어요' : s, () => openSettings(v))),
+    ...SET_ROWS.filter(([v]) => usable.has(v)).map(([v, t, s]) => row(t, on[v] ? '켜져 있어요' : v === 'todo' && body.classList.contains('is-web') ? '못 끝낸 일 넘기기' : s, () => openSettings(v))),
     row('휴지통', '지운 메모를 30일 동안 보관해요', () => $('#btn-trash').click()),
     row('도움말', '', () => $('#btn-help').click()),
     el('p', { class: 'set-foot' }, el('span', { text: `Daily Memo ${settings.version || ''}` }),
@@ -699,6 +703,7 @@ function buildSettings() {
   });
   $('#lock-pin-row').after(btn({ id: 'set-pin-go', class: 'primary-btn', text: '이 PIN 으로 잠그기', onclick: () => leaveSettings() }));
   after('renderSettingsForm', () => {
+    findUsable();
     if (!PHONE.matches) return;
     for (const o of $('#set-size').options) o.textContent = o.value;
     show();

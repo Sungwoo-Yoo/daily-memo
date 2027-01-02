@@ -46,7 +46,7 @@ const ok = (c, m) => {
   };
   const page = await connect('WebView 연결');
   page.on('pageerror', (e) => results.push('pageerror: ' + e.message));
-  await page.waitForSelector('#note-title', { timeout: 60000 });
+  await page.waitForSelector('#note-title', { state: 'attached', timeout: 60000 });
   await page.waitForFunction(() => /일/.test(document.querySelector('#note-title').textContent), null, { timeout: 60000 });
 
   ok(await page.evaluate(() => window.api.platform === 'android' && document.body.classList.contains('is-mobile')), '앱 시작 (android)');
@@ -139,7 +139,7 @@ const ok = (c, m) => {
     await device.shell('am start -n org.dailymemo.app/.MainActivity');
     await new Promise((r) => setTimeout(r, 3000));
     page2 = await connect('함께 꺼진 앱 다시 연결');
-    await page2.waitForSelector('#note-title', { timeout: 60000 });
+    await page2.waitForSelector('#note-title', { state: 'attached', timeout: 60000 });
     pid2 = await appPid();
     al = await setAlarm();
   }
@@ -204,7 +204,7 @@ const ok = (c, m) => {
     await device.shell('am start -n org.dailymemo.app/.MainActivity');
     await sleep(3000);
     page2 = await connect('꺼진 앱 다시 연결');
-    await page2.waitForSelector('#note-title', { timeout: 60000 });
+    await page2.waitForSelector('#note-title', { state: 'attached', timeout: 60000 });
     await sleep(2000);
     await device.shell('input keyevent KEYCODE_HOME');
     await sleep(1000);
@@ -251,7 +251,7 @@ const ok = (c, m) => {
   ok(/\.json/.test(inbox), '앱을 켜기 전에는 기기에 보관 ' + inbox.trim());
   await device.shell('am start -n org.dailymemo.app/.MainActivity');
   const page3 = await connect('빠른 메모 뒤 WebView 연결');
-  await page3.waitForSelector('#note-title', { timeout: 60000 });
+  await page3.waitForSelector('#note-title', { state: 'attached', timeout: 60000 });
   ok(await has(page3, '· 안드로이드 ColdQuick') && (await count(page3, 'ColdQuick')) === 1 && (await count(page3, 'QuickTitle')) === 1, '꺼져 있던 앱: 켜면 한 번만 추가됨');
   await sleep(1000);
   ok(!/\.json/.test((await device.shell('run-as org.dailymemo.app ls no_backup/quick-inbox')).toString()), '합친 뒤에는 보관함이 빔');
@@ -571,7 +571,7 @@ const ok = (c, m) => {
     const first = kinds.find((x) => x.k !== '-');
     ok(first && first.k === theme && !kinds.some((x) => x.k !== '-' && x.k !== theme), `첫 화면부터 앱의 밝기 (${label}): ` + kinds.map((x) => x.t + 's ' + x.k).join(' → '));
     pg = await connect('밝기 시험 뒤 연결');
-    await pg.waitForSelector('#note-title', { timeout: 60000 });
+    await pg.waitForSelector('#note-title', { state: 'attached', timeout: 60000 });
     await sleep(1500);
     // 시계 · 배터리가 바탕에 묻히지 않는지: 밝은 바탕이면 어두운 글자(LIGHT_STATUS_BARS)
     const win = (await device.shell('dumpsys window windows')).toString().split(/\n {2}Window #/).find((w) => /org\.dailymemo\.app\/[^\n]*MainActivity/.test(w.split('\n')[0])) || '';
@@ -606,7 +606,7 @@ const ok = (c, m) => {
   await sleep(2000);
   await device.shell('am start -n org.dailymemo.app/.MainActivity');
   pg = await connect('시스템 따라 다시 연결');
-  await pg.waitForSelector('#note-title', { timeout: 60000 });
+  await pg.waitForSelector('#note-title', { state: 'attached', timeout: 60000 });
   seen.push(`다시 켬 ${await mqDark()}`);
   await device.shell('cmd uimode night no');
   const light = !(await untilDark(false));
@@ -645,7 +645,7 @@ const ok = (c, m) => {
       if (vs.includes('반쪽')) broken++;
       await device.shell('am start -n org.dailymemo.app/.MainActivity');
       pg = await connect('꺼진 뒤 연결');
-      await pg.waitForSelector('#note-title', { timeout: 60000 });
+      await pg.waitForSelector('#note-title', { state: 'attached', timeout: 60000 });
       const got = await pg.evaluate(async (N) => {
         const out = [];
         for (let i = 0; i < N; i++) {
